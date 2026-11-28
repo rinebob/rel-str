@@ -50,12 +50,30 @@ import { partitionByIbs, type IbsBarLike, type IbsFilterContext } from '@st/sign
 // 1. CHART CONFIGURATION
 // =============================================================================
 
-/** IBS filter params shared by both uptick-dots indicators (#1679).
- *  `showSuppressedSignals` renders IBS-rejected candidates as ghost dots;
+/** #1680 — which zone-marker sets a surface renders. `emitted` is today's
+ *  prod behavior; `suppressed` shows only the IBS-filtered ghost set;
+ *  `both` overlays them. Lives beside the `markerVisibility` param it
+ *  describes; savant-trader's chart extras gate on it. */
+export type ZoneMarkerVisibility = 'emitted' | 'suppressed' | 'both';
+
+/** The ordered tri-state — shared by the param def, the indicator-menu
+ *  selector, and spec assertions so the three can't drift. */
+export const ZONE_MARKER_VISIBILITIES: readonly ZoneMarkerVisibility[] =
+  ['emitted', 'suppressed', 'both'];
+
+/** IBS filter params shared by both uptick-dots indicators (#1679/#1680).
+ *  `markerVisibility` is the 3-state series selector — emitted dots only
+ *  (default, prod-identical), suppressed ghosts only, or both; it applies
+ *  to every interval's zone markers (doc-fed D/W and locally-detected 2D).
  *  `ibsThreshold` is display-eval only — the BE truth lives in
  *  StrategyConfig.ibsThreshold. */
 const UPTICK_DOTS_IBS_PARAMS: IndicatorOption['params'] = [
-  { key: 'showSuppressedSignals', label: 'Show Suppressed Signals', default: false },
+  {
+    key: 'markerVisibility',
+    label: 'Zone Markers',
+    default: 'emitted',
+    options: [...ZONE_MARKER_VISIBILITIES],
+  },
   { key: 'ibsThreshold', label: 'IBS Threshold', default: 0.5, min: 0, max: 1, input: 'number' },
 ];
 
@@ -94,7 +112,7 @@ export interface UptickDotPoint {
 /** #1679 — emitted/suppressed partition of detected uptick dots. Emitted
  *  dots render exactly as the legacy flat list did; suppressed points are
  *  IBS-rejected candidates carrying identical placement math — consumers
- *  render them as ghosts only when `showSuppressedSignals` is on. */
+ *  render them as ghosts when the marker-visibility state admits them. */
 export interface UptickDotResult {
   emitted: UptickDotPoint[];
   suppressed: UptickDotPoint[];

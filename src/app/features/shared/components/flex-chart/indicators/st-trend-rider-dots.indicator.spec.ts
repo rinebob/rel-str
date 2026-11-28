@@ -158,15 +158,17 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
   });
 });
 
-describe('dots indicator params (#1679)', () => {
+describe('dots indicator params (#1679/#1680)', () => {
   for (const opt of [ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR]) {
-    it(`${opt.id} carries showSuppressedSignals + ibsThreshold with defaults`, () => {
+    it(`${opt.id} carries markerVisibility (3-state) + ibsThreshold with defaults`, () => {
       const keys = opt.params.map(p => p.key);
-      expect(keys).toContain('showSuppressedSignals');
+      expect(keys).toContain('markerVisibility');
+      expect(keys).not.toContain('showSuppressedSignals');
       expect(keys).toContain('ibsThreshold');
-      const show = opt.params.find(p => p.key === 'showSuppressedSignals')!;
+      const vis = opt.params.find(p => p.key === 'markerVisibility')!;
       const t = opt.params.find(p => p.key === 'ibsThreshold')!;
-      expect(show.default).toBe(false);
+      expect(vis.default).toBe('emitted');
+      expect(vis.options).toEqual(['emitted', 'suppressed', 'both']);
       expect(t.default).toBe(0.5);
       expect(t.min).toBe(0);
       expect(t.max).toBe(1);
