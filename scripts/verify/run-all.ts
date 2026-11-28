@@ -416,6 +416,12 @@ const scripts: VerifyScript[] = [
     needsAdc: true,
   },
   {
+    // Dry leg only — `--live` (real SA calls) runs manually; see the .md.
+    name: 'iv-metrics callables (dry handler seam)',
+    file: 'iv-metrics-1737.ts',
+    needsAccount: false,
+  },
+  {
     name: 'selection-replay contracts',
     file: 'options-backtest-selection-replay-1275-contracts.ts',
     needsAccount: false,
