@@ -9,7 +9,7 @@
 **Type:** IMPL  
 **Status:** Complete  
 **Created:** 2026-11-21  
-**Last Updated:** 2026-11-23  
+**Last Updated:** 2026-11-28  
 
 # Implementation Plan — BE: IBS gate in ST Trend Rider signal detection
 
@@ -161,6 +161,29 @@ Synthetic zone arrays + synthetic `OHLCV` bars with hand-computed IBS at/around 
 - Spec suite: `tests/functions/st-signal-detection-ibs-1677.test.ts`
   (node:test, registered under `test:signal-detection`), incl. an `execute()`
   integration spec on a 49-bar synthetic path pinned to a last-bar V1 uptick.
+
+## As-built notes (#1725) — zero-cross IBS partition
+
+- **No st-signals record path exists for zero-cross — documented intent
+  (#319).** `st-trend-rider.strategy.ts` calls `detectLastBarSignals` →
+  `detectAllStTrendRiderSignals` (uptick only); the shared
+  `detectZoneZeroCrossCandidates` is consumed by the marker path
+  (`generateZoneSignals` → `dotMarkers.zoneV*`), the FE sandbox emitter,
+  and verification scripts — the `detectAllZoneZeroCrossSignals` record
+  wrapper is consumed only by tests and verify scripts. Zero-cross was
+  designed as a chart-visual family, not a ledger-signal family — a cross
+  can never mint an st-signals record, so it needs no record-path filter
+  story.
+- Post-#1727+#1728 zero-cross candidates already route through
+  `partitionByIbs` inside `generateZoneSignals` — the filter is structural,
+  nothing additional was wired. `ZoneSignalCandidate` carries `{index,
+  direction}` plus `signalType`/`reason`/`indicators` — the partition needs
+  only the first two.
+- No re-fire hazard: unlike the uptick state machine, the zero-cross
+  detector has no latch — a suppressed cross simply never emits (the sign
+  flip exists at exactly one index). Spec-pinned in
+  `tests/functions/indicator-marker-path-ibs-1728.test.ts` under
+  "zero-cross contract (#1725)".
 
 ## Risks / open seams
 
