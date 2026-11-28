@@ -1,27 +1,26 @@
 /**
- * Unit tests for OccurrenceListComponent — the dumb-view rows: checkbox
- * reflect+emit with pending disable, INTERIM/CONFIRMED chip classes,
- * the "new since last visit" divider at the store-provided index, and
- * the per-row error line.
+ * Unit tests for OccurrenceListComponent — the dumb-view rows (#1759
+ * computed-source pivot): checkbox reflect+emit with pending and
+ * non-mintable disable, the detector-family + suppressed chips, the
+ * "new since last visit" divider at the store-provided index, and the
+ * per-row error line.
  */
 
 import { TestBed, ComponentFixture } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 
 import { OccurrenceListComponent } from './occurrence-list.component';
-import { TradeSide } from '@common';
-import type { SignalReviewOccurrence } from '@paper-trading/contracts';
+import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
 
-const occ = (over: Partial<SignalReviewOccurrence> = {}): SignalReviewOccurrence => ({
+const occ = (over: Partial<SignalReviewComputedOccurrence> = {}): SignalReviewComputedOccurrence => ({
   occurrenceId: 'AAPL_2026-11-14_D_ST_TREND_RIDER_V2_LONG',
   symbol: 'AAPL',
   signalType: 'D_ST_TREND_RIDER_V2_LONG',
   signalBarDate: '2026-11-14',
-  signalTimeframe: 'D',
-  direction: TradeSide.LONG,
-  signalStatus: 'CONFIRMED',
-  signalIndicators: {},
-  sourceRunId: 'run-1',
+  direction: 'long',
+  version: 'V2',
+  suppressed: false,
+  mintable: true,
   checked: false,
   ...over,
 });
@@ -36,7 +35,7 @@ describe('OccurrenceListComponent', () => {
     rowEl(i).querySelector<HTMLInputElement>('input[type=checkbox]')!;
 
   const setup = (
-    occurrences: SignalReviewOccurrence[],
+    occurrences: SignalReviewComputedOccurrence[],
     over: { dividerIndex?: number; togglePending?: Record<string, true>; rowErrors?: Record<string, string> } = {},
   ) => {
     fixture = TestBed.createComponent(OccurrenceListComponent);
@@ -52,33 +51,42 @@ describe('OccurrenceListComponent', () => {
     TestBed.configureTestingModule({ imports: [OccurrenceListComponent] });
   });
 
-  it('renders a row per occurrence with date, type, direction, and status chip', () => {
+  it('renders a row per occurrence with date, type, direction, and family chip', () => {
     setup([
-      occ({ occurrenceId: 'o1', signalBarDate: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' }),
-      occ({ occurrenceId: 'o2', signalBarDate: '2026-11-13', signalType: 'D_ST_TREND_RIDER_V1_SHORT', direction: TradeSide.SHORT }),
+      occ({ occurrenceId: 'o1', signalBarDate: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG', version: 'V2' }),
+      occ({ occurrenceId: 'o2', signalBarDate: '2026-11-13', signalType: 'D_ST_TREND_RIDER_V1_SHORT', direction: 'short', version: 'V1' }),
     ]);
     expect(rows()).toHaveLength(2);
     expect(rowEl(0).textContent).toContain('2026-11-14');
     expect(rowEl(0).textContent).toContain('D_ST_TREND_RIDER_V2_LONG');
+    expect(rowEl(0).querySelector('.occ-chip.family')!.textContent).toContain('V2');
     expect(rowEl(1).querySelector('.occ-dir')!.textContent).toContain('short');
   });
 
-  it('INTERIM chip is visually distinct from CONFIRMED', () => {
+  it('suppressed rows carry a flagged chip; emitted rows do not', () => {
     setup([
-      occ({ occurrenceId: 'o1', signalStatus: 'INTERIM' }),
-      occ({ occurrenceId: 'o2', signalStatus: 'CONFIRMED' }),
+      occ({ occurrenceId: 'o1', suppressed: true }),
+      occ({ occurrenceId: 'o2' }),
     ]);
-    expect(rowEl(0).querySelector('.occ-chip.interim')).toBeTruthy();
-    expect(rowEl(0).querySelector('.occ-chip.confirmed')).toBeNull();
-    expect(rowEl(1).querySelector('.occ-chip.confirmed')).toBeTruthy();
-    expect(rowEl(1).querySelector('.occ-chip.interim')).toBeNull();
+    expect(rowEl(0).querySelector('.occ-chip.suppressed')).toBeTruthy();
+    expect(rowEl(1).querySelector('.occ-chip.suppressed')).toBeNull();
+  });
+
+  it('non-mintable rows render a dash in place of the checkbox + explanation', () => {
+    setup([occ({ occurrenceId: 'o1', mintable: false })]);
+    // A disabled checkbox read as an enabled one at this density — the
+    // dash makes "no affordance here" unmissable (QA #1769 refinement).
+    expect(rowEl(0).querySelector('input[type=checkbox]')).toBeNull();
+    const dash = rowEl(0).querySelector<HTMLElement>('.occ-nomint');
+    expect(dash).toBeTruthy();
+    expect(dash!.title).toContain('not paper-tradable');
   });
 
   it('checkbox reflects checked and emits the occurrence on change', () => {
     const checked = occ({ occurrenceId: 'o1', checked: true, tradeId: 't-1' });
     const unchecked = occ({ occurrenceId: 'o2' });
     setup([checked, unchecked]);
-    const emitted: SignalReviewOccurrence[] = [];
+    const emitted: SignalReviewComputedOccurrence[] = [];
     component.toggle.subscribe((o) => emitted.push(o));
 
     expect(checkbox(0).checked).toBe(true);

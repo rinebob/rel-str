@@ -1,7 +1,8 @@
 /**
  * Unit tests for SymbolReviewComponent — picker renders queue rows with
- * the new-signal dot, row clicks call selectSymbol, and the empty states
- * gate on queue/selection/bundle.
+ * the new-signal dot, row clicks call selectSymbol, the empty states gate
+ * on queue/selection/open, and the page derives detector candidates from
+ * the shared indicator response and pushes them into the store (#1759).
  */
 
 import { TestBed, ComponentFixture } from '@angular/core/testing';
@@ -11,18 +12,19 @@ import { By } from '@angular/platform-browser';
 import { SymbolReviewComponent } from './symbol-review.component';
 import { SignalReviewStore } from '../../stores/signal-review.store';
 import { ChartStore } from '../../stores/chart.store';
+import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
-import { TradeSide } from '@common';
-import { ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
-import type { ChartScatterPoint } from '../../utils/chart-indicators';
 import type {
-  SignalReviewOccurrence,
+  SignalReviewComputedOccurrence,
   SignalReviewQueueRow,
 } from '@paper-trading/contracts';
+import type { DotMarker, SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
+import type { SignalReviewCandidate } from '../../stores/signal-review.store';
 
 /** Decorator-based mock (AGENTS.md — signal input()/output() breaks
- *  jest-preset-angular mock hoisting). Only the inputs the page binds. */
+ *  jest-preset-angular mock hoisting). Declares the inputs the page
+ *  binds plus the nav/list members the real component requires. */
 @Component({ selector: 'app-signal-detail', standalone: true, template: '' })
 class MockSignalDetailComponent {
   @Input() manualSymbol: string | null = null;
@@ -30,31 +32,47 @@ class MockSignalDetailComponent {
   @Input() symbolIndex = -1;
   @Input() symbolCount = 0;
   @Input() showToolbar = true;
-  @Input() reviewMarkers: ChartScatterPoint[] = [];
   @Output() toggleList = new EventEmitter<unknown>();
   @Output() prevSymbol = new EventEmitter<void>();
   @Output() nextSymbol = new EventEmitter<void>();
 }
 
-interface BundleStub {
+interface OpenStub {
   symbol: string;
   previousOpenedAt: string | null;
   openedAt: string;
-  occurrences: SignalReviewOccurrence[];
+  claims: Record<string, unknown>;
 }
 
-const occ = (over: Partial<SignalReviewOccurrence> = {}): SignalReviewOccurrence => ({
+const occ = (over: Partial<SignalReviewComputedOccurrence> = {}): SignalReviewComputedOccurrence => ({
   occurrenceId: 'AAPL_2026-11-14_D_ST_TREND_RIDER_V2_LONG',
   symbol: 'AAPL',
   signalType: 'D_ST_TREND_RIDER_V2_LONG',
   signalBarDate: '2026-11-14',
-  signalTimeframe: 'D',
-  direction: TradeSide.LONG,
-  signalStatus: 'CONFIRMED',
-  signalIndicators: {},
-  sourceRunId: 'run-1',
+  direction: 'long',
+  version: 'V2',
+  suppressed: false,
+  mintable: true,
   checked: false,
   ...over,
+});
+
+const marker = (over: Partial<DotMarker> = {}): DotMarker => ({
+  d: '2026-11-14',
+  index: 10,
+  direction: 'long',
+  y: 350,
+  version: 'V2',
+  signalType: 'D_ST_TREND_RIDER_V2_LONG',
+  ibs: 0.4,
+  ...over,
+});
+
+const resp = (symbol: string, dotMarkers: NonNullable<SymbolIndicatorSeriesResponse['intervals']['daily']>['dotMarkers']): SymbolIndicatorSeriesResponse => ({
+  symbol,
+  marketDate: '2026-11-25',
+  computedAt: '2026-11-25T00:00:00Z',
+  intervals: { daily: { indicators: {}, signals: {}, dotMarkers } },
 });
 
 const row = (over: Partial<SignalReviewQueueRow> & { hasNewSignal?: boolean } = {}) => {
@@ -67,12 +85,11 @@ const row = (over: Partial<SignalReviewQueueRow> & { hasNewSignal?: boolean } = 
   };
 };
 
-const bundleOf = (symbol: string, count = 1): BundleStub => ({
+const openOf = (symbol: string): OpenStub => ({
   symbol,
   previousOpenedAt: null,
   openedAt: '2026-11-17T15:00:00.000Z',
-  occurrences: Array.from({ length: count }, (_, i) =>
-    occ({ occurrenceId: `o-${i}`, symbol })),
+  claims: {},
 });
 
 describe('SymbolReviewComponent', () => {
@@ -80,15 +97,18 @@ describe('SymbolReviewComponent', () => {
   let queueRows: ReturnType<typeof signal<SignalReviewQueueRow[]>>;
   let pickerRows: ReturnType<typeof signal<ReturnType<typeof row>[]>>;
   let selectedSymbol: ReturnType<typeof signal<string | null>>;
-  let bundle: ReturnType<typeof signal<BundleStub | null>>;
-  let bundleLoading: ReturnType<typeof signal<boolean>>;
-  let bundleError: ReturnType<typeof signal<string | null>>;
+  let open: ReturnType<typeof signal<OpenStub | null>>;
+  let openLoading: ReturnType<typeof signal<boolean>>;
+  let openError: ReturnType<typeof signal<string | null>>;
+  let occurrences: ReturnType<typeof signal<SignalReviewComputedOccurrence[]>>;
   let queueLoading: ReturnType<typeof signal<boolean>>;
   let queueError: ReturnType<typeof signal<string | null>>;
   let dividerIndex: ReturnType<typeof signal<number>>;
   let togglePending: ReturnType<typeof signal<Record<string, true>>>;
   let rowErrors: ReturnType<typeof signal<Record<string, string>>>;
-  let dailyBars: ReturnType<typeof signal<{ symbol: string; bars: { date: string; x: Date; open: number; high: number; low: number; close: number }[] } | null>>;
+  let symbolDataVersion: ReturnType<typeof signal<string | null>>;
+  let indicatorResponse: ReturnType<typeof signal<SymbolIndicatorSeriesResponse | undefined>>;
+  let indicatorLoading: ReturnType<typeof signal<boolean>>;
   let store: Record<string, unknown>;
 
   async function setup(): Promise<void> {
@@ -96,9 +116,10 @@ describe('SymbolReviewComponent', () => {
       queueRows,
       pickerRows,
       selectedSymbol,
-      bundle,
-      bundleLoading,
-      bundleError,
+      open,
+      openLoading,
+      openError,
+      occurrences,
       queueLoading,
       queueError,
       dividerIndex,
@@ -107,12 +128,20 @@ describe('SymbolReviewComponent', () => {
       loadQueue: jest.fn(),
       selectSymbol: jest.fn(),
       toggle: jest.fn(),
+      setCandidates: jest.fn(),
     };
     await TestBed.configureTestingModule({
       imports: [SymbolReviewComponent],
       providers: [
         { provide: SignalReviewStore, useValue: store },
-        { provide: ChartStore, useValue: { dailyData: dailyBars } },
+        { provide: ChartStore, useValue: { symbolDataVersion } },
+        {
+          provide: IndicatorSeriesStore,
+          useValue: {
+            responseFor: () => () => indicatorResponse(),
+            loadingFor: () => () => indicatorLoading(),
+          },
+        },
       ],
     })
       .overrideComponent(SymbolReviewComponent, {
@@ -127,16 +156,23 @@ describe('SymbolReviewComponent', () => {
     queueRows = signal<SignalReviewQueueRow[]>([]);
     pickerRows = signal<ReturnType<typeof row>[]>([]);
     selectedSymbol = signal<string | null>(null);
-    bundle = signal<BundleStub | null>(null);
-    bundleLoading = signal(false);
-    bundleError = signal<string | null>(null);
+    open = signal<OpenStub | null>(null);
+    openLoading = signal(false);
+    openError = signal<string | null>(null);
+    occurrences = signal<SignalReviewComputedOccurrence[]>([]);
     queueLoading = signal(false);
     queueError = signal<string | null>(null);
     dividerIndex = signal(0);
     togglePending = signal<Record<string, true>>({});
     rowErrors = signal<Record<string, string>>({});
-    dailyBars = signal<{ symbol: string; bars: { date: string; x: Date; open: number; high: number; low: number; close: number }[] } | null>(null);
+    symbolDataVersion = signal<string | null>(null);
+    indicatorResponse = signal<SymbolIndicatorSeriesResponse | undefined>(undefined);
+    indicatorLoading = signal(false);
   });
+
+  const detail = () =>
+    fixture.debugElement.query(By.directive(MockSignalDetailComponent))
+      ?.componentInstance as MockSignalDetailComponent | undefined;
 
   it('loads the queue on init', async () => {
     await setup();
@@ -199,20 +235,34 @@ describe('SymbolReviewComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Select a symbol');
   });
 
-  it('shows the empty-symbol state when the bundle has zero occurrences', async () => {
-    queueRows.set([{ symbol: 'AAPL' }]);
-    pickerRows.set([row()]);
+  it('shows the loading state while the open or the indicator payload is in flight', async () => {
     selectedSymbol.set('AAPL');
-    bundle.set(bundleOf('AAPL', 0));
+    openLoading.set(true);
     await setup();
     fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('No un-groomed signals for AAPL');
+    expect(fixture.nativeElement.textContent).toContain('Loading AAPL');
+
+    openLoading.set(false);
+    open.set(openOf('AAPL'));
+    symbolDataVersion.set('v1');
+    indicatorLoading.set(true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Loading AAPL');
   });
 
-  it('never renders a kept bundle under a different selection', async () => {
-    queueRows.set([{ symbol: 'AAPL' }, { symbol: 'MSFT' }]);
+  it('shows the empty-symbol state when no candidates derive', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([]);
+    await setup();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No detected signals for AAPL');
+  });
+
+  it('never renders a kept open record under a different selection', async () => {
     selectedSymbol.set('MSFT');
-    bundle.set(bundleOf('AAPL')); // kept bundle keyed to another symbol
+    open.set(openOf('AAPL')); // kept record keyed to another symbol
+    occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
     const text = fixture.nativeElement.textContent;
@@ -220,11 +270,10 @@ describe('SymbolReviewComponent', () => {
     expect(fixture.debugElement.queryAll(By.css('.occ-row'))).toHaveLength(0);
   });
 
-  it('renders the occurrence list for the loaded bundle and forwards toggles to the store', async () => {
-    queueRows.set([{ symbol: 'AAPL' }]);
-    pickerRows.set([row()]);
+  it('renders the occurrence list and forwards toggles to the store', async () => {
     selectedSymbol.set('AAPL');
-    bundle.set(bundleOf('AAPL', 2));
+    open.set(openOf('AAPL'));
+    occurrences.set([occ({ occurrenceId: 'o-0' }), occ({ occurrenceId: 'o-1' })]);
     dividerIndex.set(1);
     await setup();
     fixture.detectChanges();
@@ -238,13 +287,18 @@ describe('SymbolReviewComponent', () => {
     expect(store.toggle).toHaveBeenCalledWith('o-0');
   });
 
-  // ── Chart + occurrence markers (#1655) ─────────────────────────────────
-  // The detail column mounts chart-view's signal-detail stack once a
-  // symbol is selected; bundle occurrences feed it as reviewMarkers.
+  it('shows the open error banner', async () => {
+    selectedSymbol.set('AAPL');
+    openError.set('open blew up');
+    await setup();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('open blew up');
+  });
 
-  const detail = () =>
-    fixture.debugElement.query(By.directive(MockSignalDetailComponent))
-      ?.componentInstance as MockSignalDetailComponent | undefined;
+  // ── Chart mount + candidates derivation (#1759) ──────────────────────
+  // The detail column mounts chart-view's signal-detail stack once a
+  // symbol is selected; the list's rows derive from the same dotMarkers
+  // payload the chart draws — pushed into the store per selection.
 
   it('does not mount the chart stack until a symbol is selected', async () => {
     await setup();
@@ -254,7 +308,7 @@ describe('SymbolReviewComponent', () => {
 
   it('mounts the chart stack bound to the selected symbol, toolbar suppressed', async () => {
     selectedSymbol.set('AAPL');
-    bundle.set(bundleOf('AAPL'));
+    open.set(openOf('AAPL'));
     await setup();
     fixture.detectChanges();
 
@@ -264,61 +318,67 @@ describe('SymbolReviewComponent', () => {
     expect(d!.showToolbar).toBe(false);
   });
 
-  it('feeds every bundle occurrence as a review marker — checked solid, unchecked ghost', async () => {
+  it('pushes derived candidates into the store keyed to the selection', async () => {
     selectedSymbol.set('AAPL');
-    bundle.set({
+    symbolDataVersion.set('v1');
+    indicatorResponse.set(resp('AAPL', {
+      zoneV2: { emitted: [marker()], suppressed: [] },
+    }));
+    await setup();
+    fixture.detectChanges();
+
+    const calls = (store.setCandidates as jest.Mock).mock.calls;
+    const last = calls[calls.length - 1] as [string, SignalReviewCandidate[]];
+    expect(last[0]).toBe('AAPL');
+    expect(last[1]).toHaveLength(1);
+    expect(last[1][0]).toMatchObject({
+      occurrenceId: 'AAPL_2026-11-14_D_ST_TREND_RIDER_V2_LONG',
       symbol: 'AAPL',
-      previousOpenedAt: null,
-      openedAt: '2026-11-17T15:00:00.000Z',
-      occurrences: [
-        occ({ occurrenceId: 'c', checked: true }),
-        occ({ occurrenceId: 'u', checked: false }),
-      ],
+      signalBarDate: '2026-11-14',
+      version: 'V2',
+      suppressed: false,
+      mintable: true,
     });
-    dailyBars.set({ symbol: 'AAPL', bars: [{ date: '2026-11-14', x: new Date('2026-11-14T00:00:00Z'), open: 349, high: 352, low: 348, close: 350.69 }] });
+  });
+
+  it('a response keyed to another symbol contributes nothing', async () => {
+    selectedSymbol.set('MSFT');
+    symbolDataVersion.set('v1');
+    indicatorResponse.set(resp('AAPL', {
+      zoneV1: { emitted: [marker()], suppressed: [] },
+    }));
     await setup();
     fixture.detectChanges();
 
-    const markers = detail()!.reviewMarkers;
-    expect(markers).toHaveLength(2);
-    // LONG dots land at low − 2.5×ATR (the price-pane convention); the
-    // single stub bar has ATR 0 → y = bar.low.
-    expect(markers.map(m => m.y)).toEqual([348, 348]);
-    // V2 long family — checked solid vs unchecked ghost-alpha.
-    expect(markers[0].color).toBe(ST_UPTICK_DOT_COLORS.v2Long);
-    expect(markers[1].color).toBe(ST_UPTICK_DOT_COLORS.v2Long + '59');
+    const calls = (store.setCandidates as jest.Mock).mock.calls;
+    const last = calls[calls.length - 1] as [string, SignalReviewCandidate[]];
+    expect(last[0]).toBe('MSFT');
+    expect(last[1]).toEqual([]);
   });
 
-  it('occurrences outside the cached bar range produce no markers — list still renders', async () => {
+  it('the suppressed opt-in re-pushes candidates including the suppressed set', async () => {
     selectedSymbol.set('AAPL');
-    bundle.set(bundleOf('AAPL', 1));
-    dailyBars.set({ symbol: 'AAPL', bars: [] }); // nothing cached yet / all too old
+    symbolDataVersion.set('v1');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    indicatorResponse.set(resp('AAPL', {
+      zoneV1: {
+        emitted: [marker({ signalType: 'D_ST_TREND_RIDER_V1_LONG', version: 'V1' })],
+        suppressed: [marker({ signalType: 'D_ST_TREND_RIDER_V1_SHORT', version: 'V1', direction: 'short' })],
+      },
+    }));
     await setup();
     fixture.detectChanges();
 
-    expect(detail()!.reviewMarkers).toEqual([]);
-    expect(fixture.debugElement.queryAll(By.css('.occ-row'))).toHaveLength(1);
-  });
+    let rows = (store.setCandidates as jest.Mock).mock.calls.at(-1)![1] as SignalReviewCandidate[];
+    expect(rows).toHaveLength(1); // emitted only
 
-  it('never feeds a kept bundle’s markers under a different selection', async () => {
-    selectedSymbol.set('MSFT');
-    bundle.set(bundleOf('AAPL')); // stale bundle keyed to another symbol
-    dailyBars.set({ symbol: 'MSFT', bars: [{ date: '2026-11-14', x: new Date('2026-11-14T00:00:00Z'), open: 1, high: 1, low: 1, close: 1 }] });
-    await setup();
+    const toggle = fixture.debugElement.query(By.css('.suppressed-toggle input')).nativeElement as HTMLInputElement;
+    toggle.click();
     fixture.detectChanges();
 
-    expect(detail()!.reviewMarkers).toEqual([]);
-  });
-
-  it('does not plot against the previous symbol’s bars while the new fetch is in flight', async () => {
-    // Symbol-switch window: the MSFT bundle has landed but ChartStore still
-    // holds AAPL's dataset — a same-date AAPL bar must not supply the close.
-    selectedSymbol.set('MSFT');
-    bundle.set(bundleOf('MSFT'));
-    dailyBars.set({ symbol: 'AAPL', bars: [{ date: '2026-11-14', x: new Date('2026-11-14T00:00:00Z'), open: 999, high: 999, low: 999, close: 999 }] });
-    await setup();
-    fixture.detectChanges();
-
-    expect(detail()!.reviewMarkers).toEqual([]);
+    rows = (store.setCandidates as jest.Mock).mock.calls.at(-1)![1] as SignalReviewCandidate[];
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => r.suppressed)).toHaveLength(1);
   });
 });

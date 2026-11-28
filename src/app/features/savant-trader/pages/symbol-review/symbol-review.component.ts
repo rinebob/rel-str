@@ -1,40 +1,48 @@
 /**
  * Symbol Review page — the signal-selection pane's shell (#553/#1117,
  * task #1653 shell + picker; #1654 occurrence list + toggles; #1655
- * chart + occurrence markers).
+ * chart; #1759 computed-source pivot).
  *
  * Chart-view-style two-pane layout: a left symbol picker bound to the
- * review queue (one row per symbol with an un-groomed signal; a dot marks
+ * review queue (one row per review-list member; a dot marks
  * `lastDailySignalDate > lastOpenedAt`) and a right detail pane holding
  * the occurrence list beside chart-view's signal-detail stack. Selecting
- * a symbol fires `getSignalReviewBundle`, which stamps
+ * a symbol fires `openSignalReview`, which stamps
  * `lastOpenedAt[symbol]` server-side — every select is a deliberate
- * re-open that advances the divider.
+ * re-open that advances the divider — and returns the curation ledger's
+ * claims for the symbol.
  *
- * The chart reuses `SignalDetailComponent` verbatim: `manualSymbol` drives
- * its bar/indicator loads, and the bundle's occurrences feed it as
- * `reviewMarkers` — checked rows solid, unchecked ghost — plotted at each
- * signal bar's close on the daily chart. `ChartToolbarStateService` is
- * page-scoped here exactly as it is on chart-view (the detail injects it).
+ * #1759 pivoted the row source: the list enumerates **computed detector
+ * candidates** — the same `dotMarkers` payload the chart draws — never
+ * `st-signals` docs. The page derives candidates from the indicator
+ * response (shared cache key with the detail's own load, so no second
+ * fetch) and pushes them into the store, which joins claims +
+ * confirmed patches into the rendered rows. ONE dot series renders —
+ * the detector dots; the #1655 occurrence-marker overlay is gone.
  */
 import {
   ChangeDetectionStrategy,
   Component,
   OnInit,
   computed,
+  effect,
   inject,
+  signal,
 } from '@angular/core';
 
+import {
+  DEFAULT_CHART_INDICATORS,
+  DEFAULT_CHART_INTERVALS,
+  DEFAULT_CHART_STRATEGIES,
+} from '../../index';
 import { SignalReviewStore } from '../../stores/signal-review.store';
 import { ChartStore } from '../../stores/chart.store';
+import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
-import {
-  occurrenceMarkersFromReview,
-  type ChartScatterPoint,
-} from '../../utils/chart-indicators';
-import type { SignalReviewOccurrence } from '@paper-trading/contracts';
+import { computedOccurrences } from './computed-occurrences';
+import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
 
 @Component({
   selector: 'app-symbol-review',
@@ -47,31 +55,68 @@ import type { SignalReviewOccurrence } from '@paper-trading/contracts';
 export class SymbolReviewComponent implements OnInit {
   readonly store = inject(SignalReviewStore);
   private readonly chartStore = inject(ChartStore);
+  private readonly indicatorStore = inject(IndicatorSeriesStore);
 
-  /** Occurrence dots for the daily chart — derived only from the bundle
-   *  that owns the current selection (a kept bundle keyed to another
-   *  symbol contributes nothing, matching the list's own guard). Bars
-   *  come from ChartStore, which the detail component populates via its
-   *  own `manualSymbol` effect; occurrences older than the cached range
-   *  produce no point. */
-  readonly reviewMarkers = computed<ChartScatterPoint[]>(() => {
-    const b = this.store.bundle();
-    // Both reads are symbol-keyed: the bundle guard keeps a kept bundle's
-    // rows from plotting under a new selection, and the dataset guard keeps
-    // the PREVIOUS symbol's bars (ChartStore holds them while the new
-    // fetch is in flight) from supplying closes for this symbol's dates.
-    const bars = this.chartStore.dailyData();
-    if (!b || b.symbol !== this.store.selectedSymbol() || bars?.symbol !== b.symbol) {
-      return [];
-    }
-    return occurrenceMarkersFromReview(b.occurrences, bars.bars);
+  /** The suppressed-set opt-in (#1759) — emitted candidates list by
+   *  default; IBS-filtered candidates appear flagged when enabled. */
+  readonly showSuppressed = signal(false);
+
+  /** The selected symbol's indicator response — the same cache key the
+   *  embedded signal-detail reads (shared fetch via chartStore.loadCharts,
+   *  no second request). Undefined until the payload lands. */
+  private readonly indicatorResponse = computed(() => {
+    const symbol = this.store.selectedSymbol();
+    const version = this.chartStore.symbolDataVersion();
+    if (!symbol || !version) return undefined;
+    return this.indicatorStore.responseFor()(
+      symbol,
+      version,
+      DEFAULT_CHART_INTERVALS,
+      DEFAULT_CHART_INDICATORS,
+      DEFAULT_CHART_STRATEGIES,
+    );
   });
+
+  /** True while the indicator payload for the selection is in flight —
+   *  the list shows its loading placeholder until rows can derive. */
+  readonly indicatorsLoading = computed(() => {
+    const symbol = this.store.selectedSymbol();
+    const version = this.chartStore.symbolDataVersion();
+    if (!symbol || !version) return false;
+    return this.indicatorStore.loadingFor()(
+      symbol,
+      version,
+      DEFAULT_CHART_INTERVALS,
+      DEFAULT_CHART_INDICATORS,
+      DEFAULT_CHART_STRATEGIES,
+    );
+  });
+
+  /** Detector candidates for the selected symbol — daily dotMarkers,
+   *  newest-first, suppressed set behind the opt-in. Response symbol is
+   *  re-checked: a payload keyed to a stale selection contributes
+   *  nothing (same guard the store applies). */
+  private readonly candidates = computed(() => {
+    const sel = this.store.selectedSymbol();
+    const res = this.indicatorResponse();
+    if (!sel || !res || res.symbol !== sel) return [];
+    return computedOccurrences(res.intervals?.daily?.dotMarkers, sel, this.showSuppressed());
+  });
+
+  constructor() {
+    // Push candidates into the store as the payload lands or the opt-in
+    // flips — the store joins claims + patches into the rendered rows.
+    effect(() => {
+      const sel = this.store.selectedSymbol();
+      if (sel) this.store.setCandidates(sel, this.candidates());
+    });
+  }
 
   ngOnInit(): void {
     void this.store.loadQueue();
     // Session store survives navigation — a retained selection is
-    // re-opened deliberately so the bundle re-fetches and re-stamps
-    // (silent staleness would show a ledger join the server has moved on).
+    // re-opened deliberately so the open re-fetches and re-stamps
+    // (silent staleness would show a claims join the server has moved on).
     const retained = this.store.selectedSymbol();
     if (retained) void this.store.selectSymbol(retained);
   }
@@ -80,7 +125,7 @@ export class SymbolReviewComponent implements OnInit {
     void this.store.selectSymbol(symbol);
   }
 
-  onToggle(occ: SignalReviewOccurrence): void {
+  onToggle(occ: SignalReviewComputedOccurrence): void {
     void this.store.toggle(occ.occurrenceId);
   }
 }

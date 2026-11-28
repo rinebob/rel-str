@@ -12,7 +12,7 @@
 
 .occ-row {
   display: grid;
-  grid-template-columns: auto 96px 1fr auto auto;
+  grid-template-columns: auto 96px 1fr auto auto auto;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
@@ -33,6 +33,19 @@
   &.pending {
     opacity: 0.7;
   }
+}
+
+// Non-mintable rows get a dash in place of the checkbox — a disabled
+// input read as an enabled one at this density (QA #1769 refinement).
+.occ-nomint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px; // checkbox footprint — keeps the grid column aligned
+  color: var(--mat-sys-on-surface-variant);
+  font-weight: 600;
+  cursor: not-allowed;
+  user-select: none;
 }
 
 .occ-spinner {
@@ -68,13 +81,14 @@
   border-radius: 8px;
   border: 1px solid var(--mat-sys-outline-variant);
 
-  &.interim {
-    background: var(--mat-sys-secondary-container);
-    color: var(--mat-sys-on-secondary-container);
-  }
-  &.confirmed {
+  &.family {
     background: var(--mat-sys-tertiary-container);
     color: var(--mat-sys-on-tertiary-container);
+  }
+  &.suppressed {
+    background: var(--mat-sys-secondary-container);
+    color: var(--mat-sys-on-secondary-container);
+    border-style: dashed;
   }
 }
 

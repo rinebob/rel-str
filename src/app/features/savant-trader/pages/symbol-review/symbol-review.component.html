@@ -45,41 +45,50 @@
         <div class="pane-placeholder">Select a symbol to review its signals.</div>
       } @else {
         <div class="list-pane">
-          @if (store.bundleLoading()) {
+          @if (store.openLoading() || indicatorsLoading()) {
             <div class="pane-placeholder"><span class="dse-spinner"></span> Loading {{ store.selectedSymbol() }}…</div>
-          } @else if (store.bundle(); as bundle) {
-            @if (bundle.symbol === store.selectedSymbol()) {
-              @if (bundle.occurrences.length === 0) {
-                <div class="pane-placeholder">No un-groomed signals for {{ bundle.symbol }}.</div>
+          } @else if (store.open(); as open) {
+            @if (open.symbol === store.selectedSymbol()) {
+              @if (store.occurrences().length === 0) {
+                <div class="pane-placeholder">No detected signals for {{ open.symbol }}.</div>
               } @else {
+                <div class="list-tools">
+                  <label class="suppressed-toggle">
+                    <input
+                      type="checkbox"
+                      [checked]="showSuppressed()"
+                      (change)="showSuppressed.set($any($event.target).checked)" />
+                    include IBS-suppressed
+                  </label>
+                </div>
                 <app-occurrence-list
-                  [occurrences]="bundle.occurrences"
+                  [occurrences]="store.occurrences()"
                   [dividerIndex]="store.dividerIndex()"
                   [togglePending]="store.togglePending()"
                   [rowErrors]="store.rowErrors()"
                   (toggle)="onToggle($event)" />
               }
             } @else {
-              <!-- Kept bundle is keyed to another symbol — a failed select left
-                   it behind. Never render it under the new selection. -->
+              <!-- Kept open record is keyed to another symbol — a failed
+                   select left it behind. Never render it under the new
+                   selection. -->
               <div class="pane-placeholder">Could not load {{ store.selectedSymbol() }}.</div>
             }
           } @else {
             <div class="pane-placeholder">Could not load {{ store.selectedSymbol() }}.</div>
           }
-          @if (store.bundleError(); as berr) {
-            <div class="error-banner">{{ berr }}</div>
+          @if (store.openError(); as oerr) {
+            <div class="error-banner">{{ oerr }}</div>
           }
         </div>
         <!-- Chart mounts the moment a symbol is selected — bar/indicator
-             loads run in parallel with the bundle fetch; markers fill in
-             as the bundle lands. -->
+             loads run in parallel with the open fetch; the list's rows
+             derive from the same dotMarkers payload the chart draws. -->
         <app-signal-detail
           class="chart-pane"
           [manualSymbol]="store.selectedSymbol()"
           [listCatalog]="[]"
-          [showToolbar]="false"
-          [reviewMarkers]="reviewMarkers()">
+          [showToolbar]="false">
         </app-signal-detail>
       }
     </section>
