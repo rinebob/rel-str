@@ -1,25 +1,30 @@
 /**
- * Unit tests for SignalReviewStore — queue load, bundle select with the
- * monotonic-seq stale-response guard, the symbol-keyed bundle record, and
- * the keep-last-good error rule. Service methods are stubbed with
- * Subjects so in-flight sequencing is deterministic; async methods flush
- * by awaiting the store method's own promise.
+ * Unit tests for SignalReviewStore — queue load, open select with the
+ * monotonic-seq stale-response guard, the symbol-keyed open/candidates
+ * records, the claims×candidates×patches occurrences join, and the
+ * keep-last-good error rule. Service methods are stubbed with Subjects so
+ * in-flight sequencing is deterministic; async methods flush by awaiting
+ * the store method's own promise.
+ *
+ * #1759 pivot: occurrences are computed detector candidates pushed via
+ * `setCandidates` — never st-signals docs. `openSignalReview`
+ * supplies the stamps + the curation claims the join overlays.
  */
 
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
-import { SignalReviewStore } from './signal-review.store';
+import { SignalReviewStore, type SignalReviewCandidate } from './signal-review.store';
 import { SignalReviewService } from '../services/signal-review.service';
-import { TradeSide } from '@common';
 import { PaperTradeStatus } from '@paper-trading/contracts';
+import { signalDedupeKey } from '@paper-trading/ids';
 import type {
   DeletePaperTradesResponse,
   GeneratePaperSignalTradesResponse,
-  GetSignalReviewBundleResponse,
   GetSignalReviewQueueResponse,
-  SignalReviewOccurrence,
+  OpenSignalReviewResponse,
   SignalReviewQueueRow,
+  SignalTradeClaim,
 } from '@paper-trading/contracts';
 
 const row = (over: Partial<SignalReviewQueueRow> = {}): SignalReviewQueueRow => ({
@@ -28,49 +33,56 @@ const row = (over: Partial<SignalReviewQueueRow> = {}): SignalReviewQueueRow => 
   ...over,
 });
 
-const occ = (over: Partial<SignalReviewOccurrence> = {}): SignalReviewOccurrence => ({
+const OPENED = '2026-11-17T15:00:00.000Z';
+
+const cand = (over: Partial<SignalReviewCandidate> = {}): SignalReviewCandidate => ({
   occurrenceId: 'AAPL_2026-11-14_D_ST_TREND_RIDER_V2_LONG',
   symbol: 'AAPL',
   signalType: 'D_ST_TREND_RIDER_V2_LONG',
   signalBarDate: '2026-11-14',
-  signalTimeframe: 'D',
-  direction: TradeSide.LONG,
-  signalStatus: 'CONFIRMED',
-  signalIndicators: {},
-  sourceRunId: 'run-1',
-  checked: false,
+  direction: 'long',
+  version: 'V2',
+  suppressed: false,
+  mintable: true,
   ...over,
 });
 
-const bundle = (symbol: string, over: Partial<GetSignalReviewBundleResponse> = {}): GetSignalReviewBundleResponse => ({
+const claim = (over: Partial<SignalTradeClaim> = {}): SignalTradeClaim => ({
+  signalId: signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14'),
+  tradeId: 't-42',
+  status: PaperTradeStatus.OPEN,
+  ...over,
+});
+
+const open = (symbol: string, over: Partial<OpenSignalReviewResponse> = {}): OpenSignalReviewResponse => ({
   symbol,
   previousOpenedAt: null,
-  openedAt: '2026-11-17T15:00:00.000Z',
-  occurrences: [occ({ symbol })],
+  openedAt: OPENED,
+  claims: [],
   ...over,
 });
 
 describe('SignalReviewStore', () => {
   let store: InstanceType<typeof SignalReviewStore>;
   let queue$: Subject<GetSignalReviewQueueResponse>;
-  let bundle$: Subject<GetSignalReviewBundleResponse>;
+  let open$: Subject<OpenSignalReviewResponse>;
   let mint$: Subject<GeneratePaperSignalTradesResponse>;
   let del$: Subject<DeletePaperTradesResponse>;
   let service: {
     getSignalReviewQueue$: jest.Mock;
-    getSignalReviewBundle$: jest.Mock;
+    openSignalReview$: jest.Mock;
     generatePaperSignalTrades$: jest.Mock;
     deletePaperTrades$: jest.Mock;
   };
 
   beforeEach(() => {
     queue$ = new Subject<GetSignalReviewQueueResponse>();
-    bundle$ = new Subject<GetSignalReviewBundleResponse>();
+    open$ = new Subject<OpenSignalReviewResponse>();
     mint$ = new Subject<GeneratePaperSignalTradesResponse>();
     del$ = new Subject<DeletePaperTradesResponse>();
     service = {
       getSignalReviewQueue$: jest.fn(() => queue$.asObservable()),
-      getSignalReviewBundle$: jest.fn(() => bundle$.asObservable()),
+      openSignalReview$: jest.fn(() => open$.asObservable()),
       generatePaperSignalTrades$: jest.fn(() => mint$.asObservable()),
       deletePaperTrades$: jest.fn(() => del$.asObservable()),
     };
@@ -79,6 +91,20 @@ describe('SignalReviewStore', () => {
     });
     store = TestBed.inject(SignalReviewStore);
   });
+
+  /** Seed an open symbol with candidates — the sequence the page drives:
+   *  select → open response → candidates pushed as the payload lands. */
+  const seedSymbol = async (
+    symbol: string,
+    rows: SignalReviewCandidate[],
+    over: Partial<OpenSignalReviewResponse> = {},
+  ): Promise<void> => {
+    const p = store.selectSymbol(symbol);
+    open$.next(open(symbol, over));
+    open$.complete();
+    await p;
+    store.setCandidates(symbol, rows);
+  };
 
   describe('loadQueue', () => {
     it('stores rows on success and clears loading', async () => {
@@ -111,17 +137,16 @@ describe('SignalReviewStore', () => {
       // ngOnInit fires loadQueue + selectSymbol in parallel; the queue
       // response carries the pre-open stamp and must not overwrite the
       // propagated openedAt (or the new-signal dot would resurrect).
-      service.getSignalReviewQueue$.mockReturnValueOnce(queue$.asObservable());
       const q = store.loadQueue();
       const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { openedAt: '2026-11-17T15:00:00.000Z' }));
-      bundle$.complete();
+      open$.next(open('AAPL'));
+      open$.complete();
       await p;
 
       queue$.next({ rows: [row({ symbol: 'AAPL', lastDailySignalDate: '2026-11-14', lastOpenedAt: '2026-11-13' })] });
       queue$.complete();
       await q;
-      expect(store.queueRows()[0].lastOpenedAt).toBe('2026-11-17T15:00:00.000Z');
+      expect(store.queueRows()[0].lastOpenedAt).toBe(OPENED);
       expect(store.pickerRows()[0].hasNewSignal).toBe(false);
     });
   });
@@ -147,20 +172,21 @@ describe('SignalReviewStore', () => {
   });
 
   describe('selectSymbol', () => {
-    it('stores the bundle + stamps on success', async () => {
+    it('stores the open record + stamps + keyed claims on success', async () => {
       const p = store.selectSymbol('AAPL');
       expect(store.selectedSymbol()).toBe('AAPL');
-      expect(store.bundleLoading()).toBe(true);
-      expect(service.getSignalReviewBundle$).toHaveBeenCalledWith('AAPL');
-      bundle$.next(bundle('AAPL', { previousOpenedAt: '2026-11-15T00:00:00.000Z' }));
-      bundle$.complete();
+      expect(store.openLoading()).toBe(true);
+      expect(service.openSignalReview$).toHaveBeenCalledWith('AAPL');
+      const c = claim();
+      open$.next(open('AAPL', { previousOpenedAt: '2026-11-15T00:00:00.000Z', claims: [c] }));
+      open$.complete();
       await p;
-      expect(store.bundleLoading()).toBe(false);
-      const b = store.bundle();
-      expect(b?.symbol).toBe('AAPL');
-      expect(b?.previousOpenedAt).toBe('2026-11-15T00:00:00.000Z');
-      expect(b?.openedAt).toBe('2026-11-17T15:00:00.000Z');
-      expect(b?.occurrences).toHaveLength(1);
+      expect(store.openLoading()).toBe(false);
+      const o = store.open();
+      expect(o?.symbol).toBe('AAPL');
+      expect(o?.previousOpenedAt).toBe('2026-11-15T00:00:00.000Z');
+      expect(o?.openedAt).toBe(OPENED);
+      expect(o?.claims[c.signalId]).toEqual(c);
     });
 
     it('clears the new-signal dot — the read stamped lastOpenedAt server-side', async () => {
@@ -172,21 +198,15 @@ describe('SignalReviewStore', () => {
       await q;
       expect(store.pickerRows()[0].hasNewSignal).toBe(true);
 
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { openedAt: '2026-11-17T15:00:00.000Z' }));
-      bundle$.complete();
-      await p;
+      await seedSymbol('AAPL', []);
       // the queue row carries the fresh stamp → the dot is gone without a refetch
-      expect(store.queueRows()[0].lastOpenedAt).toBe('2026-11-17T15:00:00.000Z');
+      expect(store.queueRows()[0].lastOpenedAt).toBe(OPENED);
       expect(store.pickerRows()[0].hasNewSignal).toBe(false);
     });
 
-    it('clears this symbol\'s row errors on a fresh bundle — the join is newer', async () => {
-      const target = occ({ occurrenceId: 'AAPL_2026-11-14_T1' });
-      const p1 = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p1;
+    it('clears this symbol\'s row errors on a fresh open — the join is newer', async () => {
+      const target = cand({ occurrenceId: 'AAPL_2026-11-14_T1' });
+      await seedSymbol('AAPL', [target]);
 
       const fail$ = new Subject<GeneratePaperSignalTradesResponse>();
       service.generatePaperSignalTrades$.mockReturnValueOnce(fail$.asObservable());
@@ -196,85 +216,123 @@ describe('SignalReviewStore', () => {
       await t;
       expect(store.rowErrors()[target.occurrenceId]).toBe('no stored bars');
 
-      const again$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(again$.asObservable());
+      const again$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(again$.asObservable());
       const p2 = store.selectSymbol('AAPL');
-      again$.next(bundle('AAPL', { occurrences: [target] }));
+      again$.next(open('AAPL'));
       again$.complete();
       await p2;
       expect(store.rowErrors()[target.occurrenceId]).toBeUndefined();
     });
 
     it('re-fires on re-select — the read stamps lastOpenedAt server-side', async () => {
-      const p1 = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL'));
-      bundle$.complete();
-      await p1;
-      const calls = service.getSignalReviewBundle$.mock.calls.length;
+      await seedSymbol('AAPL', []);
+      const calls = service.openSignalReview$.mock.calls.length;
       void store.selectSymbol('AAPL');
-      expect(service.getSignalReviewBundle$.mock.calls.length).toBe(calls + 1);
+      expect(service.openSignalReview$.mock.calls.length).toBe(calls + 1);
     });
 
     it('discards a stale response — newer select owns the slot', async () => {
-      const slow$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(slow$.asObservable());
+      const slow$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(slow$.asObservable());
       const p1 = store.selectSymbol('AAPL'); // will resolve late
-      const fast$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(fast$.asObservable());
+      const fast$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(fast$.asObservable());
       const p2 = store.selectSymbol('MSFT');
 
-      fast$.next(bundle('MSFT'));
+      fast$.next(open('MSFT'));
       fast$.complete();
       await p2;
       expect(store.selectedSymbol()).toBe('MSFT');
-      expect(store.bundle()?.symbol).toBe('MSFT');
+      expect(store.open()?.symbol).toBe('MSFT');
 
-      slow$.next(bundle('AAPL')); // stale response arrives late
+      slow$.next(open('AAPL')); // stale response arrives late
       slow$.complete();
       await p1;
       expect(store.selectedSymbol()).toBe('MSFT');
-      expect(store.bundle()?.symbol).toBe('MSFT'); // not overwritten
+      expect(store.open()?.symbol).toBe('MSFT'); // not overwritten
     });
 
-    it('discards a stale error — a superseded fetch cannot set bundleError', async () => {
-      const slow$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(slow$.asObservable());
+    it('discards a stale error — a superseded fetch cannot set openError', async () => {
+      const slow$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(slow$.asObservable());
       const p1 = store.selectSymbol('AAPL');
-      const fast$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(fast$.asObservable());
+      const fast$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(fast$.asObservable());
       const p2 = store.selectSymbol('MSFT');
 
-      fast$.next(bundle('MSFT'));
+      fast$.next(open('MSFT'));
       fast$.complete();
       await p2;
       expect(store.selectedSymbol()).toBe('MSFT');
 
       slow$.error(new Error('stale failure')); // arrives after MSFT owned the slot
       await expect(p1).resolves.toBeUndefined();
-      expect(store.bundleError()).toBeNull();
-      expect(store.bundleLoading()).toBe(false);
-      expect(store.bundle()?.symbol).toBe('MSFT');
+      expect(store.openError()).toBeNull();
+      expect(store.openLoading()).toBe(false);
+      expect(store.open()?.symbol).toBe('MSFT');
     });
 
-    it('a failed select keeps the prior bundle keyed to its own symbol — never mislabeled', async () => {
-      const ok$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(ok$.asObservable());
+    it('a failed select keeps the prior open keyed to its own symbol — never mislabeled', async () => {
+      const ok$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(ok$.asObservable());
       const p1 = store.selectSymbol('AAPL');
-      ok$.next(bundle('AAPL'));
+      ok$.next(open('AAPL', { claims: [claim()] }));
       ok$.complete();
       await p1;
-      expect(store.bundle()?.symbol).toBe('AAPL');
+      expect(store.open()?.symbol).toBe('AAPL');
 
       const p2 = store.selectSymbol('MSFT');
-      bundle$.error(new Error('bundle blew up'));
+      open$.error(new Error('open blew up'));
       await p2;
       expect(store.selectedSymbol()).toBe('MSFT');
-      expect(store.bundleError()).toBe('bundle blew up');
-      // kept state is still AAPL's, keyed — the template gate refuses to
-      // render it under MSFT's header
-      expect(store.bundle()?.symbol).toBe('AAPL');
-      expect(store.bundle()?.occurrences).toHaveLength(1);
-      expect(store.bundleLoading()).toBe(false);
+      expect(store.openError()).toBe('open blew up');
+      // kept state is still AAPL's, keyed — the join refuses to render it
+      // under MSFT's header
+      expect(store.open()?.symbol).toBe('AAPL');
+      expect(store.openLoading()).toBe(false);
+    });
+  });
+
+  describe('occurrences — candidates × claims × patches join', () => {
+    it('unchecked rows when no claim matches the dedupe key', async () => {
+      await seedSymbol('AAPL', [cand()]);
+      const rows = store.occurrences();
+      expect(rows).toHaveLength(1);
+      expect(rows[0].checked).toBe(false);
+      expect(rows[0].tradeId).toBeUndefined();
+    });
+
+    it('a claim keyed by signalDedupeKey checks the row + carries the trade', async () => {
+      const c = claim({ tradeId: 't-99', status: PaperTradeStatus.PENDING });
+      await seedSymbol('AAPL', [cand()], { claims: [c] });
+      const rows = store.occurrences();
+      expect(rows[0].checked).toBe(true);
+      expect(rows[0].tradeId).toBe('t-99');
+      expect(rows[0].tradeStatus).toBe(PaperTradeStatus.PENDING);
+    });
+
+    it('suppressed candidates join too — a claimed suppressed row is checked', async () => {
+      const c = claim();
+      await seedSymbol('AAPL', [cand({ suppressed: true })], { claims: [c] });
+      expect(store.occurrences()[0].checked).toBe(true);
+    });
+
+    it('candidates keyed to another symbol never render under the selection', async () => {
+      await seedSymbol('AAPL', [cand()]);
+      store.setCandidates('MSFT', [cand({ symbol: 'MSFT' })]);
+      // selection is still AAPL — candidates now keyed MSFT → empty
+      expect(store.occurrences()).toEqual([]);
+    });
+
+    it('arrival order is irrelevant — candidates before open still join', async () => {
+      const c = claim();
+      store.setCandidates('AAPL', [cand()]);
+      const p = store.selectSymbol('AAPL');
+      open$.next(open('AAPL', { claims: [c] }));
+      open$.complete();
+      await p;
+      expect(store.occurrences()[0].checked).toBe(true);
     });
   });
 
@@ -283,14 +341,12 @@ describe('SignalReviewStore', () => {
       previousOpenedAt: string | null,
       barDates: string[],
     ): Promise<void> => {
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', {
-        previousOpenedAt,
-        occurrences: barDates.map((d, i) =>
-          occ({ occurrenceId: `AAPL_${d}_T${i}`, signalBarDate: d })),
-      }));
-      bundle$.complete();
-      await p;
+      await seedSymbol(
+        'AAPL',
+        barDates.map((d, i) =>
+          cand({ occurrenceId: `AAPL_${d}_T${i}`, signalBarDate: d })),
+        { previousOpenedAt },
+      );
     };
 
     it('null previousOpenedAt → every row is new (index = row count)', async () => {
@@ -313,20 +369,22 @@ describe('SignalReviewStore', () => {
       expect(store.dividerIndex()).toBe(0);
     });
 
-    it('no bundle → index 0', () => {
-      expect(store.dividerIndex()).toBe(0);
+    it('no open → index equals the pushed row count (all-new semantics)', () => {
+      // Selection made, open still in flight — candidates already
+      // derive, and the null open reads every row as new.
+      void store.selectSymbol('AAPL'); // open$ never resolves — pending
+      store.setCandidates('AAPL', [cand(), cand({ signalBarDate: '2026-11-13' })]);
+      expect(store.occurrences()).toHaveLength(2);
+      expect(store.dividerIndex()).toBe(2);
     });
   });
 
   describe('toggle — check (mint)', () => {
     const seededOcc = async (
-      over: Partial<SignalReviewOccurrence> = {},
-    ): Promise<SignalReviewOccurrence> => {
-      const target = occ(over);
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p;
+      over: Partial<SignalReviewCandidate> = {},
+    ): Promise<SignalReviewCandidate> => {
+      const target = cand(over);
+      await seedSymbol('AAPL', [target]);
       return target;
     };
 
@@ -344,7 +402,7 @@ describe('SignalReviewStore', () => {
       mint$.next({ results: [{ signalId: 'AAPL_D_ST_TREND_RIDER_V2_LONG_2026-11-14', tradeId: 't-1', status: 'created' }] });
       mint$.complete();
       await p;
-      const row = store.bundle()!.occurrences[0];
+      const row = store.occurrences()[0];
       expect(row.checked).toBe(true);
       expect(row.tradeId).toBe('t-1');
       expect(store.togglePending()[target.occurrenceId]).toBeUndefined();
@@ -356,8 +414,8 @@ describe('SignalReviewStore', () => {
       mint$.next({ results: [{ signalId: 'x', tradeId: 't-existing', status: 'deduped' }] });
       mint$.complete();
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(true);
-      expect(store.bundle()!.occurrences[0].tradeId).toBe('t-existing');
+      expect(store.occurrences()[0].checked).toBe(true);
+      expect(store.occurrences()[0].tradeId).toBe('t-existing');
     });
 
     it('item error → row stays unchecked + rowErrors carries the reason', async () => {
@@ -366,7 +424,7 @@ describe('SignalReviewStore', () => {
       mint$.next({ results: [{ signalId: 'x', status: 'error', error: 'no stored bars for 2026-11-14' }] });
       mint$.complete();
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(false);
+      expect(store.occurrences()[0].checked).toBe(false);
       expect(store.rowErrors()[target.occurrenceId]).toBe('no stored bars for 2026-11-14');
       expect(store.togglePending()[target.occurrenceId]).toBeUndefined();
     });
@@ -376,26 +434,20 @@ describe('SignalReviewStore', () => {
       const p = store.toggle(target.occurrenceId);
       mint$.error(new Error('mint blew up'));
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(false);
+      expect(store.occurrences()[0].checked).toBe(false);
       expect(store.rowErrors()[target.occurrenceId]).toBe('mint blew up');
     });
   });
 
   describe('toggle — uncheck (delete)', () => {
-    const checkedOcc = {
-      checked: true,
-      tradeId: 't-42',
-      tradeStatus: PaperTradeStatus.OPEN,
-    };
-
     const seedChecked = async (
-      over: Partial<SignalReviewOccurrence> = {},
-    ): Promise<SignalReviewOccurrence> => {
-      const target = occ({ ...checkedOcc, ...over });
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p;
+      over: Partial<SignalReviewCandidate> = {},
+    ): Promise<SignalReviewCandidate> => {
+      const target = cand(over);
+      const c = claim({
+        signalId: signalDedupeKey(target.symbol, target.signalType, target.signalBarDate),
+      });
+      await seedSymbol('AAPL', [target], { claims: [c] });
       return target;
     };
 
@@ -406,7 +458,7 @@ describe('SignalReviewStore', () => {
       del$.next({ deleted: ['t-42'], notFound: [], failed: [] });
       del$.complete();
       await p;
-      const row = store.bundle()!.occurrences[0];
+      const row = store.occurrences()[0];
       expect(row.checked).toBe(false);
       expect(row.tradeId).toBeUndefined();
       expect(row.tradeStatus).toBeUndefined();
@@ -419,8 +471,8 @@ describe('SignalReviewStore', () => {
       del$.next({ deleted: [], notFound: ['t-42'], failed: [] });
       del$.complete();
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(false);
-      expect(store.bundle()!.occurrences[0].tradeId).toBeUndefined();
+      expect(store.occurrences()[0].checked).toBe(false);
+      expect(store.occurrences()[0].tradeId).toBeUndefined();
     });
 
     it('failed → stays checked + the refusal reason is surfaced', async () => {
@@ -429,7 +481,7 @@ describe('SignalReviewStore', () => {
       del$.next({ deleted: [], notFound: [], failed: [{ tradeId: 't-42', error: 'cohort membership — not signal-scoped' }] });
       del$.complete();
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(true);
+      expect(store.occurrences()[0].checked).toBe(true);
       expect(store.rowErrors()[target.occurrenceId]).toBe('cohort membership — not signal-scoped');
       expect(store.togglePending()[target.occurrenceId]).toBeUndefined();
     });
@@ -439,21 +491,18 @@ describe('SignalReviewStore', () => {
       const p = store.toggle(target.occurrenceId);
       del$.error(new Error('delete blew up'));
       await p;
-      expect(store.bundle()!.occurrences[0].checked).toBe(true);
+      expect(store.occurrences()[0].checked).toBe(true);
       expect(store.rowErrors()[target.occurrenceId]).toBe('delete blew up');
     });
   });
 
   describe('toggle — guards + concurrency', () => {
-    const seedTwo = async (): Promise<SignalReviewOccurrence[]> => {
+    const seedTwo = async (): Promise<SignalReviewCandidate[]> => {
       const rows = [
-        occ({ occurrenceId: 'AAPL_2026-11-14_T1', signalBarDate: '2026-11-14' }),
-        occ({ occurrenceId: 'AAPL_2026-11-13_T2', signalBarDate: '2026-11-13' }),
+        cand({ occurrenceId: 'AAPL_2026-11-14_T1', signalBarDate: '2026-11-14' }),
+        cand({ occurrenceId: 'AAPL_2026-11-13_T2', signalBarDate: '2026-11-13' }),
       ];
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: rows }));
-      bundle$.complete();
-      await p;
+      await seedSymbol('AAPL', rows);
       return rows;
     };
 
@@ -489,88 +538,72 @@ describe('SignalReviewStore', () => {
       mintA$.next({ results: [{ signalId: 'x', tradeId: 't-a', status: 'created' }] });
       mintA$.complete();
       await pa;
-      expect(store.bundle()!.occurrences[0].checked).toBe(true);
-      expect(store.bundle()!.occurrences[1].checked).toBe(false);
+      expect(store.occurrences()[0].checked).toBe(true);
+      expect(store.occurrences()[1].checked).toBe(false);
     });
 
     it('does not recompute previousOpenedAt — the divider survives a toggle', async () => {
-      const target = occ({ signalBarDate: '2026-11-14' });
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', {
-        previousOpenedAt: '2026-11-13T12:00:00.000Z',
-        occurrences: [target, occ({ occurrenceId: 'old', signalBarDate: '2026-11-12' })],
-      }));
-      bundle$.complete();
-      await p;
+      const target = cand({ signalBarDate: '2026-11-14' });
+      await seedSymbol(
+        'AAPL',
+        [target, cand({ occurrenceId: 'old', signalBarDate: '2026-11-12' })],
+        { previousOpenedAt: '2026-11-13T12:00:00.000Z' },
+      );
       expect(store.dividerIndex()).toBe(1);
 
       const tp = store.toggle(target.occurrenceId);
       mint$.next({ results: [{ signalId: 'x', tradeId: 't-1', status: 'created' }] });
       mint$.complete();
       await tp;
-      expect(store.bundle()!.previousOpenedAt).toBe('2026-11-13T12:00:00.000Z');
+      expect(store.open()!.previousOpenedAt).toBe('2026-11-13T12:00:00.000Z');
       expect(store.dividerIndex()).toBe(1);
     });
 
-    it('survives the select×toggle interleave — a stale join cannot resurrect the row', async () => {
-      const target = occ({ occurrenceId: 'AAPL_2026-11-14_T1' });
-      const p1 = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p1;
+    it('survives the select×toggle interleave — a stale claims read cannot resurrect the row', async () => {
+      const target = cand({ occurrenceId: 'AAPL_2026-11-14_T1' });
+      await seedSymbol('AAPL', [target]);
 
-      // Toggle → mint in-flight; user re-selects the symbol. The bundle
-      // read predates the commit and will return checked:false.
+      // Toggle → mint in-flight; user re-selects the symbol. The open
+      // read predates the commit and will return no claim for the row.
       const tp = store.toggle(target.occurrenceId);
-      const again$ = new Subject<GetSignalReviewBundleResponse>();
-      service.getSignalReviewBundle$.mockReturnValueOnce(again$.asObservable());
+      const again$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(again$.asObservable());
       const p2 = store.selectSymbol('AAPL');
 
-      // Mint resolves first — its patch lands on the doomed bundle…
+      // Mint resolves first — its patch lands in the overlay…
       mint$.next({ results: [{ signalId: 'x', tradeId: 't-1', status: 'created' }] });
       mint$.complete();
       await tp;
-      // …then the stale join arrives. The confirmed overlay must win.
-      again$.next(bundle('AAPL', {
-        occurrences: [occ({ occurrenceId: 'AAPL_2026-11-14_T1' })], // join still says unchecked
-      }));
+      // …then the stale claims arrive. The confirmed overlay must win.
+      again$.next(open('AAPL', { claims: [] })); // ledger read still says unchecked
       again$.complete();
       await p2;
-      const row = store.bundle()!.occurrences[0];
+      const row = store.occurrences()[0];
       expect(row.checked).toBe(true);
       expect(row.tradeId).toBe('t-1');
     });
 
-    it('ignores a toggle for an id the bundle does not carry', async () => {
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL'));
-      bundle$.complete();
-      await p;
+    it('ignores a toggle for an id the candidates do not carry', async () => {
+      await seedSymbol('AAPL', [cand()]);
       await store.toggle('MSFT_2026-11-14_T9'); // a stale emit from another symbol
       expect(service.generatePaperSignalTrades$).not.toHaveBeenCalled();
       expect(service.deletePaperTrades$).not.toHaveBeenCalled();
     });
 
     it('a mint success without tradeId stays unchecked + honest error', async () => {
-      const target = occ();
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p;
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
       const tp = store.toggle(target.occurrenceId);
       mint$.next({ results: [{ signalId: 'x', status: 'created' }] }); // contract violation: no tradeId
       mint$.complete();
       await tp;
-      expect(store.bundle()!.occurrences[0].checked).toBe(false);
+      expect(store.occurrences()[0].checked).toBe(false);
       expect(store.rowErrors()[target.occurrenceId]).toBe('mint result missing tradeId');
     });
 
     it('clears the row error on a successful retry', async () => {
-      const target = occ();
-      const p = store.selectSymbol('AAPL');
-      bundle$.next(bundle('AAPL', { occurrences: [target] }));
-      bundle$.complete();
-      await p;
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
 
       const fail$ = new Subject<GeneratePaperSignalTradesResponse>();
       service.generatePaperSignalTrades$.mockReturnValueOnce(fail$.asObservable());
@@ -585,7 +618,7 @@ describe('SignalReviewStore', () => {
       mint$.complete();
       await p2;
       expect(store.rowErrors()[target.occurrenceId]).toBeUndefined();
-      expect(store.bundle()!.occurrences[0].checked).toBe(true);
+      expect(store.occurrences()[0].checked).toBe(true);
     });
   });
 });

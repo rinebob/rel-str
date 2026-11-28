@@ -43,9 +43,9 @@ describe('SignalReviewService', () => {
     expect(res).toEqual({ ok: true });
   });
 
-  it('getSignalReviewBundle$ passes the symbol verbatim', async () => {
-    await lastValueFrom(service.getSignalReviewBundle$('AAPL'));
-    expect(httpsCallable).toHaveBeenCalledWith(expect.anything(), CallableName.GET_SIGNAL_REVIEW_BUNDLE);
+  it('openSignalReview$ passes the symbol verbatim', async () => {
+    await lastValueFrom(service.openSignalReview$('AAPL'));
+    expect(httpsCallable).toHaveBeenCalledWith(expect.anything(), CallableName.OPEN_SIGNAL_REVIEW);
     expect(mockCallable).toHaveBeenCalledWith({ symbol: 'AAPL' });
   });
 
@@ -67,6 +67,7 @@ describe('SignalReviewService', () => {
   it('callable-name parity — enum literals match the index.ts export names', () => {
     expect(CallableName.GET_SIGNAL_REVIEW_QUEUE).toBe('getSignalReviewQueue');
     expect(CallableName.GET_SIGNAL_REVIEW_BUNDLE).toBe('getSignalReviewBundle');
+    expect(CallableName.OPEN_SIGNAL_REVIEW).toBe('openSignalReview');
     expect(CallableName.GENERATE_PAPER_SIGNAL_TRADES).toBe('generatePaperSignalTrades');
     expect(CallableName.DELETE_PAPER_TRADES).toBe('deletePaperTrades');
   });

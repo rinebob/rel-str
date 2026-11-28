@@ -13,10 +13,10 @@ import type {
   DeletePaperTradesResponse,
   GeneratePaperSignalTradesRequest,
   GeneratePaperSignalTradesResponse,
-  GetSignalReviewBundleRequest,
-  GetSignalReviewBundleResponse,
   GetSignalReviewQueueRequest,
   GetSignalReviewQueueResponse,
+  OpenSignalReviewRequest,
+  OpenSignalReviewResponse,
 } from '@paper-trading/contracts';
 
 @Injectable({ providedIn: 'root' })
@@ -45,13 +45,15 @@ export class SignalReviewService {
   }
 
   /**
-   * One symbol's signal-occurrence bundle. Server-side stamps `openedAt`
-   * on every successful response — the stamp feeds the next call's
-   * `previousOpenedAt` split line.
+   * Open one symbol for review (#1765) — stamps `openedAt` server-side
+   * (the stamp feeds the next call's `previousOpenedAt` divider anchor)
+   * and returns the curation ledger's claims for the symbol. The pane's
+   * occurrence rows come from the computed indicator payload (#1759) —
+   * no `st-signals` read.
    */
-  getSignalReviewBundle$(symbol: string): Observable<GetSignalReviewBundleResponse> {
-    return this.call<GetSignalReviewBundleRequest, GetSignalReviewBundleResponse>(
-      CallableName.GET_SIGNAL_REVIEW_BUNDLE, { symbol });
+  openSignalReview$(symbol: string): Observable<OpenSignalReviewResponse> {
+    return this.call<OpenSignalReviewRequest, OpenSignalReviewResponse>(
+      CallableName.OPEN_SIGNAL_REVIEW, { symbol });
   }
 
   /**
