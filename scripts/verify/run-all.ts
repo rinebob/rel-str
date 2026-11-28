@@ -422,6 +422,12 @@ const scripts: VerifyScript[] = [
     needsAccount: false,
   },
   {
+    // Dry leg only — `--live` (real Firestore + SA call) runs manually; see the .md.
+    name: 'add-to-tracked callable (dry handler seam)',
+    file: 'watchlist-add-to-tracked-1778.ts',
+    needsAccount: false,
+  },
+  {
     name: 'selection-replay contracts',
     file: 'options-backtest-selection-replay-1275-contracts.ts',
     needsAccount: false,
