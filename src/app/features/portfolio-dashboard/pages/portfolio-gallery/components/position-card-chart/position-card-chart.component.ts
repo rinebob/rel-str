@@ -65,6 +65,7 @@ import {
   ST_ZONE_WINDOW_MONTHLY_INDICATOR,
   ST_ZONE_WINDOW_WEEKLY_INDICATOR,
   type ChartExtras,
+  type ZoneMarkerVisibility,
 } from '../../../../../savant-trader/utils/chart-indicators';
 import { CardChartTimeframe, SignalTimeframe } from '../../../../../savant-trader/common/constants';
 
@@ -87,6 +88,11 @@ export class PositionCardChartComponent {
   private readonly uiStore = inject(PortfolioGalleryUiStore);
 
   readonly symbol = input.required<string>();
+
+  /** #1680 — which zone-marker sets render (emitted solids / suppressed
+   *  ghosts / both). Cards carry no selector UI — the host opts in;
+   *  'emitted' default keeps prod-identical rendering. */
+  readonly zoneMarkerVisibility = input<ZoneMarkerVisibility>('emitted');
 
   /** Effective chart interval: the header-driven page level, locally
    *  overridable by the per-card D/W chip. Read from the UI store
@@ -179,6 +185,14 @@ export class PositionCardChartComponent {
     signalDots: this.weekly() ? this.extrasSignals.weeklySignalDots() : this.extrasSignals.dailySignalDots(),
     uptickDotsV1: this.weekly() ? this.extrasSignals.weeklyUptickDotsV1() : this.extrasSignals.dailyUptickDotsV1(),
     uptickDotsV2: this.weekly() ? this.extrasSignals.weeklyUptickDotsV2() : this.extrasSignals.dailyUptickDotsV2(),
+    uptickDotsV1Suppressed: this.weekly()
+      ? this.extrasSignals.weeklyUptickDotsV1Suppressed() : this.extrasSignals.dailyUptickDotsV1Suppressed(),
+    uptickDotsV2Suppressed: this.weekly()
+      ? this.extrasSignals.weeklyUptickDotsV2Suppressed() : this.extrasSignals.dailyUptickDotsV2Suppressed(),
+    // #1680 — addChartExtras gates the zone-dot sets on the host-supplied
+    // visibility input (default 'emitted' = prod-identical; cards carry
+    // no selector UI).
+    zoneVisibility: this.zoneMarkerVisibility(),
   }));
   /** Pending = nothing cached yet and no error — covers the store's own
    *  loading flag implicitly (bars stay undefined until the read lands). */

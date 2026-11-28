@@ -34,6 +34,7 @@ import {
   createExtrasSignals,
   ST_ZONE_WINDOW_MONTHLY_INDICATOR,
   ST_ZONE_WINDOW_WEEKLY_INDICATOR,
+  type ZoneMarkerVisibility,
 } from '../../utils/chart-indicators';
 
 /** Per-interval initial windows — daily/weekly stay dense (30 bars ≈ 6 weeks /
@@ -92,6 +93,11 @@ export class QuickChartsComponent {
 
   /** Height (px) of each chart cell in the stack. */
   readonly cellHeight = input<number>(DEFAULT_CELL_HEIGHT_PX);
+
+  /** #1680 — which zone-marker sets render (emitted solids / suppressed
+   *  ghosts / both). No selector UI here — the host opts in; 'emitted'
+   *  default keeps prod-identical rendering. */
+  readonly zoneMarkerVisibility = input<ZoneMarkerVisibility>('emitted');
 
   /** Shared crosshair date and price — whichever chart is hovered broadcasts here; all charts receive it. */
   readonly sharedCrosshairDate = signal<Date | null>(null);
@@ -160,6 +166,9 @@ export class QuickChartsComponent {
         signalDots: this.extras.weeklySignalDots(),
         uptickDotsV1: this.extras.weeklyUptickDotsV1(),
         uptickDotsV2: this.extras.weeklyUptickDotsV2(),
+        uptickDotsV1Suppressed: this.extras.weeklyUptickDotsV1Suppressed(),
+        uptickDotsV2Suppressed: this.extras.weeklyUptickDotsV2Suppressed(),
+        zoneVisibility: this.zoneMarkerVisibility(),
       },
     );
     return this.buildQuickChartConfig(ChartIntervalKey.WEEKLY, indicators);
@@ -178,6 +187,9 @@ export class QuickChartsComponent {
         signalDots: this.extras.dailySignalDots(),
         uptickDotsV1: this.extras.dailyUptickDotsV1(),
         uptickDotsV2: this.extras.dailyUptickDotsV2(),
+        uptickDotsV1Suppressed: this.extras.dailyUptickDotsV1Suppressed(),
+        uptickDotsV2Suppressed: this.extras.dailyUptickDotsV2Suppressed(),
+        zoneVisibility: this.zoneMarkerVisibility(),
       },
     );
     return this.buildQuickChartConfig(ChartIntervalKey.DAILY, indicators);

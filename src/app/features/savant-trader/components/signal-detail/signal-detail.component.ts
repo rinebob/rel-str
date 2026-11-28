@@ -367,8 +367,15 @@ export class SignalDetailComponent {
         ? { option: ST_ZONE_WINDOW_WEEKLY_INDICATOR, data: this.extras.windowDataWeeklyOnDaily() }
         : undefined,
       signalDots: sel.has(ST_SIGNAL_DOTS_INDICATOR.id) ? this.extras.dailySignalDots() : undefined,
-      uptickDotsV1: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.extras.dailyUptickDotsV1() : undefined,
-      uptickDotsV2: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.extras.dailyUptickDotsV2() : undefined,
+      uptickDotsV1: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.dailyUptickDotsV1() : undefined,
+      uptickDotsV2: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.dailyUptickDotsV2() : undefined,
+      uptickDotsV1Suppressed: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.dailyUptickDotsV1Suppressed() : undefined,
+      uptickDotsV2Suppressed: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.dailyUptickDotsV2Suppressed() : undefined,
+      zoneVisibility: this.toolbarState.zoneMarkerVisibility(),
       triggerBandsDots: sel.has(ST_TRIGGER_BANDS_DOTS_INDICATOR.id)
         ? convertTriggerBandsDotMarkers(this.tbDailyIntervalData())
         : undefined,
@@ -388,8 +395,15 @@ export class SignalDetailComponent {
         ? { option: ST_ZONE_WINDOW_MONTHLY_INDICATOR, data: this.extras.windowDataMonthlyOnWeekly() }
         : undefined,
       signalDots: sel.has(ST_SIGNAL_DOTS_INDICATOR.id) ? this.extras.weeklySignalDots() : undefined,
-      uptickDotsV1: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.extras.weeklyUptickDotsV1() : undefined,
-      uptickDotsV2: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.extras.weeklyUptickDotsV2() : undefined,
+      uptickDotsV1: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.weeklyUptickDotsV1() : undefined,
+      uptickDotsV2: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.weeklyUptickDotsV2() : undefined,
+      uptickDotsV1Suppressed: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.weeklyUptickDotsV1Suppressed() : undefined,
+      uptickDotsV2Suppressed: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.weeklyUptickDotsV2Suppressed() : undefined,
+      zoneVisibility: this.toolbarState.zoneMarkerVisibility(),
       triggerBandsDots: sel.has(ST_TRIGGER_BANDS_DOTS_INDICATOR.id)
         ? convertTriggerBandsDotMarkers(this.tbWeeklyIntervalData())
         : undefined,

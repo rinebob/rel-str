@@ -14,6 +14,7 @@ import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
+import type { ZoneMarkerVisibility } from '../../utils/chart-indicators';
 import { StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
@@ -64,6 +65,7 @@ class MockChartToolbarComponent {
   selectedIndicatorIds = input<Set<string>>(new Set());
   symbolIndex = input<number>(-1);
   symbolCount = input<number>(0);
+  zoneVisibility = input<ZoneMarkerVisibility | null>(null);
   intervalChange = output<BarsInterval>();
   rangeChange = output<ChartRange>();
   zoomToggle = output<void>();
@@ -71,6 +73,7 @@ class MockChartToolbarComponent {
   fullscreenToggle = output<void>();
   logScaleToggle = output<void>();
   indicatorToggle = output<string[]>();
+  zoneVisibilityChange = output<ZoneMarkerVisibility>();
   prevSymbol = output<void>();
   nextSymbol = output<void>();
 }

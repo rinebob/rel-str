@@ -19,7 +19,9 @@
       (layoutToggle)="uiStateService.toggleChartLayout()"
       (fullscreenToggle)="uiStateService.toggleFullscreen()"
       (logScaleToggle)="toolbarState.toggleLogScale()"
+      [zoneVisibility]="toolbarState.zoneMarkerVisibility()"
       (indicatorToggle)="toolbarState.applyIndicatorToggle($event)"
+      (zoneVisibilityChange)="toolbarState.setZoneMarkerVisibility($event)"
       (prevSymbol)="prevSymbol.emit()"
       (nextSymbol)="nextSymbol.emit()">
       <app-symbol-list-actions chartToolbarCenter
