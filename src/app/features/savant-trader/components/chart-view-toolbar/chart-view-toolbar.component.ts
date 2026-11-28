@@ -20,6 +20,7 @@ import { LogScalePillComponent } from '../log-scale-pill/log-scale-pill.componen
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
 import { isScanSource, type SymbolListFilter } from '../../common/constants';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
+import { ZONE_MARKER_VISIBILITIES, type ZoneMarkerVisibility } from '../../utils/chart-indicators';
 
 const LIST_SENTINEL: RhSelectOption<SymbolListFilter>[] = [
   { value: 'ALL', label: 'All' }];
@@ -49,6 +50,14 @@ export class ChartViewToolbarComponent {
 
   readonly toolbarState = inject(ChartToolbarStateService);
   readonly uiStateService = inject(UiStateService);
+
+  /** #1680 — zone-marker visibility pills on the toolbar itself (moved
+   *  out of the indicator-menu dropdown, QA #1770). The shared const
+   *  keeps the row in step with the `markerVisibility` param def. */
+  readonly zoneVisibilityOptions = ZONE_MARKER_VISIBILITIES;
+  zoneVisibilityLabel(v: ZoneMarkerVisibility): string {
+    return v === 'both' ? 'Both' : v === 'suppressed' ? 'Supp' : 'Emit';
+  }
 
   /** The single active source ('ALL' | listKey | NO_MEMBERSHIP |
    *  'scan:{recipeId}') — the two dropdowns derive their display values

@@ -24,6 +24,7 @@ import { ChartIntervalKey, StIndicator } from '../../shared/components/flex-char
 import { chartIntervalKey } from '../utils/chart-indicators';
 import { ST_INDICATOR_OPTIONS } from '../../shared/components/flex-chart/indicators/indicator-registry';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
+import type { ZoneMarkerVisibility } from '../utils/chart-indicators';
 import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
   ST_TRIGGER_BANDS_INDICATOR,
@@ -130,6 +131,15 @@ export class ChartToolbarStateService {
   readonly activeChartInterval = signal<BarsInterval>(BarsInterval.DAILY);
   /** Price-axis scale mode shared across all charts — defaults to log. */
   readonly logScale = signal(true);
+
+  /** #1680 — which zone-marker sets the dots series render: `emitted`
+   *  (default — prod-identical), `suppressed` (ghosts only — what the IBS
+   *  filter rejected), or `both`. Display-only; the suppressed sets arrive
+   *  pre-computed in the dotMarkers doc. */
+  readonly zoneMarkerVisibility = signal<ZoneMarkerVisibility>('emitted');
+  setZoneMarkerVisibility(vis: ZoneMarkerVisibility): void {
+    this.zoneMarkerVisibility.set(vis);
+  }
 
   /** Per-interval selected indicator ID sets. Written atomically once per
    *  batch (see `applyIndicatorToggle`) so a single signal write triggers one

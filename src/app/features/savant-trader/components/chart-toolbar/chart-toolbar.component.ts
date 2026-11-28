@@ -11,6 +11,7 @@ import { BarsInterval } from '../../../../core/models/partner.types';
 import { ChartLayout } from '../../../../core/services/ui-state.service';
 import { IndicatorOption, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
 import { IndicatorMenuComponent } from '../indicator-menu/indicator-menu.component';
+import { ZONE_MARKER_VISIBILITIES, type ZoneMarkerVisibility } from '../../utils/chart-indicators';
 import { LogScalePillComponent } from '../log-scale-pill/log-scale-pill.component';
 
 @Component({
@@ -48,6 +49,14 @@ export class ChartToolbarComponent {
   symbolIndex = input<number>(-1);
   /** Total number of symbols in the review queue (0 = not in queue mode). */
   symbolCount = input<number>(0);
+  /** #1680 — zone-marker visibility state for the dots series; when bound,
+   *  the toolbar renders its 3-state pill group (Emit / Supp / Both). */
+  zoneVisibility = input<ZoneMarkerVisibility | null>(null);
+  /** Shared tri-state for the pill group — the param def's own options. */
+  readonly zoneVisibilityOptions = ZONE_MARKER_VISIBILITIES;
+  zoneVisibilityLabel(v: ZoneMarkerVisibility): string {
+    return v === 'both' ? 'Both' : v === 'suppressed' ? 'Supp' : 'Emit';
+  }
 
   /** Emits the chosen interval when the user clicks a D/W/M button. */
   intervalChange = output<BarsInterval>();
@@ -61,8 +70,11 @@ export class ChartToolbarComponent {
   fullscreenToggle = output<void>();
   /** Emits when the user clicks the log/linear scale toggle button. */
   logScaleToggle = output<void>();
+
   /** Emits the batch of toggled indicator IDs from the indicator menu's debounce window. */
   indicatorToggle = output<string[]>();
+  /** Emits when the user picks a zone-marker visibility state in the menu. */
+  zoneVisibilityChange = output<ZoneMarkerVisibility>();
   /** Emits when the user clicks the previous-symbol nav button. */
   prevSymbol = output<void>();
   /** Emits when the user clicks the next-symbol nav button. */

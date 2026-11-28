@@ -26,6 +26,20 @@
     (toggle)="toolbarState.applyIndicatorToggle($event)">
   </app-indicator-menu>
 
+  <!-- #1680 — zone-marker visibility: emitted solids / suppressed
+       ghost crosses / both. Toolbar-level control (QA #1770 — the
+       menu-dropdown row was undiscoverable). -->
+  <span class="pill-group flat zone-vis-group" title="Zone markers"
+        role="group" aria-label="Zone markers">
+    @for (v of zoneVisibilityOptions; track v) {
+      <button type="button" class="pill"
+        [class.active]="toolbarState.zoneMarkerVisibility() === v"
+        [attr.aria-pressed]="toolbarState.zoneMarkerVisibility() === v"
+        [attr.data-testid]="'zone-vis-' + v"
+        (click)="toolbarState.setZoneMarkerVisibility(v)">{{ zoneVisibilityLabel(v) }}</button>
+    }
+  </span>
+
   <span class="toolbar-spacer"></span>
 
   <!-- Symbol identity -->

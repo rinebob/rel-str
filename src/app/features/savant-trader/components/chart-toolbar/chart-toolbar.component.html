@@ -7,6 +7,21 @@
     (toggle)="indicatorToggle.emit($event)">
   </app-indicator-menu>
 
+  <!-- #1680 — zone-marker visibility pills; renders only when the host
+       binds a state (mirrors the chart-view-toolbar control). -->
+  @if (zoneVisibility() !== null) {
+    <span class="pill-group flat zone-vis-group" title="Zone markers"
+          role="group" aria-label="Zone markers">
+      @for (v of zoneVisibilityOptions; track v) {
+        <button type="button" class="pill"
+          [class.active]="zoneVisibility() === v"
+          [attr.aria-pressed]="zoneVisibility() === v"
+          [attr.data-testid]="'zone-vis-' + v"
+          (click)="zoneVisibilityChange.emit(v)">{{ zoneVisibilityLabel(v) }}</button>
+      }
+    </span>
+  }
+
   <button type="button" class="icon-btn" (click)="zoomToggle.emit()"
  [class.dim]="!showZoomToolbar()" [title]="showZoomToolbar() ? 'Hide zoom toolbar' : 'Show zoom toolbar'">
     <span class="dse-icon">{{ showZoomToolbar() ? 'zoom_in' : 'zoom_out' }}</span>

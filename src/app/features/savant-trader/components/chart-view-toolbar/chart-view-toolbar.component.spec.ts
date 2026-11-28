@@ -239,6 +239,24 @@ describe('ChartViewToolbarComponent', () => {
     expect(spy).toHaveBeenCalledWith(['some-id']);
   });
 
+  // #1680 — the zone-marker visibility pills live on the toolbar itself
+  // (QA #1770 — not inside the indicator menu). They reflect the service
+  // state and write picks back through it.
+  it('zone-visibility pills: reflect service state; picks write back', () => {
+    fixture.detectChanges();
+    const pill = (v: string) =>
+      el().querySelector(`[data-testid="zone-vis-${v}"]`) as HTMLButtonElement | null;
+    expect(pill('emitted')).toBeTruthy();
+    expect(pill('suppressed')).toBeTruthy();
+    expect(pill('both')).toBeTruthy();
+    expect(pill('emitted')!.classList.contains('active')).toBe(true);
+    pill('suppressed')!.click();
+    fixture.detectChanges();
+    expect(toolbarState.zoneMarkerVisibility()).toBe('suppressed');
+    expect(pill('suppressed')!.classList.contains('active')).toBe(true);
+    expect(pill('emitted')!.classList.contains('active')).toBe(false);
+  });
+
   it('range pill group renders exactly 25 50 100 6M 1Y 5Y All — Recent is gone', () => {
     const group = el().querySelectorAll('.chart-controls .pill-group.flat')[1];
     const labels = Array.from(group.querySelectorAll<HTMLButtonElement>('.pill'))
