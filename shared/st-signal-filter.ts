@@ -96,7 +96,8 @@ export function partitionByIbs<T extends { index: number; direction: 'long' | 's
       (v >= threshold ? emitted : suppressed).push(p);
     } else {
       // +EPSILON keeps the inclusive bound honest for T where 1−T rounds a
-      // ulp below the mathematical bound (e.g. T=0.15 → 0.8499999999999999).
+      // ulp below the mathematical bound (e.g. T=0.9 → 0.09999999999999998
+      // vs literal 0.1).
       (v <= 1 - threshold + Number.EPSILON ? emitted : suppressed).push(p);
     }
   }
