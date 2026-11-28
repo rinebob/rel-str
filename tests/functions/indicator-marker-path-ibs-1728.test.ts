@@ -35,6 +35,7 @@ import {
   detectAllStTrendRiderSignals,
   detectAllZoneZeroCrossSignals,
 } from '../../functions/src/st-cloud-function/strategies/signal-detection';
+import { detectZoneZeroCrossCandidates } from '@st/signal-detect';
 import type { OhlcBar } from '../../functions/src/common/market-data-types';
 import type { OHLCV } from '@st/trend-bands';
 
@@ -156,6 +157,73 @@ describe('marker-path IBS partition — parity with strategy path', () => {
     assert.equal(suppressed.length, 1);
     assert.equal(suppressed[0].signalType, 'W_ST_TREND_RIDER_V2_LONG');
     assert.equal(suppressed[0].ibs, 0.2);
+  });
+});
+
+// ─── Zero-cross partition contract (#1725) ─────────────────────────────────
+
+describe('marker-path IBS partition — zero-cross contract (#1725)', () => {
+  it('zero-cross candidates carry {index, direction} — all partitionByIbs needs', () => {
+    const cs = detectZoneZeroCrossCandidates([-1, -1, 2], 'V1', 'D');
+    assert.equal(cs.length, 1);
+    assert.equal(cs[0].index, 2);
+    assert.equal(cs[0].direction, 'long');
+  });
+
+  // Bound matrix: emit on / suppress off, × V1/V2 × D/W.
+  for (const version of ['V1', 'V2'] as const) {
+    for (const timeframe of ['D', 'W'] as const) {
+      it(`${version} ${timeframe}: long cross emits at ibs ≥ T, suppresses below`, () => {
+        const pts = points(CROSS_ZONES);
+        const emit = generateZoneSignals(pts, bars([0.5, 0.5, 0.6, 0.5, 0.5]), version, timeframe);
+        assert.equal(emit.emitted.length, 1);
+        assert.equal(emit.emitted[0].signalType, `${timeframe}_ST_TREND_RIDER_${version}_LONG`);
+        const suppress = generateZoneSignals(pts, bars([0.5, 0.5, 0.4, 0.5, 0.5]), version, timeframe);
+        assert.equal(suppress.emitted.length, 0);
+        assert.equal(suppress.suppressed.length, 1);
+      });
+
+      it(`${version} ${timeframe}: short cross emits at ibs ≤ 1−T, suppresses above`, () => {
+        const pts = points([1, 1, -2]);
+        const emit = generateZoneSignals(pts, bars([0.5, 0.5, 0.4]), version, timeframe);
+        assert.equal(emit.emitted.length, 1);
+        assert.equal(emit.emitted[0].signalType, `${timeframe}_ST_TREND_RIDER_${version}_SHORT`);
+        const suppress = generateZoneSignals(pts, bars([0.5, 0.5, 0.6]), version, timeframe);
+        assert.equal(suppress.emitted.length, 0);
+        assert.equal(suppress.suppressed.length, 1);
+      });
+    }
+  }
+
+  it('EPSILON guard: T=0.9 short cross emits at the computed 1−T bound', () => {
+    // The one case the guard exists for: 1−0.9 is 0.09999999999999998 — a
+    // ulp below literal 0.1 — so ibs 0.1 suppresses without +Number.EPSILON.
+    const pts = points([1, 1, -2]);
+    const { emitted } = generateZoneSignals(pts, bars([0.5, 0.5, 0.1]), 'V1', 'D', { threshold: 0.9 });
+    assert.equal(emitted.length, 1);
+  });
+
+  it('no re-fire hazard: a suppressed cross produces no second candidate', () => {
+    // Cross at i=2 suppressed; zone holds at +2 — nothing else can emit or
+    // re-emit because the sign flip exists only at i=2 (and a flat
+    // continuation produces no uptick candidate).
+    const pts = points([-1, -1, 2, 2, 2]);
+    const b = bars([0.5, 0.5, 0.2, 0.9, 0.9]);
+    const { emitted, suppressed } = generateZoneSignals(pts, b, 'V1', 'D');
+    assert.equal(emitted.length, 0);
+    assert.equal(suppressed.length, 1);
+    assert.equal(suppressed[0].index, 2);
+  });
+
+  it('a later genuine flip still emits after a suppressed cross', () => {
+    // Complement of the no-re-fire pin: suppression must not latch the path.
+    // Crosses at i=2 (long, suppressed at ibs 0.2), i=3 (short, emits at 0.4
+    // ≤ 0.5), i=4 (long, emits at 0.9).
+    const pts = points([-1, -1, 2, -1, 2]);
+    const b = bars([0.5, 0.5, 0.2, 0.4, 0.9]);
+    const { emitted, suppressed } = generateZoneSignals(pts, b, 'V1', 'D');
+    assert.deepEqual(emitted.map(s => s.index), [3, 4]);
+    assert.deepEqual(suppressed.map(s => s.index), [2]);
   });
 });
 
