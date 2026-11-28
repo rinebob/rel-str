@@ -176,10 +176,12 @@ export {
   generatePaperSignalTrades,
   deletePaperTrades,
 } from './paper-trading/signal-trade-callables';
-// Signal-selection review pane (#1650) — queue picker + per-symbol bundle
+// Signal-selection review pane (#1650, #1765) — queue picker + per-symbol
+// bundle (legacy) + slim open seam (stamps + claims, no st-signals read)
 export {
   getSignalReviewQueue,
   getSignalReviewBundle,
+  openSignalReview,
 } from './paper-trading/signal-review-callables';
 export { expressionFillPassTimer } from './paper-trading/passes/expression-fill-pass';
 

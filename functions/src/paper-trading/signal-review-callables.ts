@@ -1,8 +1,15 @@
 /**
  * @topic #553 — Paper Trading Infra (task #1650)
  *
- * `getSignalReviewQueue` + `getSignalReviewBundle` — the pane-facing
- * read surface for the Thread #1117 signal-selection review.
+ * `getSignalReviewQueue` + `getSignalReviewBundle` + `openSignalReview`
+ * — the pane-facing read surface for the Thread #1117 signal-selection
+ * review.
+ *
+ * `openSignalReview` (#1765, under #1759's computed-source pivot): the
+ * slim per-symbol open — claims + the divider stamps only, with NO
+ * `st-signals` read. The pane's occurrence rows come from the computed
+ * indicator payload, so the bundle's occurrence join is no longer the
+ * pane's path; `getSignalReviewBundle` stays deployed for compat.
  *
  * Bundle: `st-signals` occurrences for one symbol (daily only,
  * newest-first) reshaped to `SignalReviewOccurrence` and joined to
@@ -40,6 +47,8 @@ import {
   type GetSignalReviewBundleResponse,
   type GetSignalReviewQueueRequest,
   type GetSignalReviewQueueResponse,
+  type OpenSignalReviewRequest,
+  type OpenSignalReviewResponse,
   type SignalReviewOccurrence,
   type SignalReviewQueueRow,
   type SignalReviewStateDoc,
@@ -53,6 +62,23 @@ import { listTrades } from './repository';
 
 const REVIEW_LIST_KEYS = ['PRIMARY', 'SECONDARY'] as const;
 type ReviewListKey = (typeof REVIEW_LIST_KEYS)[number];
+
+/** Shared request preamble — auth + symbol normalize + ticker shape.
+ *  Every per-symbol handler starts with the same checks. */
+function requireSymbol(request: { data: { symbol: string }; auth?: { uid: string } | null }): string {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Must be signed in to read the signal-review surface');
+  }
+  const raw = request.data?.symbol;
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new HttpsError('invalid-argument', 'symbol must be a non-empty string');
+  }
+  const symbol = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) {
+    throw new HttpsError('invalid-argument', `symbol '${symbol}' is not a ticker shape`);
+  }
+  return symbol;
+}
 
 // ── Deps ──────────────────────────────────────────────────────────────────
 
@@ -88,17 +114,7 @@ export async function handleGetSignalReviewBundle(
   request: BundleRequestLike,
   deps: SignalReviewDeps,
 ): Promise<GetSignalReviewBundleResponse> {
-  if (!request.auth?.uid) {
-    throw new HttpsError('unauthenticated', 'Must be signed in to read a signal-review bundle');
-  }
-  const raw = request.data?.symbol;
-  if (typeof raw !== 'string' || raw.trim() === '') {
-    throw new HttpsError('invalid-argument', 'symbol must be a non-empty string');
-  }
-  const symbol = raw.trim().toUpperCase();
-  if (!/^[A-Z0-9.\-]{1,12}$/.test(symbol)) {
-    throw new HttpsError('invalid-argument', `symbol '${symbol}' is not a ticker shape`);
-  }
+  const symbol = requireSymbol(request);
 
   const [occurrences, trades, state] = await Promise.all([
     deps.listOccurrences(symbol),
@@ -153,6 +169,53 @@ export async function handleGetSignalReviewBundle(
   }
 
   return { symbol, previousOpenedAt, openedAt, occurrences: rows };
+}
+
+// ── Open handler (#1765) ──────────────────────────────────────────────────
+
+/** Slim deps for the open seam — no `st-signals` read: the pane's list
+ *  source is the computed indicator payload (#1759), so select only needs
+ *  the divider stamps + the curation ledger's claims. */
+export type OpenSignalReviewDeps = Pick<
+  SignalReviewDeps,
+  'listSignalTrades' | 'getReviewState' | 'stampOpened' | 'now'
+>;
+
+interface OpenRequestLike {
+  data: OpenSignalReviewRequest;
+  auth?: { uid: string } | null;
+}
+
+export async function handleOpenSignalReview(
+  request: OpenRequestLike,
+  deps: OpenSignalReviewDeps,
+): Promise<OpenSignalReviewResponse> {
+  const symbol = requireSymbol(request);
+
+  const [trades, state] = await Promise.all([
+    deps.listSignalTrades(symbol),
+    deps.getReviewState(),
+  ]);
+  const previousOpenedAt = state.lastOpenedAt?.[symbol] ?? null;
+
+  // Curation claims — only trades carrying a signalId can claim an
+  // occurrence (accept-flow trades have none and never join).
+  const claims = trades.flatMap((t) =>
+    t.signalId ? [{ signalId: t.signalId, tradeId: t.id, status: t.status }] : []);
+
+  // Stamp last — a failed read must not consume the divider (same
+  // ordering contract as the bundle handler).
+  const openedAt = deps.now().toISOString();
+  try {
+    await deps.stampOpened(symbol, openedAt);
+  } catch (err) {
+    throw new HttpsError(
+      'internal',
+      `review-state stamp failed for ${symbol}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+
+  return { symbol, previousOpenedAt, openedAt, claims };
 }
 
 // ── Queue handler ─────────────────────────────────────────────────────────
@@ -271,6 +334,18 @@ export const getSignalReviewBundle = onCall<
   (request) =>
     handleGetSignalReviewBundle(request, signalReviewProdDeps()).catch((err) => {
       // Sibling convention: non-HttpsError escapes re-mapped to internal.
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError('internal', err instanceof Error ? err.message : String(err));
+    }),
+);
+
+export const openSignalReview = onCall<
+  OpenSignalReviewRequest,
+  Promise<OpenSignalReviewResponse>
+>(
+  { cors: OPTIONS_STRATEGY_ALLOWED_ORIGINS, memory: '256MiB', timeoutSeconds: 60 },
+  (request) =>
+    handleOpenSignalReview(request, signalReviewProdDeps()).catch((err) => {
       if (err instanceof HttpsError) throw err;
       throw new HttpsError('internal', err instanceof Error ? err.message : String(err));
     }),

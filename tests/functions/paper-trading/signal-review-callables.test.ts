@@ -1,7 +1,7 @@
 /**
  * @topic #553 — Paper Trading Infra (task #1650)
  *
- * `getSignalReviewQueue` + `getSignalReviewBundle` — the pane-facing
+ * `getSignalReviewQueue` + `getSignalReviewBundle` + `openSignalReview` — the pane-facing
  * read surface for Thread #1117 signal-selection review.
  *
  * Bundle: `st-signals` occurrences (daily only, newest-first) reshaped to
@@ -25,6 +25,7 @@ import {
   PaperTradeStatus,
   type PaperTrade,
   type GetSignalReviewBundleRequest,
+  type OpenSignalReviewRequest,
   type SignalReviewOccurrence,
 } from '../../../shared/paper-trading-contracts';
 import { signalDedupeKey } from '../../../shared/paper-trading-ids';
@@ -33,6 +34,8 @@ import type { StSignal } from '../../../shared/st-signals';
 import {
   handleGetSignalReviewBundle,
   handleGetSignalReviewQueue,
+  handleOpenSignalReview,
+  type OpenSignalReviewDeps,
   type SignalReviewDeps,
 } from '../../../functions/src/paper-trading/signal-review-callables';
 
@@ -331,3 +334,108 @@ describe('handleGetSignalReviewQueue', () => {
     );
   });
 });
+
+// ── handleOpenSignalReview (#1765) ─────────────────────────────────────────
+// The slim per-symbol open seam — stamps + curation claims, no st-signals
+// read. The pane pivots its list to computed dotMarkers output (#1759);
+// this call supplies everything select needs without the doc query.
+
+function makeOpenDeps(overrides: {
+  trades?: JoinedTrade[];
+  reviewState?: { lastOpenedAt: Record<string, string> };
+  stampError?: Error;
+} = {}) {
+  const calls = { stamps: [] as { symbol: string; at: string }[] };
+  const deps: OpenSignalReviewDeps = {
+    listSignalTrades: async () => overrides.trades ?? [],
+    getReviewState: async () => overrides.reviewState ?? { lastOpenedAt: {} },
+    stampOpened: async (symbol, at) => {
+      if (overrides.stampError) throw overrides.stampError;
+      calls.stamps.push({ symbol, at });
+    },
+    now: () => NOW,
+  };
+  return { deps, calls };
+}
+
+const openReq = (symbol: unknown) =>
+  ({ ...AUTH, data: { symbol } as OpenSignalReviewRequest });
+
+describe('handleOpenSignalReview — stamp + claims, no st-signals read', () => {
+  it('returns claims only for trades carrying signalId', async () => {
+    const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11');
+    const { deps } = makeOpenDeps({
+      trades: [
+        makeTrade('240311-sig-AAPL-EQV1L', key),
+        { id: 'no-sig', signalId: undefined, status: PaperTradeStatus.OPEN },
+      ],
+    });
+    const res = await handleOpenSignalReview(openReq('AAPL'), deps);
+    assert.equal(res.symbol, 'AAPL');
+    assert.equal(res.claims.length, 1);
+    assert.deepEqual(res.claims[0], {
+      signalId: key,
+      tradeId: '240311-sig-AAPL-EQV1L',
+      status: PaperTradeStatus.OPEN,
+    });
+  });
+
+  it('previousOpenedAt is the pre-stamp value; openedAt is the new stamp', async () => {
+    const { deps, calls } = makeOpenDeps({
+      reviewState: { lastOpenedAt: { AAPL: '2026-11-20T15:00:00Z' } },
+    });
+    const res = await handleOpenSignalReview(openReq('AAPL'), deps);
+    assert.equal(res.previousOpenedAt, '2026-11-20T15:00:00Z');
+    assert.equal(res.openedAt, NOW_ISO);
+    assert.deepEqual(calls.stamps, [{ symbol: 'AAPL', at: NOW_ISO }]);
+  });
+
+  it('first open → previousOpenedAt null, stamp still written', async () => {
+    const { deps, calls } = makeOpenDeps();
+    const res = await handleOpenSignalReview(openReq('QQQ'), deps);
+    assert.equal(res.previousOpenedAt, null);
+    assert.equal(res.openedAt, NOW_ISO);
+    assert.deepEqual(calls.stamps, [{ symbol: 'QQQ', at: NOW_ISO }]);
+  });
+
+  it('a stamp failure throws AFTER the reads — the divider is not consumed silently', async () => {
+    const { deps, calls } = makeOpenDeps({ stampError: new Error('quota') });
+    await assert.rejects(
+      () => handleOpenSignalReview(openReq('AAPL'), deps),
+      (err: unknown) => hasCode(err, 'internal'),
+    );
+    assert.equal(calls.stamps.length, 0);
+  });
+
+  it('symbol normalization — lowercase/whitespace input uppercases+trims', async () => {
+    const { deps, calls } = makeOpenDeps();
+    const res = await handleOpenSignalReview(openReq('  aapl '), deps);
+    assert.equal(res.symbol, 'AAPL');
+    assert.deepEqual(calls.stamps, [{ symbol: 'AAPL', at: NOW_ISO }]);
+  });
+
+  it('non-ticker symbol → invalid-argument', async () => {
+    const { deps } = makeOpenDeps();
+    await assert.rejects(
+      () => handleOpenSignalReview(openReq('bad symbol!'), deps),
+      (err: unknown) => hasCode(err, 'invalid-argument'),
+    );
+    await assert.rejects(
+      () => handleOpenSignalReview(openReq(''), deps),
+      (err: unknown) => hasCode(err, 'invalid-argument'),
+    );
+    await assert.rejects(
+      () => handleOpenSignalReview(openReq(42), deps),
+      (err: unknown) => hasCode(err, 'invalid-argument'),
+    );
+  });
+
+  it('unauthenticated request → unauthenticated', async () => {
+    const { deps } = makeOpenDeps();
+    await assert.rejects(
+      () => handleOpenSignalReview({ data: { symbol: 'AAPL' } }, deps),
+      (err: unknown) => hasCode(err, 'unauthenticated'),
+    );
+  });
+});
+
