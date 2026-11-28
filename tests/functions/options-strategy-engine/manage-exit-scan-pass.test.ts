@@ -8,7 +8,7 @@ import {
 } from '../../../functions/src/options-strategy-engine/passes/manage-exit-scan-pass';
 import type {
   ManageExitScanDeps,
-  ManageOpenPosition,
+  ManagePosition,
 } from '../../../functions/src/options-strategy-engine/passes/manage-exit-scan-pass';
 import type { RunnableManageInstance } from '../../../functions/src/options-strategy-engine/manage-instance-reader';
 import { OptionType } from '../../../shared/options-common';
@@ -79,7 +79,7 @@ const LONG_LEG: PositionLeg = {
   premium: 1.0,
 };
 
-function makePosition(overrides: Partial<ManageOpenPosition> = {}): ManageOpenPosition {
+function makePosition(overrides: Partial<ManagePosition> = {}): ManagePosition {
   return {
     id: 'QQQ-PCS-28-30-15-ALL-2026-01-30',
     instanceId: 'QQQ-PCS-28-30-15-ALL',
@@ -341,7 +341,7 @@ describe('runManageExitScan', () => {
     const { fn } = fetcher();
     const d: ManageExitScanDeps = {
       listActiveInstances: async () => ({ daily: [makeInstance()], signal: [] }),
-      listOpenPositions: async () => [makePosition()],
+      listPositions: async () => [makePosition()],
       fetchSeries: fn,
       loadUnderlyingClose: async () => new Map([[EXPIRY, 500]]),
       readResultDoc: async (id) => docs.get(id) ?? null,
@@ -386,7 +386,7 @@ describe('runManageExitScan', () => {
 
   it('skips positions with no usable series (missing contractID)', async () => {
     const { docs, results, deps } = makeDeps({
-      listOpenPositions: async () => [
+      listPositions: async () => [
         makePosition({ legs: [{ ...SHORT_LEG, contractID: undefined }] }),
       ],
     });
@@ -418,7 +418,7 @@ describe('runManageExitScan', () => {
         daily: [makeInstance(), good],
         signal: [],
       }),
-      listOpenPositions: async (id) =>
+      listPositions: async (id) =>
         id === good.id ? [makePosition({ instanceId: good.id })] : [],
       fetchSeries: fn,
       loadUnderlyingClose: async () => new Map([[EXPIRY, 500]]),
@@ -482,14 +482,16 @@ describe('runManageExitScan', () => {
 
     await runManageExitScan(MARKET_DATE, deps);
     const rec = docs.get(docId)?.trades.find((t) => t.contractId === positionId);
-    assert.equal(rec?.outcome, 'exit'); // series fired too — rebuilt record
+    // #1715: a terminal prior is carried verbatim — the intraday
+    // first-fire evidence the tick wrote survives untouched.
+    assert.equal(rec?.outcome, 'exit');
     assert.equal(rec?.firstFiredAt, '2026-02-05T18:20:00Z');
     assert.equal(rec?.firstFiredMark, 0.14);
   });
 
-  it('closed positions are excluded upstream by the OPEN filter', async () => {
+  it('empty instance still writes one success doc per rule', async () => {
     const { docs, deps } = makeDeps({
-      listOpenPositions: async () => [], // repo filter already applied
+      listPositions: async () => [],
     });
     await runManageExitScan(MARKET_DATE, deps);
     assert.equal(docs.size, EXIT_STRATEGIES.length);
@@ -497,5 +499,416 @@ describe('runManageExitScan', () => {
       assert.equal(doc.trades.length, 0);
       assert.equal(doc.status, 'success');
     }
+  });
+});
+
+// ── EOD finalizer reconcile (#1715) ─────────────────────────────────────────
+
+describe('runManageExitScan — EOD finalizer reconcile (#1715)', () => {
+  /** Settled fixture — legs already past expiry (settled last night). */
+  const SETTLED_EXPIRY = '2026-02-05';
+  const settledPosition = (overrides: Partial<ManagePosition> = {}) =>
+    makePosition({
+      status: PositionStatus.EXPIRED_WORTHLESS,
+      legs: [
+        { ...SHORT_LEG, expiration: SETTLED_EXPIRY },
+        { ...LONG_LEG, expiration: SETTLED_EXPIRY },
+      ],
+      ...overrides,
+    });
+
+  function makeDeps(overrides: Partial<ManageExitScanDeps> = {}) {
+    const docs = new Map<string, AnalysisResultDoc>();
+    const results: { instanceId: string; result: unknown }[] = [];
+    const f = fetcher();
+    const d: ManageExitScanDeps = {
+      listActiveInstances: async () => ({ daily: [makeInstance()], signal: [] }),
+      listPositions: async () => [makePosition()],
+      fetchSeries: f.fn,
+      loadUnderlyingClose: async () => new Map([[EXPIRY, 500]]),
+      readResultDoc: async (id) => docs.get(id) ?? null,
+      writeResultDoc: async (id, doc) => {
+        docs.set(id, doc);
+      },
+      writeResult: async (instanceId, result) => {
+        results.push({ instanceId, result });
+      },
+      now: () => new Date('2026-02-06T21:30:00Z'),
+      ...overrides,
+    };
+    return { docs, results, deps: d, fetchCalls: f.calls };
+  }
+
+  /** Prior doc record factory — an 'open' tick-eval record for the fixture
+   *  position, stamped fresh today. */
+  function openPrior(outcomeOverrides: Record<string, unknown> = {}) {
+    return {
+      runId: 'QQQ-PCS-28-30-15-ALL',
+      symbol: 'QQQ',
+      templateId: 'pcs',
+      contractListDocId: 'QQQ-PCS-28-30-15-ALL',
+      exitId: 'target-90',
+      pickDate: OPEN_DATE,
+      contractId: makePosition().id,
+      entryMark: 1.5,
+      outcome: 'open',
+      lastBarDate: MARKET_DATE,
+      terminalMark: 0.3,
+      daysHeld: 7,
+      mae: { value: 1.5, date: OPEN_DATE },
+      mfe: { value: 0.3, date: MARKET_DATE },
+      ...outcomeOverrides,
+    } as AnalysisResultDoc['trades'][number];
+  }
+
+  function priorDoc(exitId: string, trades: AnalysisResultDoc['trades']): AnalysisResultDoc {
+    return {
+      contractListDocId: 'QQQ-PCS-28-30-15-ALL',
+      runId: 'QQQ-PCS-28-30-15-ALL',
+      symbol: 'QQQ',
+      templateId: 'pcs',
+      exitId,
+      registryVersion: EXIT_REGISTRY_VERSION,
+      status: 'success',
+      generatedAt: `${MARKET_DATE}T18:20:00Z`,
+      trades,
+      aggregate: {
+        exitId,
+        contractCount: trades.length,
+        exitedCount: 0,
+        expiredCount: 0,
+        openCount: trades.length,
+        errorCount: 0,
+      },
+    };
+  }
+
+  it('a fresh tick-eval open record carries verbatim — no series fetch (#1715 AC3)', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    const prior = openPrior();
+    // Seed one prior doc so every rule except target-90 still misses → the
+    // position would still need eval. Seed ALL rules to isolate the carry.
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`, priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]));
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 0, 'fresh tick records must not be re-evaluated');
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.deepEqual(rec, prior);
+  });
+
+  it('a terminal prior carries verbatim — frozen, no re-eval (#1715 AC3)', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    const exitPrior = openPrior({
+      outcome: 'exit',
+      exitDate: '2026-02-05',
+      exitPrice: 0.14,
+      firstFiredAt: '2026-02-05T18:20:00Z',
+      firstFiredMark: 0.14,
+    });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`, priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]));
+    }
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [exitPrior]));
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.deepEqual(rec, exitPrior); // verbatim — even the intraday exitDate survives
+  });
+
+  it('mixed staleness — fresh rule carries, missing rule rebuilds, one fetch', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    // Only target-90 has a fresh prior; every other rule misses → eval.
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [openPrior()]));
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 2, 'one position fetched once per leg');
+    const fresh = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.equal(fresh?.outcome, 'open'); // carried, not the rebuilt 'exit'
+    assert.equal((fresh as { lastBarDate?: string })?.lastBarDate, MARKET_DATE);
+    const rebuilt = docs.get('QQQ-PCS-28-30-15-ALL_price-100')?.trades[0];
+    assert.equal(rebuilt?.outcome, 'exit'); // decaying series fired price-100
+  });
+
+  it('same-day expiry still evaluates — a fresh open prior does not skip finalization', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [makePosition({
+        legs: [
+          { ...SHORT_LEG, expiration: MARKET_DATE },
+          { ...LONG_LEG, expiration: MARKET_DATE },
+        ],
+      })],
+      loadUnderlyingClose: async () => new Map([[MARKET_DATE, 500]]),
+    });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`, priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]));
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.ok(fetchCalls.length > 0, 'expiry-day positions finalize on the close');
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_expiry')?.trades[0];
+    assert.equal(rec?.outcome, 'expired');
+    assert.equal((rec as { expiredItm?: boolean })?.expiredItm, false); // close 500 > 480
+  });
+
+  it('a settled position is finalized via the series — not dropped from the matrix', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [settledPosition()],
+      loadUnderlyingClose: async () => new Map([[SETTLED_EXPIRY, 500]]),
+    });
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.ok(fetchCalls.length > 0, 'settled positions still get a verdict');
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_expiry')?.trades[0];
+    // The series reaches the settled expiry bar → an 'expired' verdict
+    // lands in the matrix instead of the row silently vanishing.
+    assert.ok(rec, 'settled position must appear in the matrix');
+    assert.equal(rec?.outcome, 'expired');
+    assert.equal((rec as { expiredItm?: boolean })?.expiredItm, false);
+  });
+
+  it('a settled position missing contractIDs finalizes on intrinsic — no fetch', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [settledPosition({
+        legs: [
+          { ...SHORT_LEG, contractID: undefined, expiration: SETTLED_EXPIRY },
+          { ...LONG_LEG, contractID: undefined, expiration: SETTLED_EXPIRY },
+        ],
+      })],
+      loadUnderlyingClose: async () => new Map([[SETTLED_EXPIRY, 500]]),
+    });
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 0, 'intrinsic finalize needs no series');
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_expiry')?.trades[0];
+    assert.equal(rec?.outcome, 'expired');
+    assert.equal((rec as { intrinsicAtExpiry?: number })?.intrinsicAtExpiry, 0);
+    assert.equal((rec as { terminalMark?: number })?.terminalMark, 0);
+  });
+
+  it('a settled ITM position finalizes with net intrinsic at own-leg expiry closes', async () => {
+    const { docs, deps } = makeDeps({
+      listPositions: async () => [settledPosition({
+        status: PositionStatus.ASSIGNED_HOLDING_SHARES,
+        legs: [
+          { ...SHORT_LEG, contractID: undefined, expiration: SETTLED_EXPIRY },
+          { ...LONG_LEG, contractID: undefined, expiration: SETTLED_EXPIRY },
+        ],
+      })],
+      loadUnderlyingClose: async () => new Map([[SETTLED_EXPIRY, 460]]),
+    });
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_expiry')?.trades[0];
+    assert.equal(rec?.outcome, 'expired');
+    // short 480p → 20, long 470p → 10 → net cost-to-close 10
+    assert.equal((rec as { intrinsicAtExpiry?: number })?.intrinsicAtExpiry, 10);
+    assert.equal((rec as { expiredItm?: boolean })?.expiredItm, true);
+  });
+
+  it('a settled position with a terminal prior carries it while other rules still eval', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [settledPosition()],
+      loadUnderlyingClose: async () => new Map([[SETTLED_EXPIRY, 500]]),
+    });
+    const exitPrior = openPrior({ outcome: 'exit', exitDate: '2026-02-03', exitPrice: 0.5 });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`, priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]));
+    }
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [exitPrior]));
+    // Settled at expiry → every non-terminal rule needs a verdict (fetch
+    // runs); the terminal target-90 record carries verbatim.
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.deepEqual(rec, exitPrior);
+    assert.ok(fetchCalls.length > 0);
+  });
+
+  it('an orphan prior record (position gone from the repo) carries verbatim', async () => {
+    const { docs, deps } = makeDeps({ listPositions: async () => [] });
+    const orphan = openPrior({ contractId: 'GHOST-POSITION-1' });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`, priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId, contractId: 'GHOST-POSITION-1' })]));
+    }
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [orphan]));
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.deepEqual(rec, orphan);
+  });
+
+  it('an RH-outage day (no fresh priors) falls back to full SA-series eval', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 2); // every position × every leg fetched
+    assert.equal(docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0].outcome, 'exit');
+  });
+
+  it('a fetch failure keeps fresh priors — errors only where eval was needed', async () => {
+    const { docs, deps } = makeDeps({
+      fetchSeries: async () => {
+        throw new Error('SA upstream 500');
+      },
+    });
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [openPrior()]));
+    await runManageExitScan(MARKET_DATE, deps);
+    const fresh = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.equal(fresh?.outcome, 'open'); // carried — error must not clobber
+    const stale = docs.get('QQQ-PCS-28-30-15-ALL_price-100')?.trades[0];
+    assert.equal(stale?.outcome, 'error'); // no prior, fetch failed → error
+  });
+
+  it('a second run on the same day is a pure carry — idempotent', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    await runManageExitScan(MARKET_DATE, deps);
+    const firstFetchCount = fetchCalls.length;
+    assert.ok(firstFetchCount > 0);
+    await runManageExitScan(MARKET_DATE, deps); // priors now exist in `docs`
+    assert.equal(fetchCalls.length, firstFetchCount, 're-run must not refetch');
+  });
+
+  it('a stale open prior (lastBarDate = yesterday) re-evaluates — the common reconcile case', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(
+        `QQQ-PCS-28-30-15-ALL_${rule.exitId}`,
+        priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId, lastBarDate: '2026-02-05' })]),
+      );
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 2, 'stale open records re-eval via the series');
+    // target-90's verdict is now the series-derived 'exit', not the stale 'open'.
+    assert.equal(docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0].outcome, 'exit');
+  });
+
+  it('an error prior re-evaluates — self-heals once the series is back', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    const errorPrior = openPrior({
+      outcome: 'error',
+      error: 'leg series fetch failed',
+      lastBarDate: undefined,
+      terminalMark: undefined,
+    });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(
+        `QQQ-PCS-28-30-15-ALL_${rule.exitId}`,
+        priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId, outcome: 'error', error: 'x', lastBarDate: undefined, terminalMark: undefined })]),
+      );
+    }
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [errorPrior]));
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.ok(fetchCalls.length > 0);
+    assert.equal(docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0].outcome, 'exit');
+  });
+
+  it('an early-CLOSED position (settled, future expiry) carries its last record — no fetch', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [makePosition({ status: PositionStatus.EXPIRED_WORTHLESS })],
+    });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(
+        `QQQ-PCS-28-30-15-ALL_${rule.exitId}`,
+        priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId, lastBarDate: '2026-02-05' })]),
+      );
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    // Expiry is still future — the frozen last tick record stands until
+    // expiry day finalizes it.
+    assert.equal(fetchCalls.length, 0);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.equal(rec?.outcome, 'open');
+    assert.equal((rec as { lastBarDate?: string })?.lastBarDate, '2026-02-05');
+  });
+
+  it('an OPEN position the series cannot cover carries its prior rather than dropping the row', async () => {
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [
+        makePosition({ legs: [{ ...SHORT_LEG, contractID: undefined }, LONG_LEG] }),
+      ],
+    });
+    const stalePrior = openPrior({ lastBarDate: '2026-02-05' });
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [stalePrior]));
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 0, 'no contractID → nothing to fetch');
+    assert.deepEqual(docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0], stalePrior);
+  });
+
+  it('a share/mixed-leg position (expiration \'\' marker) skips outright — no daily error rows', async () => {
+    const shareLeg = { ...SHORT_LEG, contractID: undefined, expiration: '', strike: 0 };
+    const { docs, deps, fetchCalls } = makeDeps({
+      listPositions: async () => [makePosition({ legs: [shareLeg, LONG_LEG] })],
+    });
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.equal(fetchCalls.length, 0);
+    for (const doc of docs.values()) {
+      assert.equal(doc.trades.length, 0, 'non-option legs never enter the matrix');
+    }
+  });
+
+  it('an unreadable prior doc skips that rule\'s write — the existing doc stands', async () => {
+    const { docs, deps } = makeDeps({
+      readResultDoc: async (id) => {
+        if (id.endsWith('_target-90')) throw new Error('transient firestore error');
+        return docs.get(id) ?? null;
+      },
+    });
+    // Snapshot the seeded doc to prove it is not overwritten.
+    const seeded = priorDoc('target-90', [openPrior()]);
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', seeded);
+    const before = JSON.stringify(seeded);
+    await runManageExitScan(MARKET_DATE, deps);
+    // The unreadable doc is untouched — a blind rebuild + set() would
+    // have erased its firstFired*/sticky evidence on a transient error.
+    assert.equal(JSON.stringify(docs.get('QQQ-PCS-28-30-15-ALL_target-90')), before);
+    // Other rules still wrote normally.
+    assert.equal(docs.size, EXIT_STRATEGIES.length);
+  });
+
+  it('a registryVersion mismatch re-evaluates every record — including fresh priors', async () => {
+    const { docs, deps, fetchCalls } = makeDeps();
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(
+        `QQQ-PCS-28-30-15-ALL_${rule.exitId}`,
+        { ...priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]), registryVersion: EXIT_REGISTRY_VERSION - 1 },
+      );
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    assert.ok(fetchCalls.length > 0, 'stale-registry records re-derive under current rules');
+    for (const rule of EXIT_STRATEGIES) {
+      assert.equal(
+        docs.get(`QQQ-PCS-28-30-15-ALL_${rule.exitId}`)?.registryVersion,
+        EXIT_REGISTRY_VERSION,
+      );
+    }
+  });
+
+  it('a registry mismatch on an early-CLOSED position re-evals via the series — never finalizes early', async () => {
+    const { docs, deps } = makeDeps({
+      listPositions: async () => [makePosition({ status: PositionStatus.EXPIRED_WORTHLESS })],
+    });
+    for (const rule of EXIT_STRATEGIES) {
+      docs.set(
+        `QQQ-PCS-28-30-15-ALL_${rule.exitId}`,
+        { ...priorDoc(rule.exitId, [openPrior({ exitId: rule.exitId })]), registryVersion: EXIT_REGISTRY_VERSION - 1 },
+      );
+    }
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_expiry')?.trades[0];
+    // Series re-eval (expiry still future) — intrinsic finalize must NOT
+    // stamp 'expired' on a position whose expiry hasn't arrived.
+    assert.equal(rec?.outcome, 'open');
+    assert.equal((rec as { lastBarDate?: string })?.lastBarDate, MARKET_DATE);
+  });
+
+  it('a fetch-failure error record keeps the prior\'s excursion evidence', async () => {
+    const { docs, deps } = makeDeps({
+      fetchSeries: async () => {
+        throw new Error('SA upstream 500');
+      },
+    });
+    const stalePrior = openPrior({
+      lastBarDate: '2026-02-05',
+      mae: { value: 2.2, date: '2026-02-02' },
+      mfe: { value: 0.4, date: '2026-02-04' },
+    });
+    docs.set('QQQ-PCS-28-30-15-ALL_target-90', priorDoc('target-90', [stalePrior]));
+    await runManageExitScan(MARKET_DATE, deps);
+    const rec = docs.get('QQQ-PCS-28-30-15-ALL_target-90')?.trades[0];
+    assert.equal(rec?.outcome, 'error');
+    assert.deepEqual(rec?.mae, { value: 2.2, date: '2026-02-02' });
+    assert.deepEqual(rec?.mfe, { value: 0.4, date: '2026-02-04' });
   });
 });

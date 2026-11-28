@@ -174,9 +174,11 @@ export const manageOpenPassTimer = onSchedule(
 /**
  * Daily manage exit scan — runs after the last mark tick (mark pass's
  * half-hourly 13-20 UTC grid ends 20:30 UTC = 12:30 PST / 13:30 PDT, so
- * 2 PM PT clears it year-round) and evaluates every OPEN manage position
- * through the shared EXIT_STRATEGIES registry, writing one
- * AnalysisResultDoc per (instanceId, exitId) to
+ * 2 PM PT clears it year-round) as the EOD finalizer (#1715): it carries
+ * the tick-eval's fresh/terminal verdicts verbatim, re-evaluates
+ * stale/missing/error records through the shared EXIT_STRATEGIES
+ * registry via the SA daily series, and finalizes settled positions —
+ * writing one AnalysisResultDoc per (instanceId, exitId) to
  * st-options-analysis-results — the exit matrix the manage page's
  * analysis view consumes.
  *

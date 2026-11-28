@@ -29,8 +29,9 @@
  * v1 caveats shared with the EOD scan: credit-native registry rules read
  * through the sign on debit structures — and the two writers' sign spaces
  * differ (scan records carry signed netMark, tick records the posture-
- * normalized order price), so scan-seeded mae/mfe on a debit position can
- * fold opposite-sign tick marks until the afternoon rebuild corrects them;
+ * normalized order price), so mae/mfe can fold opposite-sign marks across
+ * writers on a debit position — a #1715 carry keeps the space the record
+ * was born in until it goes stale and rewrites;
  * multi-expiry positions produce error records; positions with share legs
  * (covered calls) are skipped outright for scan parity.
  */
@@ -57,6 +58,7 @@ import {
   normalizeMarketDate,
 } from '../../../common/pt-date-utils';
 import { orderPriceForLiquidationValue } from '../../ledger';
+import { carryFirstFire, isTerminalRecord } from '../analysis-record-utils';
 import { createLogger } from '../logging';
 
 const logger = createLogger('ShadowEval');
@@ -138,22 +140,6 @@ function baseRecord(
   };
 }
 
-/** Sticky first-fire fields — carried onto rebuilt records so neither the
- *  EOD rewrite nor a later tick erases intraday evidence. A malformed prior
- *  carrying firstFiredAt without firstFiredMark omits the mark rather than
- *  writing undefined (Firestore rejects undefined fields on set). */
-function carryFirstFire(
-  prior: AnalysisTradeRecord | undefined,
-): Pick<AnalysisTradeRecord, 'firstFiredAt' | 'firstFiredMark'> {
-  if (prior?.firstFiredAt === undefined) return {};
-  return {
-    firstFiredAt: prior.firstFiredAt,
-    ...(prior.firstFiredMark !== undefined
-      ? { firstFiredMark: prior.firstFiredMark }
-      : {}),
-  };
-}
-
 function errorRecord(
   base: ReturnType<typeof baseRecord>,
   error: string,
@@ -199,7 +185,7 @@ export function evalPositionRule(
 
   // Terminal outcomes are sticky — a fired/stamped record is the rule's
   // settled opinion; a later tick never resurrects it.
-  if (prior?.outcome === 'exit' || prior?.outcome === 'expired') {
+  if (prior !== undefined && isTerminalRecord(prior)) {
     return { record: prior, newFire: false };
   }
 
@@ -268,11 +254,11 @@ export function evalPositionRule(
   );
 
   if (scan.fired) {
-    // firstFired* preserves any earlier intraday fire — the EOD scan can
-    // rewrite outcome back to 'open' (its daily series never crossed) while
-    // carrying first-fire forward; a re-cross must not stamp a second
-    // "first" fire. The exit resolves at the original fire's date+mark and
-    // the record freezes at the pre-rewrite excursion state.
+    // firstFired* preserves any earlier intraday fire — a mark recovery
+    // never unstamps the first crossing, and the EOD finalizer (#1715)
+    // carries terminal records verbatim, so this 'exit' verdict is
+    // permanent. The exit resolves at the original fire's date+mark and
+    // the record freezes at the pre-fire excursion state.
     const firedAt = prior?.firstFiredAt;
     const exitDate =
       firedAt !== undefined ? normalizeMarketDate(firedAt) : ctx.marketDate;
@@ -356,9 +342,10 @@ export async function runShadowEvalTick(
       summary.skippedNoInstance++;
       continue;
     }
-    // Scan parity — the EOD scan skips positions with non-option legs
-    // outright; evaluating them here would write records the afternoon
-    // rebuild drops every day (and option-only rules misread a stock leg's
+    // Scan parity — the EOD scan skips non-option-leg positions outright
+    // (via the `expiration === ''` marker — the position adapter erases
+    // `kind`); evaluating them here would write records the finalizer
+    // drops every day (and option-only rules misread a stock leg's
     // notional as premium).
     if (p.trade.legs.some((l) => l.kind === 'share')) {
       summary.skippedNonOption++;
@@ -371,7 +358,6 @@ export async function runShadowEvalTick(
 
   for (const [instanceId, inputs] of byInstance) {
     summary.positions += inputs.length;
-    const openIds = new Set(inputs.map((i) => i.trade.id));
     // Per-(instance × rule) docs are independent — fetch+write in parallel;
     // the per-doc try keeps one failure from aborting the rest.
     await Promise.all(
@@ -393,7 +379,7 @@ export async function runShadowEvalTick(
                 ctx,
               );
               if (record !== null) records.set(input.trade.id, record);
-              if (prior?.outcome !== 'exit' && prior?.outcome !== 'expired') {
+              if (!isTerminalRecord(prior)) {
                 summary.evaluated++;
               }
               if (newFire) summary.fires++;
@@ -416,18 +402,11 @@ export async function runShadowEvalTick(
             registryVersion: EXIT_REGISTRY_VERSION,
             status: 'success',
             trades,
-            // Scan parity — the aggregate counts positions, not records:
-            // this tick's open positions plus carried-forward non-terminal
-            // records (still-open positions not marked this tick).
-            aggregate: aggregateExitType(
-              rule.exitId,
-              trades.filter(
-                (t) =>
-                  openIds.has(t.contractId) ||
-                  (t.outcome !== 'exit' && t.outcome !== 'expired'),
-              ).length,
-              trades,
-            ),
+            // Scan parity — contractCount = positions represented in the
+            // matrix (all rows; terminals included), matching the EOD
+            // finalizer's `records.length` so the field doesn't swing
+            // between the two writers.
+            aggregate: aggregateExitType(rule.exitId, trades.length, trades),
             generatedAt: ctx.tickAt,
           };
           await writeDoc(docId, doc);

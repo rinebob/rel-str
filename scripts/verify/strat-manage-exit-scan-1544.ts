@@ -27,7 +27,7 @@ import {
 } from '../../functions/src/paper-trading/engine/passes/manage-exit-scan-pass';
 import type {
   ManageExitScanDeps,
-  ManageOpenPosition,
+  ManagePosition,
 } from '../../functions/src/paper-trading/engine/passes/manage-exit-scan-pass';
 import type { RunnableManageInstance } from '../../functions/src/paper-trading/engine/manage-instance-reader';
 import type { PositionLeg } from '../../functions/src/paper-trading/engine/types';
@@ -95,7 +95,7 @@ const LONG_LEG: PositionLeg = {
   expiration: EXPIRY, openDate: OPEN_DATE, contractID: 'QQQ260227P00470000', premium: 1.0,
 };
 
-function makePosition(): ManageOpenPosition {
+function makePosition(): ManagePosition {
   return {
     id: 'QQQ-PCS-28-30-15-ALL-2026-01-30',
     instanceId: 'QQQ-PCS-28-30-15-ALL',
@@ -220,9 +220,10 @@ async function main(): Promise<void> {
   const results: unknown[] = [];
   await runManageExitScan(MARKET_DATE, {
     listActiveInstances: async () => ({ daily: [inst], signal: [] }),
-    listOpenPositions: async () => [pos],
+    listPositions: async () => [pos],
     fetchSeries,
     loadUnderlyingClose: async () => close,
+    readResultDoc: async () => null,
     writeResultDoc: async (id, doc) => { docs.set(id, doc); },
     writeResult: async (_id, r) => { results.push(r); },
     now: () => new Date('2026-02-06T21:30:00Z'),
@@ -245,9 +246,10 @@ async function main(): Promise<void> {
   const docs2 = new Map<string, AnalysisResultDoc>();
   await runManageExitScan(MARKET_DATE, {
     listActiveInstances: async () => ({ daily: [inst], signal: [] }),
-    listOpenPositions: async () => [{ ...pos, legs: [{ ...SHORT_LEG, contractID: undefined }] }],
+    listPositions: async () => [{ ...pos, legs: [{ ...SHORT_LEG, contractID: undefined }] }],
     fetchSeries,
     loadUnderlyingClose: async () => close,
+    readResultDoc: async () => null,
     writeResultDoc: async (id, d) => { docs2.set(id, d); },
     writeResult: async () => {},
     now: () => new Date('2026-02-06T21:30:00Z'),

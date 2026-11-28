@@ -2,11 +2,42 @@
  * @topic #137 — Strategy Builder UI
  * @task #1544 — BE: Exit-scan pass over position marks
  *
- * Daily pass (after the last mark tick) that evaluates every OPEN manage
- * position against the shared `EXIT_STRATEGIES` registry and persists one
- * `AnalysisResultDoc` per `(instanceId, exitId)` to
- * `st-options-analysis-results/{instanceId}_{exitId}` — the exit matrix
- * the manage page's analysis view consumes.
+ * Daily pass (after the last mark tick) — the EOD finalizer for the
+ * `(instanceId, exitId)` exit matrix the manage page's analysis view
+ * consumes: one `AnalysisResultDoc` per pair under
+ * `st-options-analysis-results/{instanceId}_{exitId}`.
+ *
+ * #1715 — no longer the primary evaluator. The per-tick shadow-eval
+ * (`shadow-eval-pass`) owns intraday records; this pass reconciles and
+ * finalizes against the prior doc instead of rebuilding blind:
+ * - terminal priors ('exit'/'expired') carry verbatim — frozen, never
+ *   re-derived;
+ * - fresh 'open' priors (lastBarDate === today, expiry still future)
+ *   carry verbatim — the tick's verdict stands (no duplicate eval);
+ * - stale/missing/error records for OPEN positions re-evaluate via the
+ *   SA daily series — the RH-outage fallback: a dead tick path still
+ *   produces a full matrix;
+ * - positions at/past expiry always evaluate — the official close is
+ *   the only honest intrinsic input;
+ * - non-OPEN positions (settled last night) are finalized, not dropped:
+ *   series eval when contractIDs survive (catches a mid-life fire),
+ *   intrinsic-at-own-expiry fallback when they don't;
+ * - prior records for positions no longer visible carry verbatim —
+ *   reconcile never shrinks the matrix.
+ *
+ * Accepted tradeoffs of carrying the tick's verdict:
+ * - A terminal 'exit' born from a bad tick mark is permanent — nothing
+ *   downstream re-derives it. Deliberate: the tick is primary.
+ * - A rule crossing on the official close (after the last mark tick)
+ *   isn't caught until the next day's eval — stamped a day late, with
+ *   the correct series-derived date.
+ * - A manual `optionsMarkPass` call landing mid-scan can lose a
+ *   last-writer-wins race on `trades[]` — the scheduled writers are
+ *   disjoint by ≥27 min; manual calls are rare. Whole-doc `set()` is
+ *   kept over a per-doc transaction for simplicity.
+ * - Prior records never shrink — the matrix accumulates one row per
+ *   position ever seen. At ~1 position/day/instance the 1 MiB doc
+ *   ceiling is years out; an orphan-eviction rule is a future task.
  *
  * v1 scope: `listActiveManageInstances` already gates to `mode:'paper'`
  * (and paper ⇒ `stopType:'ALL'`), so every registry rule runs per
@@ -41,8 +72,6 @@
  * RH credential at all.
  */
 
-import { TradeSide } from '@common';
-import { OptionType } from '@options/common';
 import { db } from '../../../firebase-admin-init';
 import {
   ST_OPTIONS_ANALYSIS_RESULTS_ROOT,
@@ -52,17 +81,30 @@ import { EXIT_REGISTRY_VERSION, EXIT_STRATEGIES } from '@options-analysis/regist
 import type {
   AnalysisResultDoc,
   AnalysisTradeRecord,
-  ExcursionPoint,
 } from '@options-analysis/contracts';
 import type { PartnerHistoricalOptionsContractV2Response } from '@options-contract/contracts';
-import { evaluateExit, type ExitScanBar } from '../../../options-analysis/exit-evaluators';
+import type { ExitScanBar } from '../../../options-analysis/exit-evaluators';
 import { aggregateExitType } from '../../../options-analysis/aggregate';
 import { callPartnerHistoricalOptionsContractV2 } from '../../../options-contract-proxy';
 import { getCachedBarsFromSymbolData } from '../../../st-cloud-function/data-loader';
-import { calendarDaysBetween, getMarketDatePT } from '../../../common/pt-date-utils';
+import { calendarDaysBetween } from '../../../common/pt-date-utils';
 import { listActiveManageInstances } from '../manage-instance-reader';
 import type { ActiveManageInstances, RunnableManageInstance } from '../manage-instance-reader';
 import { listAllPositions } from '../position-repository';
+import { carryFirstFire, closeOnOrBefore, isTerminalRecord } from '../analysis-record-utils';
+import {
+  baseRecord,
+  buildNetSeries,
+  legDistancePct,
+  legIntrinsic,
+  netMark,
+  parseMark,
+  placeholderExcursion,
+  positionExitRecord,
+} from './manage-exit-scan-records';
+// Re-export the record-building half — moved to a sibling for file size;
+// the shim (`export *`) keeps the import surface stable.
+export { buildNetSeries, netMark, positionExitRecord } from './manage-exit-scan-records';
 import type { Position, PositionLeg } from '../types';
 import { PositionStatus } from '../types';
 import { strategyInstanceDailyAnalysisRef } from '../strategy-instance-repository';
@@ -72,17 +114,24 @@ const logger = createLogger('ManageExitScan');
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
-/** Open position with embedded legs — `listAllPositions` spreads `legs`
- *  onto `Position` at read time (no N+1). */
-export type ManageOpenPosition = Position & { legs: PositionLeg[] };
+/** Position of any status with embedded legs — `listAllPositions`
+ *  spreads `legs` onto `Position` at read time (no N+1). */
+export type ManagePosition = Position & { legs: PositionLeg[] };
 
 /** Per-position result — one trade record per exitId, plus the net
  *  series summary for observability. */
 export interface ManageExitScanResult {
   instanceId: string;
   symbol: string;
+  /** Positions run through the SA-series evaluator this scan. */
   positionsScanned: number;
   positionsSkipped: number;
+  /** Positions whose every rule record carried forward (#1715 — fresh
+   *  tick-eval or terminal priors; no series work). */
+  positionsCarried: number;
+  /** Non-OPEN positions given a verdict this scan (settled positions the
+   *  reconcile finalizes instead of dropping). */
+  positionsFinalized: number;
   exitsEvaluated: number;
   resultDocIds: string[];
   recordedAt: string;
@@ -90,8 +139,10 @@ export interface ManageExitScanResult {
 
 export interface ManageExitScanDeps {
   listActiveInstances?: () => Promise<ActiveManageInstances>;
-  /** Open positions with legs — default `listAllPositions` + OPEN filter. */
-  listOpenPositions?: (instanceId: string) => Promise<ManageOpenPosition[]>;
+  /** All positions for the instance (any status) — the reconcile decides
+   *  per position×rule: carry fresh/terminal priors, evaluate stale ones,
+   *  finalize settled ones. Default `listAllPositions` (unfiltered). */
+  listPositions?: (instanceId: string) => Promise<ManagePosition[]>;
   /** One leg contract's daily series — default SA partner endpoint. */
   fetchSeries?: (input: {
     symbol: string;
@@ -99,11 +150,12 @@ export interface ManageExitScanDeps {
     startDate: string;
     endDate: string;
   }) => Promise<PartnerHistoricalOptionsContractV2Response>;
-  /** Underlying daily closes for the expiry fields — default cached bars. */
-  loadUnderlyingClose?: (symbol: string) => Promise<ReadonlyMap<string, number>>;
-  /** Result-doc reader — default `st-options-analysis-results/{id}` get;
-   *  the EOD scan rebuilds records from the daily series but must carry
-   *  the tick-eval's intraday first-fire fields forward (#1713). */
+  /** Underlying daily closes for the expiry fields — default cached bars
+   *  trimmed to the run's market date (not wall-clock). */
+  loadUnderlyingClose?: (symbol: string, marketDate: string) => Promise<ReadonlyMap<string, number>>;
+  /** Result-doc reader — default `st-options-analysis-results/{id}` get.
+   *  The reconcile reads every rule's prior doc up front to carry the
+   *  tick-eval's verdicts and sticky first-fire fields (#1713). */
   readResultDoc?: (docId: string) => Promise<AnalysisResultDoc | null>;
   /** Result-doc writer — default `st-options-analysis-results/{id}` set. */
   writeResultDoc?: (docId: string, doc: AnalysisResultDoc) => Promise<void>;
@@ -113,207 +165,81 @@ export interface ManageExitScanDeps {
   now?: () => Date;
 }
 
-// ── Net series ──────────────────────────────────────────────────────────────
 
-const signFor = (side: TradeSide): 1 | -1 => (side === TradeSide.SHORT ? 1 : -1);
+// ── Reconcile (#1715) ───────────────────────────────────────────────────────
 
-const parseMark = (v: string | undefined): number | undefined => {
-  if (v === undefined || v.trim() === '') return undefined;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
-};
-
-/** Signed cost-to-close at a given bar set — sum across legs. */
-export function netMark(
-  legs: readonly { side: TradeSide }[],
-  marks: readonly number[],
-): number {
-  return legs.reduce((acc, leg, i) => acc + signFor(leg.side) * marks[i], 0);
-}
-
-/** Inner-join the legs' daily series into one net cost-to-close series —
- *  a date missing from any leg can't price the package and drops out.
- *  `entryMark` = signed net premium from the persisted leg premiums. */
-export function buildNetSeries(
-  legs: readonly PositionLeg[],
-  perLegBars: ExitScanBar[][],
-): ExitScanBar[] {
-  if (legs.length === 0 || perLegBars.length !== legs.length) return [];
-  const markByDate = perLegBars.map((bars) => new Map(bars.map((b) => [b.date, b.mark])));
-  const dates = [...markByDate[0].keys()]
-    .filter((d) => markByDate.every((m) => m.has(d)))
-    .sort();
-  return dates.map((date) => ({
-    date,
-    mark: legs.reduce(
-      (acc, leg, i) => acc + signFor(leg.side) * (markByDate[i].get(date) as number),
-      0,
-    ),
-  }));
-}
-
-// ── Record building ─────────────────────────────────────────────────────────
-
-function baseRecord(
-  position: ManageOpenPosition,
-  instance: RunnableManageInstance,
-  exitId: string,
-): Omit<
-  Extract<AnalysisTradeRecord, { outcome: 'exit' }>,
-  'outcome' | 'exitDate' | 'exitPrice' | 'daysHeld' | 'mae' | 'mfe' | 'terminalMark'
-> {
-  return {
-    runId: instance.id,
-    symbol: instance.symbol,
-    templateId: instance.variant.templateId ?? '',
-    contractListDocId: instance.id,
-    exitId,
-    pickDate: position.openDate,
-    // Multi-leg positions have no single contract — the deterministic
-    // position id is the traceable identity (instance + openDate).
-    contractId: position.id,
-    entryMark: netMark(position.legs, position.legs.map((l) => l.premium)),
-  };
-}
-
-function placeholderExcursion(entryMark: number, date: string): {
-  mae: ExcursionPoint;
-  mfe: ExcursionPoint;
-} {
-  const p = { value: entryMark, date };
-  return { mae: p, mfe: { ...p } };
-}
-
-const legIntrinsic = (leg: PositionLeg, close: number): number =>
-  leg.type === OptionType.PUT
-    ? Math.max(leg.strike - close, 0)
-    : Math.max(close - leg.strike, 0);
-
-const legDistancePct = (leg: PositionLeg, close: number): number =>
-  (Math.abs(leg.strike - close) / close) * 100;
-
-/** Evaluate one position under one rule → one AnalysisTradeRecord. */
-export function positionExitRecord(
-  position: ManageOpenPosition,
-  instance: RunnableManageInstance,
-  exitId: string,
-  rule: (typeof EXIT_STRATEGIES)[number],
-  netSeries: ExitScanBar[],
+/** Does this position×rule need an evaluator verdict this scan?
+ *  Terminal priors are frozen; a fresh tick 'open' stands; a settled
+ *  position needs a verdict only once it's past expiry (an early CLOSED
+ *  with a future expiry just carries its last record). A position still
+ *  OPEN at/past expiry always evaluates — the close is the finalizer. */
+function needsVerdict(
+  prior: AnalysisTradeRecord | undefined,
+  open: boolean,
   expiration: string,
-  underlyingClose: ReadonlyMap<string, number>,
   today: string,
+): boolean {
+  if (isTerminalRecord(prior)) return false;
+  if (!open) return expiration <= today;
+  if (expiration <= today) return true;
+  if (prior === undefined) return true;
+  return !(prior.outcome === 'open' && prior.lastBarDate === today);
+}
+
+/** Finalize a settled position without the SA series — every leg priced
+ *  at its own expiry's underlying close (handles multi-expiry). Used when
+ *  the series path can't reach a verdict (missing contractID, fetch
+ *  failure, truncated history). */
+function finalizeExpiredRecord(
+  position: ManagePosition,
+  instance: RunnableManageInstance,
+  exitId: string,
+  prior: AnalysisTradeRecord | undefined,
+  underlyingClose: ReadonlyMap<string, number>,
 ): AnalysisTradeRecord {
   const base = baseRecord(position, instance, exitId);
-
-  if (netSeries.length === 0) {
-    return {
-      ...base,
-      outcome: 'error',
-      error: 'no net series — legs share no common mark dates',
-      daysHeld: 0,
-      ...placeholderExcursion(base.entryMark, base.pickDate),
-    };
-  }
-  if (netSeries[0].date !== position.openDate) {
-    return {
-      ...base,
-      outcome: 'error',
-      error: `net series starts ${netSeries[0].date} — entry-day bar ${position.openDate} missing`,
-      daysHeld: 0,
-      ...placeholderExcursion(base.entryMark, base.pickDate),
-    };
-  }
-
-  const scan = evaluateExit(netSeries, base.entryMark, rule, expiration);
-  const lastBar = netSeries[netSeries.length - 1];
-
-  if (scan.fired) {
-    return {
-      ...base,
-      outcome: 'exit',
-      exitDate: scan.exitDate,
-      exitPrice: scan.exitPrice,
-      terminalMark: scan.exitPrice,
-      daysHeld: calendarDaysBetween(position.openDate, scan.exitDate),
-      mae: scan.mae,
-      mfe: scan.mfe,
-    };
-  }
-
-  const reachedExpiry = lastBar.date === expiration;
-  if (reachedExpiry) {
-    const close = underlyingClose.get(expiration);
-    if (close === undefined) {
-      return {
-        ...base,
-        outcome: 'error',
-        error: `underlying close missing for expiry bar ${expiration}`,
-        daysHeld: 0,
-        ...placeholderExcursion(base.entryMark, base.pickDate),
-      };
-    }
-    // Net intrinsic: shorts cost their intrinsic to close, longs return
-    // theirs — the package's terminal value. Per-leg ITM flags don't
-    // generalize; `expiredItm` = the package expired worth something
-    // (for a short-heavy structure that's the losing case).
-    const intrinsic = netMark(
-      position.legs,
-      position.legs.map((l) => legIntrinsic(l, close)),
-    );
-    const distancePct = Math.max(...position.legs.map((l) => legDistancePct(l, close)));
-    if (!Number.isFinite(intrinsic) || !Number.isFinite(distancePct)) {
-      return {
-        ...base,
-        outcome: 'error',
-        error: `non-finite expiry economics at close ${close}`,
-        daysHeld: 0,
-        ...placeholderExcursion(base.entryMark, base.pickDate),
-      };
-    }
-    return {
-      ...base,
-      outcome: 'expired',
-      expiredItm: intrinsic > 0,
-      intrinsicAtExpiry: intrinsic,
-      assignmentDistancePct: distancePct,
-      // Worker convention: expired records resolve at intrinsic, not
-      // the (possibly stale) expiry-bar mark.
-      terminalMark: intrinsic,
-      daysHeld: calendarDaysBetween(position.openDate, expiration),
-      mae: scan.mae,
-      mfe: scan.mfe,
-    };
-  }
-
-  if (expiration > today) {
-    return {
-      ...base,
-      outcome: 'open',
-      lastBarDate: lastBar.date,
-      terminalMark: lastBar.mark,
-      daysHeld: calendarDaysBetween(position.openDate, lastBar.date),
-      mae: scan.mae,
-      mfe: scan.mfe,
-    };
-  }
-
-  return {
+  const errorOut = (error: string): AnalysisTradeRecord => ({
     ...base,
     outcome: 'error',
-    error: `net series truncated at ${lastBar.date} — expiry ${expiration} already passed`,
+    error,
     daysHeld: 0,
-    ...placeholderExcursion(base.entryMark, base.pickDate),
+    mae: prior?.mae ?? { value: base.entryMark, date: base.pickDate },
+    mfe: prior?.mfe ?? { value: base.entryMark, date: base.pickDate },
+    ...carryFirstFire(prior),
+  });
+
+  const intrinsics: number[] = [];
+  const distances: number[] = [];
+  let lastExpiry = '';
+  for (const leg of position.legs) {
+    const close = closeOnOrBefore(underlyingClose, leg.expiration);
+    if (close === undefined) {
+      return errorOut(`underlying close missing for expiry ${leg.expiration} — cannot finalize`);
+    }
+    intrinsics.push(legIntrinsic(leg, close));
+    distances.push(legDistancePct(leg, close));
+    if (leg.expiration > lastExpiry) lastExpiry = leg.expiration;
+  }
+  const intrinsic = netMark(position.legs, intrinsics);
+  const distancePct = Math.max(...distances);
+  if (!Number.isFinite(intrinsic) || !Number.isFinite(distancePct)) {
+    return errorOut('non-finite expiry economics — cannot finalize');
+  }
+  return {
+    ...base,
+    outcome: 'expired',
+    expiredItm: intrinsic > 0,
+    intrinsicAtExpiry: intrinsic,
+    assignmentDistancePct: distancePct,
+    terminalMark: intrinsic,
+    daysHeld: calendarDaysBetween(position.openDate, lastExpiry),
+    mae: prior?.mae ?? { value: base.entryMark, date: base.pickDate },
+    mfe: prior?.mfe ?? { value: base.entryMark, date: base.pickDate },
+    ...carryFirstFire(prior),
   };
 }
 
 // ── Pass ────────────────────────────────────────────────────────────────────
-
-async function defaultListOpenPositions(instanceId: string): Promise<ManageOpenPosition[]> {
-  const positions = (await listAllPositions(instanceId)) as ManageOpenPosition[];
-  return positions.filter(
-    (p) => p.status === PositionStatus.OPEN && Array.isArray(p.legs) && p.legs.length > 0,
-  );
-}
 
 async function defaultReadResultDoc(docId: string): Promise<AnalysisResultDoc | null> {
   const snap = await db.collection(ST_OPTIONS_ANALYSIS_RESULTS_ROOT).doc(docId).get();
@@ -340,7 +266,7 @@ async function defaultWriteResult(
  *  today — the EOD corpus can't carry an entry-day bar yet) so the
  *  caller logs + skips rather than writing error noise. */
 export async function scanPosition(
-  position: ManageOpenPosition,
+  position: ManagePosition,
   instance: RunnableManageInstance,
   rules: typeof EXIT_STRATEGIES,
   today: string,
@@ -349,6 +275,7 @@ export async function scanPosition(
 ): Promise<Map<string, AnalysisTradeRecord> | null> {
   const fetchSeries = deps.fetchSeries ?? callPartnerHistoricalOptionsContractV2;
 
+  if (position.legs.length === 0) return null;
   if (position.openDate >= today) return null;
   if (position.legs.some((l) => !l.contractID)) return null;
 
@@ -389,8 +316,8 @@ export async function scanPosition(
         startDate: position.openDate,
         endDate: endBound,
       });
-    } catch {
-      return errorRecords('leg series fetch failed');
+    } catch (e) {
+      return errorRecords(`leg series fetch failed: ${e instanceof Error ? e.message : String(e)}`);
     }
     if (resp.ok === false) return errorRecords('leg series fetch returned ok:false');
     perLegBars.push(
@@ -431,7 +358,7 @@ async function scanInstance(
   deps: Required<
     Pick<
       ManageExitScanDeps,
-      'listOpenPositions' | 'loadUnderlyingClose' | 'readResultDoc' | 'writeResultDoc' | 'writeResult' | 'now'
+      'listPositions' | 'loadUnderlyingClose' | 'readResultDoc' | 'writeResultDoc' | 'writeResult' | 'now'
     >
   > &
     Pick<ManageExitScanDeps, 'fetchSeries'>,
@@ -445,92 +372,220 @@ async function scanInstance(
     return;
   }
 
-  const positions = await deps.listOpenPositions(instance.id);
-  const underlyingClose = await deps.loadUnderlyingClose(instance.symbol);
+  const positions = await deps.listPositions(instance.id);
+  const underlyingClose = await deps.loadUnderlyingClose(instance.symbol, marketDate);
   if (underlyingClose.size === 0) {
     logger.warn(`exit-scan ${instance.id}: no underlying closes — expired outcomes degrade to error`);
   }
+
+  // Reconcile baseline (#1715): every rule's prior doc up front. The tick
+  // is the primary evaluator — terminal and fresh priors carry verbatim;
+  // the series path only fills what the tick didn't (or couldn't).
+  // An unreadable prior doc is *not* treated as absent: rebuilding blind
+  // then `set()`-ing over it would permanently erase firstFired*/sticky
+  // evidence on a transient read failure — that rule's doc write is
+  // skipped instead, leaving the existing doc standing.
+  const priorReads = await Promise.all(
+    rules.map(async (rule) => {
+      const docId = stOptionsAnalysisResultDocId(instance.id, rule.exitId);
+      try {
+        return { exitId: rule.exitId, doc: await deps.readResultDoc(docId), unreadable: false };
+      } catch (e) {
+        logger.warn(
+          `exit-scan ${instance.id}: prior doc ${docId} unreadable — write skipped, existing doc stands: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        return { exitId: rule.exitId, doc: null, unreadable: true };
+      }
+    }),
+  );
+  const priorsByExit = new Map<string, Map<string, AnalysisTradeRecord>>();
+  const unreadableExits = new Set<string>();
+  const staleRegistryExits = new Set<string>();
+  for (const { exitId, doc, unreadable } of priorReads) {
+    priorsByExit.set(
+      exitId,
+      new Map((doc?.trades ?? []).map((t) => [t.contractId, t] as const)),
+    );
+    if (unreadable) {
+      unreadableExits.add(exitId);
+    } else if (doc !== null && doc.registryVersion !== EXIT_REGISTRY_VERSION) {
+      // Rules were re-parameterized since this doc's records were
+      // derived — every record re-evaluates under the current registry
+      // (including terminals: the doc re-stamps the new version).
+      staleRegistryExits.add(exitId);
+    }
+  }
+
   const recordsByExit = new Map<string, AnalysisTradeRecord[]>(
     rules.map((r) => [r.exitId, []]),
   );
+  const seen = new Set<string>();
+  let scanned = 0;
   let skipped = 0;
+  let carriedPositions = 0;
+  let finalizedPositions = 0;
+
   for (const position of positions) {
+    if (!Array.isArray(position.legs) || position.legs.length === 0) continue;
+    // Share/mixed legs can't price — the adapter erases `kind`
+    // (share → type CALL, strike 0, expiration ''), so '' is the marker.
+    // Skip outright for parity with the tick's non-option skip;
+    // evaluating emits 'error' rows daily that never terminate.
+    if (position.legs.some((l) => l.expiration === '')) {
+      skipped++;
+      continue;
+    }
+    seen.add(position.id);
+    const open = position.status === PositionStatus.OPEN;
+    const expiration = position.legs.reduce(
+      (min, l) => (l.expiration < min ? l.expiration : min),
+      position.legs[0].expiration,
+    );
     try {
-      const records = await scanPosition(
-        position,
-        instance,
-        rules,
-        marketDate,
-        underlyingClose,
-        deps,
+      const priorOf = (exitId: string) => priorsByExit.get(exitId)?.get(position.id);
+      const stale = new Set(
+        rules
+          .filter(
+            (r) =>
+              staleRegistryExits.has(r.exitId) ||
+              needsVerdict(priorOf(r.exitId), open, expiration, marketDate),
+          )
+          .map((r) => r.exitId),
       );
-      if (records === null) {
-        logger.warn(
-          `exit-scan ${instance.id}: position ${position.id} skipped — opened today or missing leg contractID`,
-        );
-        skipped++;
+      if (stale.size === 0) {
+        let carried = 0;
+        for (const rule of rules) {
+          const prior = priorOf(rule.exitId);
+          if (prior) {
+            recordsByExit.get(rule.exitId)?.push(prior);
+            carried++;
+          }
+        }
+        if (carried > 0) carriedPositions++;
+        else skipped++;
         continue;
       }
-      for (const [exitId, rec] of records) recordsByExit.get(exitId)?.push(rec);
+
+      // Any rule needing a verdict fetches the position's series once;
+      // rebuilt records land only for stale rules — the rest carry.
+      let rebuilt: Map<string, AnalysisTradeRecord> | null = null;
+      try {
+        rebuilt = await scanPosition(
+          position,
+          instance,
+          rules,
+          marketDate,
+          underlyingClose,
+          deps,
+        );
+      } catch (e) {
+        logger.warn(
+          `exit-scan ${instance.id}: position ${position.id} scan failed — ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
+      let produced = 0;
+      let carriedAny = false;
+      for (const rule of rules) {
+        const prior = priorOf(rule.exitId);
+        if (!stale.has(rule.exitId)) {
+          if (prior) {
+            recordsByExit.get(rule.exitId)?.push(prior);
+            carriedAny = true;
+          }
+          continue;
+        }
+        let rec = rebuilt?.get(rule.exitId);
+        // Settled positions AT/PAST expiry fall back to intrinsic when the
+        // series path can't reach a verdict — the matrix finalizes on real
+        // closes, not error noise. The expiry gate stays even under a
+        // registry-version re-eval: an early-CLOSED with a future expiry
+        // is not finalizable (closeOnOrBefore would stamp 'expired'
+        // prematurely off the latest bar).
+        if (!open && expiration <= marketDate && (rebuilt === null || rec?.outcome === 'error')) {
+          rec = finalizeExpiredRecord(position, instance, rule.exitId, prior, underlyingClose);
+        }
+        if (rec === undefined) {
+          // OPEN position the series can't cover (no contractID, opened
+          // today) — carry whatever the prior says rather than drop the row.
+          if (prior) {
+            recordsByExit.get(rule.exitId)?.push(prior);
+            carriedAny = true;
+          }
+          continue;
+        }
+        if (rec.outcome === 'error' && prior) {
+          // Keep excursion evidence across the outage — the tick's
+          // errorRecord does the same; a placeholder mae/mfe loses it.
+          rec.mae = prior.mae;
+          rec.mfe = prior.mfe;
+        }
+        if (prior?.firstFiredAt !== undefined && rec.firstFiredAt === undefined) {
+          Object.assign(rec, carryFirstFire(prior));
+        }
+        recordsByExit.get(rule.exitId)?.push(rec);
+        produced++;
+      }
+      // Exclusive outcome buckets: skipped = nothing written or carried;
+      // finalized = settled position produced verdicts; carried = no new
+      // verdicts (all priors); scanned = open position evaluated.
+      if (produced === 0 && !carriedAny) {
+        skipped++;
+      } else if (produced === 0) {
+        carriedPositions++;
+      } else if (!open) {
+        finalizedPositions++;
+      } else {
+        scanned++;
+      }
     } catch (e) {
       logger.warn(
-        `exit-scan ${instance.id}: position ${position.id} scan failed — ${e instanceof Error ? e.message : String(e)}`,
+        `exit-scan ${instance.id}: position ${position.id} reconcile failed — ${e instanceof Error ? e.message : String(e)}`,
       );
       skipped++;
     }
   }
 
-  const generatedAt = deps.now().toISOString();
-  const docIds: string[] = [];
+  // Orphans — prior records for positions no longer in the repo listing
+  // carry verbatim; reconcile never shrinks the matrix.
   for (const rule of rules) {
-    const docId = stOptionsAnalysisResultDocId(instance.id, rule.exitId);
-    const records = recordsByExit.get(rule.exitId) ?? [];
-    // The per-tick shadow-eval stamps intraday first-fire evidence on
-    // these records — the scan rebuilds them from the daily series, so
-    // the sticky fields must be carried forward or they'd be erased
-    // every afternoon (#1713).
-    try {
-      const prior = await deps.readResultDoc(docId);
-      if (prior) {
-        const firstFire = new Map(
-          prior.trades.map((t) => [t.contractId, t] as const),
-        );
-        for (const rec of records) {
-          const old = firstFire.get(rec.contractId);
-          if (old?.firstFiredAt !== undefined && rec.firstFiredAt === undefined) {
-            rec.firstFiredAt = old.firstFiredAt;
-            if (old.firstFiredMark !== undefined) {
-              rec.firstFiredMark = old.firstFiredMark;
-            }
-          }
-        }
-      }
-    } catch (e) {
-      logger.warn(
-        `exit-scan ${instance.id}: prior doc ${docId} unreadable — first-fire fields may drop: ${e instanceof Error ? e.message : String(e)}`,
-      );
+    const priorMap = priorsByExit.get(rule.exitId);
+    if (!priorMap) continue;
+    for (const [contractId, rec] of priorMap) {
+      if (!seen.has(contractId)) recordsByExit.get(rule.exitId)?.push(rec);
     }
-    await deps.writeResultDoc(docId, {
-      contractListDocId: instance.id,
-      runId: instance.id,
-      symbol: instance.symbol,
-      templateId: instance.variant.templateId,
-      exitId: rule.exitId,
-      registryVersion: EXIT_REGISTRY_VERSION,
-      status: 'success',
-      trades: records,
-      aggregate: aggregateExitType(rule.exitId, positions.length - skipped, records),
-      generatedAt,
-    });
-    docIds.push(docId);
   }
+
+  const generatedAt = deps.now().toISOString();
+  const written = await Promise.all(
+    rules.map(async (rule) => {
+      const docId = stOptionsAnalysisResultDocId(instance.id, rule.exitId);
+      if (unreadableExits.has(rule.exitId)) return null;
+      const records = recordsByExit.get(rule.exitId) ?? [];
+      await deps.writeResultDoc(docId, {
+        contractListDocId: instance.id,
+        runId: instance.id,
+        symbol: instance.symbol,
+        templateId: instance.variant.templateId ?? '',
+        exitId: rule.exitId,
+        registryVersion: EXIT_REGISTRY_VERSION,
+        status: 'success',
+        trades: records,
+        aggregate: aggregateExitType(rule.exitId, records.length, records),
+        generatedAt,
+      });
+      return docId;
+    }),
+  );
+  const docIds = written.filter((d): d is string => d !== null);
 
   try {
     await deps.writeResult(instance.id, {
       instanceId: instance.id,
       symbol: instance.symbol,
-      positionsScanned: positions.length - skipped,
+      positionsScanned: scanned,
       positionsSkipped: skipped,
+      positionsCarried: carriedPositions,
+      positionsFinalized: finalizedPositions,
       exitsEvaluated: rules.length,
       resultDocIds: docIds,
       recordedAt: generatedAt,
@@ -548,11 +603,14 @@ export async function runManageExitScan(
 ): Promise<void> {
   const listActive = deps.listActiveInstances ?? listActiveManageInstances;
   const resolved = {
-    listOpenPositions: deps.listOpenPositions ?? defaultListOpenPositions,
+    listPositions:
+      deps.listPositions ??
+      (async (instanceId: string) =>
+        (await listAllPositions(instanceId)) as ManagePosition[]),
     loadUnderlyingClose:
       deps.loadUnderlyingClose ??
-      (async (symbol: string) => {
-        const { dailyBars } = await getCachedBarsFromSymbolData(symbol, getMarketDatePT());
+      (async (symbol: string, md: string) => {
+        const { dailyBars } = await getCachedBarsFromSymbolData(symbol, md);
         return new Map<string, number>(dailyBars.map((b) => [b.d, b.c]));
       }),
     readResultDoc: deps.readResultDoc ?? defaultReadResultDoc,

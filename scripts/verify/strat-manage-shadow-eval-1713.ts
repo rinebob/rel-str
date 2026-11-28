@@ -24,7 +24,7 @@ import { runShadowEvalTick } from '../../functions/src/paper-trading/engine/pass
 import type { ShadowEvalDeps } from '../../functions/src/paper-trading/engine/passes/shadow-eval-pass';
 import { runUnifiedMarkPass } from '../../functions/src/paper-trading/engine/options-strategy-pass-orchestrators';
 import { runManageExitScan } from '../../functions/src/paper-trading/engine/passes/manage-exit-scan-pass';
-import type { ManageOpenPosition } from '../../functions/src/paper-trading/engine/passes/manage-exit-scan-pass';
+import type { ManagePosition } from '../../functions/src/paper-trading/engine/passes/manage-exit-scan-pass';
 import type { MarkPassResult } from '../../functions/src/paper-trading/engine/passes/mark-pass';
 import { OptionType, OptionQuoteSource } from '@options/common';
 import { TradeSide } from '@common';
@@ -333,7 +333,7 @@ async function main() {
         contractID: 'QQQ260227P00470000', premium: 1.0,
       },
     ];
-    const position: ManageOpenPosition = {
+    const position: ManagePosition = {
       id: posId, instanceId: 'QQQ-PCS-28-30-15-ALL', symbol: 'QQQ',
       status: PositionStatus.OPEN, premiumCollected: 150,
       capitalRequired: 850, openDate: OPEN_DATE, currentValue: 100,
@@ -372,7 +372,7 @@ async function main() {
     const longs = [1.0, 0.875, 0.75, 0.625, 0.5, 0.625];
     await runManageExitScan('2026-02-06', {
       listActiveInstances: async () => ({ daily: [instance], signal: [] }),
-      listOpenPositions: async () => [position],
+      listPositions: async () => [position],
       fetchSeries: async ({ contractID }) => ({
         symbol: 'QQQ', contractID,
         series: dates.map((date, i) => ({
