@@ -619,6 +619,9 @@ export interface SignalPick {
   signalBarDate: string;
   /** e.g. D_ST_TREND_RIDER_V2_LONG — must be a supported signal type. */
   signalType: string;
+  /** Signal bar's IBS at fire time — stamped into `signalIndicators` on a
+   *  doc-free mint (#1767); persisted docs carry their own indicators. */
+  ibs?: number | null;
 }
 
 /**
@@ -762,18 +765,78 @@ export interface GetSignalReviewBundleResponse {
   occurrences: SignalReviewOccurrence[];
 }
 
+/**
+ * `openSignalReview` — the slim per-symbol open seam (#1759/#1765): the
+ * divider stamps + the curation ledger's claims for one symbol, with no
+ * `st-signals` read — the pane's list source is the computed indicator
+ * payload, not persisted occurrence docs. `getSignalReviewBundle` stays
+ * deployed for compat; the pane stops calling it.
+ */
+export interface OpenSignalReviewRequest {
+  symbol: string;
+}
+
+/** One ledger claim — a source=SIGNAL PaperTrade asserting membership for
+ *  `signalId` (`signalDedupeKey` — `{SYM}_{signalType}_{barDate}`). The FE
+ *  joins computed candidates to claims by this key. */
+export interface SignalTradeClaim {
+  signalId: string;
+  tradeId: string;
+  status: PaperTradeStatus;
+}
+
+export interface OpenSignalReviewResponse {
+  symbol: string;
+  /** `null` on the symbol's first open → every occurrence is "new". */
+  previousOpenedAt: string | null;
+  openedAt: string;
+  claims: SignalTradeClaim[];
+}
+
+/**
+ * One computed occurrence row (#1759) — a detector candidate from the
+ * indicator payload's `dotMarkers`, joined to the curation ledger by
+ * `signalDedupeKey`. No `st-signals` doc backs it — `occurrenceId`
+ * (`stSignalOccurrenceId` layout, `{SYM}_{barDate}_{signalType}`) is
+ * derived, not persisted.
+ */
+export interface SignalReviewComputedOccurrence {
+  occurrenceId: string;
+  symbol: string;
+  /** e.g. D_ST_TREND_RIDER_V1_LONG — feeds SignalPick.signalType. */
+  signalType: string;
+  /** YYYY-MM-DD — the candidate's bar date. */
+  signalBarDate: string;
+  direction: 'long' | 'short';
+  /** Detector family — 'V1' | 'V2' | 'TS' | 'TB'. */
+  version: string;
+  /** Signal bar's IBS (partition-attached; null when uncomputable). */
+  ibs?: number | null;
+  /** True for IBS-suppressed candidates — behind the pane's opt-in. */
+  suppressed: boolean;
+  /** False for signal types the mint path can't take (non-trend-rider) —
+   *  the checkbox disables with an explanation rather than erroring. */
+  mintable: boolean;
+  checked: boolean;
+  tradeId?: string;
+  tradeStatus?: PaperTradeStatus;
+}
+
 /** The FE→mint bridge — a review row to the existing mint request item.
  *  Both sides already call the field `signalBarDate`; the function's job
  *  is stripping — `occurrenceId` (a different, non-interchangeable id
  *  layout) and the join fields can never leak into a mint item the way
- *  a type cast would carry them. */
+ *  a type cast would carry them. Accepts any row carrying the three pick
+ *  fields — persisted `SignalReviewOccurrence` or computed
+ *  `SignalReviewComputedOccurrence` (#1759). */
 export function signalPickFromReviewOccurrence(
-  occ: SignalReviewOccurrence,
+  occ: Pick<SignalPick, 'symbol' | 'signalBarDate' | 'signalType'> & { ibs?: number | null },
 ): SignalPick {
   return {
     symbol: occ.symbol,
     signalBarDate: occ.signalBarDate,
     signalType: occ.signalType,
+    ...(occ.ibs != null ? { ibs: occ.ibs } : {}),
   };
 }
 

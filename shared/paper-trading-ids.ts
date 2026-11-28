@@ -92,8 +92,13 @@ export function signalDedupeKey(symbol: string, signalType: string, barDate: str
  * tradeId — both throw here. New strategies/timeframes joining auto-paper
  * must extend the desc to stay distinct (e.g. a strategy or timeframe char).
  */
+/** The signalType shape the mint path accepts — `signalTradeDesc`'s exact
+ *  test. FE review rows flag `mintable` with it so a non-trend-rider
+ *  candidate lists but its checkbox disables instead of erroring. */
+export const MINTABLE_SIGNAL_TYPE_RE = /^D_ST_TREND_RIDER_V(\d+)_(LONG|SHORT)$/;
+
 export function signalTradeDesc(signalType: string): string {
-  const m = /^D_ST_TREND_RIDER_V(\d+)_(LONG|SHORT)$/.exec(signalType);
+  const m = MINTABLE_SIGNAL_TYPE_RE.exec(signalType);
   if (!m) throw new Error(`signalTradeDesc: unsupported signal type '${signalType}'`);
   return `EQV${m[1]}${m[2] === 'LONG' ? 'L' : 'S'}`;
 }
