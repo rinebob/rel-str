@@ -247,7 +247,8 @@
               yName="y"
               [name]="indicator.config.options.name || indicator.config.type.toUpperCase()"
               pointColorMapping="color"
-              [marker]="{ visible: true, shape: 'Circle', width: 10, height: 10 }"
+              [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: 10, height: 10 }"
+              [width]="indicator.config.options.lineWidth || 1"
               [enableTooltip]="true"
               [animation]="noAnimation">
             </e-series>
@@ -317,7 +318,8 @@
                 [yAxisName]="pane.axisName"
                 [name]="indicator.config.options.name || indicator.config.type.toUpperCase()"
                 pointColorMapping="color"
-                [marker]="{ visible: true, shape: 'Circle', width: 4, height: 4 }"
+                [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: 4, height: 4 }"
+                [width]="indicator.config.options.lineWidth || 1"
                 [enableTooltip]="true"
                 [animation]="noAnimation">
               </e-series>

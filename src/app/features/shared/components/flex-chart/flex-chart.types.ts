@@ -132,6 +132,11 @@ export interface IndicatorConfig {
 
     /** Show histogram (MACD histogram = MACD line - signal line) */
     showHistogram?: boolean;
+
+    /** Scatter marker glyph (Syncfusion MarkerShape — 'Circle' default;
+     *  'Plus' used by the suppressed ghost series, #1680 — plus/cross
+     *  glyphs are stroked with the series `[width]`/`lineWidth`). */
+    markerShape?: string;
   };
 
   /** Pre-calculated indicator data (optional - if not provided, will be calculated from price bars) */
