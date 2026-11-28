@@ -8,11 +8,11 @@
  * Deps-injected handlers follow the paper-trading callables convention so
  * the handler seam is testable without fetch mocks.
  */
-import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { onCall } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 
 import { callPartnerIvMetrics, callPartnerIvRank, RANK_SORT_FIELDS, RANK_DIRECTIONS } from './iv-metrics-proxy';
-import { PartnerHttpError, partnerHttpErrorToCallableCode } from './partner-infrastructure';
+import { invalid, mapPartnerError, TICKER_RE } from './partner-callable-shared';
 import { ST_ALLOWED_ORIGINS } from './st-cloud-function/cors';
 import { IV_RANK_WINDOWS } from '@iv-metrics/contracts';
 import type {
@@ -39,11 +39,6 @@ function ivMetricsProdDeps(): IvMetricsCallablesDeps {
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_SPAN_MS = 10 * 366 * 24 * 60 * 60 * 1000;
-/** Ticker shape — rejects coercion accidents (`['AAPL']` → 'AAPL',
- *  `{}` → '[OBJECT OBJECT]', `false` → 'FALSE') before they burn an
- *  upstream call (signal-review-callables.ts precedent). */
-const TICKER_RE = /^[A-Z0-9.\-]{1,12}$/;
-
 /** Wire-shape check for the `metrics` whitelist — unknown members reject
  *  here rather than round-tripping to SA's 400. Derived from the contract
  *  windows so a window edit can't drift. */
@@ -52,30 +47,11 @@ const IV_METRIC_FIELDS: readonly string[] = [
   ...IV_RANK_WINDOWS.flatMap((w) => [`ivRank${w}`, `ivPct${w}`, `ivN${w}`]),
 ];
 
-function invalid(message: string): HttpsError {
-  return new HttpsError('invalid-argument', message);
-}
-
 /** Shape-valid but impossible dates: NaN poisons every comparison, and V8
  *  rolls '2026-02-30' over to ~Mar 2 — round-trip to catch both (proxy parity). */
 function isRealDate(iso: string): boolean {
   const ms = Date.parse(iso);
   return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === iso;
-}
-
-function mapPartnerError(e: unknown, fn: string): never {
-  if (e instanceof HttpsError) throw e;
-  logger.error(`${fn}_error`, {
-    message: e instanceof Error ? e.message : String(e),
-    stack: e instanceof Error ? e.stack : undefined,
-    ...(e instanceof PartnerHttpError
-      ? { status: e.status, partnerCode: e.partnerCode ?? null }
-      : {}),
-  });
-  if (e instanceof PartnerHttpError) {
-    throw new HttpsError(partnerHttpErrorToCallableCode(e), e.message);
-  }
-  throw new HttpsError('internal', e instanceof Error ? e.message : String(e));
 }
 
 // ── Handlers ──────────────────────────────────────────────────────────────
