@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-11-28]
+
+### Added
+- [Strategy Manager] 137-1715_BE-IMPL-STRAT-MANAGE: 2 PM exit scan → EOD finalizer (Thread #1690, Blueprint #1708) — manage-exit-scan-pass rewritten around priors-first reconcile: terminal + fresh-tick priors carry verbatim (no duplicate eval), stale/missing/error re-eval via SA daily series (RH-outage fallback), OPEN at/past expiry finalizes on the official close, settled positions finalize (series or intrinsic-at-own-expiry) instead of vanishing, orphan carry — matrix never shrinks; share/mixed-leg skip (tick parity), unreadable-doc write protection, registryVersion staleness; new analysis-record-utils.ts (shared isTerminalRecord/carryFirstFire/closeOnOrBefore across both writers) + manage-exit-scan-records.ts (extracted for size); shadow-eval contractCount aligned to trades.length
+- [Strategy Manager] 137-1715_BE-CHORE-STRAT-MANAGE: verify strat-manage-exit-scan-1715.{ts,md} — 16 checks on real Firestore (real SA endpoint probe, zero-fetch fresh carry, series eval, settled → expired at real SDS close, intrinsic finalize, orphan carry, pure-carry rerun, cleanup) ; run-all + README registration
+- [Strategy Manager] 137-1715_DOCS-STRAT-MANAGE: CODE-REVIEW (PASS — 3 axes; majors fixed in-gate: share-leg parity break, blind-overwrite protection on unreadable priors, non-trading-day expiry walk-back, shared writer utils, legacy verify rewire) + UAT (Complete, #1771 — 16/16 verify, 577/577 spec, 81/81 sds) + changelog
+
 ## [2026-11-26]
 
 ### Added
