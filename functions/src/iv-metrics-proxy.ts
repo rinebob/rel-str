@@ -56,10 +56,10 @@ const MAX_SPAN_MS = 10 * 366 * 24 * 60 * 60 * 1000;
 
 // Derived from the contract windows so a future window edit can't drift —
 // SA accepts ivRank/ivPct/ivN sorts (iv-rank-discovery; anything else → 400).
-const RANK_SORT_FIELDS: readonly string[] = IV_RANK_WINDOWS.flatMap((w) => [
+export const RANK_SORT_FIELDS: readonly string[] = IV_RANK_WINDOWS.flatMap((w) => [
   `ivRank${w}`, `ivPct${w}`, `ivN${w}`,
 ]);
-const RANK_DIRECTIONS: readonly string[] = ['asc', 'desc'];
+export const RANK_DIRECTIONS: readonly string[] = ['asc', 'desc'];
 
 /**
  * Call Savant Partner IV Metrics V2 — daily iv30 series for one symbol over

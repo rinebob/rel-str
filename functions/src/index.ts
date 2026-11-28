@@ -120,6 +120,9 @@ export { stOverviewSyncSymbol } from './st-cloud-function/overview-sync-worker';
 // Options contract viewer callables
 export { getHistoricalOptionsContract, listOptionsContracts, getOptionsContractIndex, queryContractCatalog, queryContractAvailability, getHistoricalOptionsChain } from './options-contract.callables';
 
+// SA IV metrics callables (#1737/#1738 — FE surface for partnerIvMetricsV2/partnerIvRankV2)
+export { getIvMetrics, getIvRank } from './iv-metrics.callables';
+
 // SDS — PDR-triggered symbol data sync (replaces symbolDataSyncNightly)
 export { symbolDataSync } from './symbol-data-sync/sds';
 export { symbolDataSyncWorker } from './symbol-data-sync/sds-worker';
