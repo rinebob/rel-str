@@ -1,12 +1,10 @@
 import { ChartIntervalKey, StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import {
   addChartExtras,
-  addReviewMarkers,
   buildBaseIndicators,
   buildConfigForId,
-  REVIEW_OCCURRENCE_DOTS_ID,
-  type ChartScatterPoint,
 } from './base-indicators';
+import type { ChartScatterPoint } from './base-indicators';
 import {
   ST_ZONE_V1_UPTICK_DOTS_INDICATOR,
   ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
@@ -78,10 +76,6 @@ describe('addChartExtras — IBS-suppressed dots series (#1679)', () => {
   });
 });
 
-describe('addReviewMarkers — symbol-review occurrence dots (#1655)', () => {
-  const dots: ChartScatterPoint[] = [
-    { x: new Date('2026-11-14T00:00:00Z'), y: 350.69, color: ST_UPTICK_DOT_COLORS.v2Long },
-    { x: new Date('2026-11-09T00:00:00Z'), y: 341.0, color: ST_UPTICK_DOT_COLORS.v1Long + '59' },
 describe('addChartExtras — zoneVisibility gating (#1680)', () => {
   const emittedV1: ChartScatterPoint[] = [
     { x: new Date('2026-11-18T00:00:00Z'), y: 95, color: ST_UPTICK_DOT_COLORS.v1Long },
@@ -109,17 +103,7 @@ describe('addChartExtras — zoneVisibility gating (#1680)', () => {
     buildDefaultConfig(ST_ZONE_V1_UPTICK_DOTS_INDICATOR),
     buildDefaultConfig(ST_ZONE_V2_UPTICK_DOTS_INDICATOR),
   ];
-  const base = [buildDefaultConfig(ST_ZONE_V1_UPTICK_DOTS_INDICATOR)];
 
-  it('appends one overlay series under its own id with the points verbatim', () => {
-    const out = addReviewMarkers(base, dots);
-    const cfg = out.find(c => c.id === REVIEW_OCCURRENCE_DOTS_ID);
-    expect(cfg).toBeTruthy();
-    expect(cfg!.pane).toBe('overlay');
-    expect(cfg!.data).toEqual(dots);
-    // Same scatter type as the uptick-dots family — the renderer draws
-    // dots; the distinct id keeps it a sibling, never a merge.
-    expect(cfg!.type).toBe(StIndicator.ZONE_UPTICK_DOTS);
   it('emitted (default): emitted series carry data, no suppressed siblings', () => {
     for (const vis of [undefined, 'emitted'] as const) {
       const out = addChartExtras(both(), vis === undefined ? extras : { ...extras, zoneVisibility: vis });
@@ -129,8 +113,6 @@ describe('addChartExtras — zoneVisibility gating (#1680)', () => {
     }
   });
 
-  it('returns the list unchanged when the marker set is empty', () => {
-    expect(addReviewMarkers(base, [])).toBe(base);
   it('suppressed: emitted series stay in config but carry no data; ghost series render the suppressed set', () => {
     const out = addChartExtras(both(), { ...extras, zoneVisibility: 'suppressed' });
     expect(out.find(c => c.id === EMIT_V1)).toBeTruthy();
@@ -140,12 +122,6 @@ describe('addChartExtras — zoneVisibility gating (#1680)', () => {
     expect(out.find(c => c.id === SUPP_V2)?.data).toHaveLength(1);
   });
 
-  it('upserts by id — a second call replaces the series, never duplicates', () => {
-    const once = addReviewMarkers(base, dots);
-    const twice = addReviewMarkers(once, [{ x: new Date('2026-11-20T00:00:00Z'), y: 360 }]);
-    const series = twice.filter(c => c.id === REVIEW_OCCURRENCE_DOTS_ID);
-    expect(series).toHaveLength(1);
-    expect(series[0].data).toHaveLength(1);
   it('both: emitted and ghost series all carry data', () => {
     const out = addChartExtras(both(), { ...extras, zoneVisibility: 'both' });
     expect(out.find(c => c.id === EMIT_V1)?.data).toEqual(emittedV1);
@@ -154,9 +130,6 @@ describe('addChartExtras — zoneVisibility gating (#1680)', () => {
     expect(out.find(c => c.id === SUPP_V2)?.data).toHaveLength(1);
   });
 
-  it('leaves the sibling uptick-dots series untouched', () => {
-    const out = addReviewMarkers(base, dots);
-    expect(out.find(c => c.id === ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id + '-default')).toBe(base[0]);
   it('per-version form: v1 and v2 gate independently', () => {
     const out = addChartExtras(both(), {
       ...extras,

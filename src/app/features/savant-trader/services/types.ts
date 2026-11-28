@@ -92,10 +92,11 @@ export interface StSymbolProfile {
 }
 
 /**
- * A single signal entry stored in run-ids or signal-history docs.
+ * A single signal occurrence — mapped from canonical st-signals docs (#1019;
+ * the legacy run-ids/signal-history sources are retired).
  */
 export interface StSignalItem {
-  id: string; // barDate (doc ID)
+  id: string; // barDate
   symbol: string;
   barDate: string; // YYYY-MM-DD â€” the bar that fired
   marketDate: string; // YYYY-MM-DD â€” the run date

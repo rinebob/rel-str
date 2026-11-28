@@ -24,7 +24,6 @@ export {
 } from './chart-indicators/base-indicators';
 
 export {
-  uptickDotsFromHistory,
   convertTrendStrengthDotMarkers,
   convertZoneDotMarkers,
   convertHtfWindowData,
