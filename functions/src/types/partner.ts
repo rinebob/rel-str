@@ -43,6 +43,8 @@ export enum PartnerEndpointPath {
   CONTRACT_AVAILABILITY_V1 = 'partnerContractAvailabilityV1',
   SPREAD_TIME_SERIES = 'partnerSpreadTimeSeries',
   REALTIME_OPTIONS = 'partnerRealtimeOptions',
+  IV_METRICS_V2 = 'partnerIvMetricsV2',
+  IV_RANK_V2 = 'partnerIvRankV2',
 }
 
 export { OptionType } from '@options/common';
@@ -98,6 +100,19 @@ export type {
   GetHistoricalOptionsChainRequest,
   GetHistoricalOptionsChainResponse,
 } from '@options-contract/contracts';
+
+export type {
+  IvMetricsRequest,
+  IvMetricsRow,
+  IvMetricsResponse,
+  IvRankRequest,
+  IvRankRow,
+  IvRankResponse,
+  IvRankSortField,
+  IvRankDirection,
+  GetIvMetricsRequest,
+  GetIvRankRequest,
+} from '@iv-metrics/contracts';
 
 /** Raw AV data fields from company overview — all values are strings. */
 export interface PartnerOverviewData extends Record<string, string> {}
