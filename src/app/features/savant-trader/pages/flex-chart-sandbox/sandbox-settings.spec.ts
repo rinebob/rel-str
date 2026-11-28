@@ -23,6 +23,10 @@ import {
 } from '../../../shared/components/flex-chart/indicators/indicator-registry';
 import { ST_ZIGZAG_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-zigzag.indicator';
 import { ST_STD_DEV_LINES_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-std-dev-lines.indicator';
+import {
+  ST_ZONE_V1_UPTICK_DOTS_INDICATOR,
+  ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
+} from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 
 const OPTIONS = [...ST_INDICATOR_OPTIONS, ...ST_DEV_INDICATOR_OPTIONS];
 
@@ -160,6 +164,22 @@ describe('loadSandboxSettings — paramOverrides validation', () => {
       paramOverrides: { [SD]: { maType: 'ema', displayMode: 'wma' } },
     });
     expect(loadSandboxSettings(raw, OPTIONS).paramOverrides).toEqual({ [SD]: { maType: 'ema' } });
+  });
+
+  // #1680 — retired-param migration, applied before the def-filter drops
+  // undeclared keys.
+  it('migrates a stored showSuppressedSignals:true to markerVisibility:both on the dots options', () => {
+    const raw = JSON.stringify({
+      ...defaultSandboxSettings(),
+      paramOverrides: {
+        [ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id]: { showSuppressedSignals: true },
+        [ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id]: { showSuppressedSignals: true, markerVisibility: 'suppressed' },
+      },
+    });
+    const loaded = loadSandboxSettings(raw, OPTIONS).paramOverrides;
+    expect(loaded[ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id]).toEqual({ markerVisibility: 'both' });
+    // An explicit stored markerVisibility outranks the retired flag.
+    expect(loaded[ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id]).toEqual({ markerVisibility: 'suppressed' });
   });
 });
 

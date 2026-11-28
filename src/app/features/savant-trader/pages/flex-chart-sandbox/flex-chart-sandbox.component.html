@@ -164,9 +164,21 @@
 
   @for (opt of dotsParamIndicators(); track opt.id) {
     <div class="params-strip" [attr.data-testid]="'dots-params-' + opt.id">
-      <span class="params-strip-title">{{ opt.label }} dots <small>(2D only)</small></span>
+      <span class="params-strip-title">{{ opt.label }} dots <small>(threshold: 2D only)</small></span>
       @for (p of dotsParams; track p.key) {
-        @if (typeof p.default === 'boolean') {
+        @if (p.options) {
+          <label class="field">
+            {{ p.label }}
+            <select
+              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
+              (change)="onParam(opt.id, p, $event)"
+            >
+              @for (o of p.options; track o) {
+                <option [value]="o" [selected]="dotsValues()[opt.id]?.[p.key] === o">{{ o }}</option>
+              }
+            </select>
+          </label>
+        } @else if (typeof p.default === 'boolean') {
           <label class="field">
             <input
               type="checkbox"

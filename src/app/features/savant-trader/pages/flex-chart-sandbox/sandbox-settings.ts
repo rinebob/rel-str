@@ -107,9 +107,16 @@ function sanitizeOverrides(
   for (const [optionId, overrides] of Object.entries(raw)) {
     const option = optById.get(optionId);
     if (!option || !isRecord(overrides)) continue;
+    // #1680 — retired-param migration: a persisted `showSuppressedSignals:true`
+    // (the pre-#1680 boolean) maps to the 3-state `markerVisibility:'both'`
+    // BEFORE the def-filter drops the undeclared key. An explicit stored
+    // `markerVisibility` wins.
+    const migrated = overrides['showSuppressedSignals'] === true && overrides['markerVisibility'] === undefined
+      ? { ...overrides, markerVisibility: 'both' }
+      : overrides;
     const defByKey = new Map(option.params.map((p) => [p.key, p]));
     const clean: Record<string, number | string | boolean> = {};
-    for (const [key, val] of Object.entries(overrides)) {
+    for (const [key, val] of Object.entries(migrated)) {
       const def = defByKey.get(key);
       const v = def ? sanitizeParamValue(val, def) : undefined;
       if (v !== undefined) clean[key] = v;

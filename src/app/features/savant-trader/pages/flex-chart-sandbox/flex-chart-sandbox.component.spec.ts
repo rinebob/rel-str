@@ -69,7 +69,7 @@ import {
 import { SANDBOX_SETTINGS_KEY, SANDBOX_SETTINGS_VERSION } from './sandbox-settings';
 import { SYNTHETIC_BAR_COUNT } from './synthetic-data';
 import { detectZoneUptickDots } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
-import { ST_SUPPRESSED_DOT_COLORS, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
+import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
 import CORE_ROUTES from '../../../../core/core-routes';
 import { AppRoutes } from '../../../../core/common/interfaces';
 import { authGuard } from '../../../../core/auth/auth.guard';
@@ -844,15 +844,16 @@ describe('ZigZag bespoke params (#935)', () => {
 });
 
 // =============================================================================
-// Trend Rider dots params strip + suppressed ghosts — Topic #261 / Task #1679
+// Trend Rider dots params strip + suppressed ghosts — Topic #261 / Tasks #1679/#1680
 //
 // Same strip pattern as ZigZag: one params strip per enabled dots option,
-// committing through the shared paramOverrides map. The IBS filter +
-// suppressed ghost series only run on the TWO_DAY path — the mocked
-// detectZoneUptickDots pins that seam without zone fixtures.
+// committing through the shared paramOverrides map. `markerVisibility` is a
+// 3-state select (emitted|suppressed|both, #1680) gating zone dots on every
+// interval; the IBS detection + ghost sets only run on the TWO_DAY path —
+// the mocked detectZoneUptickDots pins that seam without zone fixtures.
 // =============================================================================
 
-describe('Trend Rider dots params + suppressed ghosts (#1679)', () => {
+describe('Trend Rider dots params + suppressed ghosts (#1679/#1680)', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   const V1 = 'st-zone-v1-uptick-dots';
@@ -885,23 +886,25 @@ describe('Trend Rider dots params + suppressed ghosts (#1679)', () => {
     expect(strip()).toBeTruthy();
   });
 
-  it('showSuppressedSignals + ibsThreshold controls commit through paramOverrides', async () => {
+  it('markerVisibility select commits through paramOverrides (#1680)', async () => {
     const { fixture } = await setup();
     setDots(fixture, true);
-    const box = fixture.nativeElement.querySelector(
-      `[data-testid="dots-${V1}-showSuppressedSignals"]`,
-    ) as HTMLInputElement;
-    expect(box.type).toBe('checkbox');
-    expect(box.checked).toBe(false); // declared default
+    const sel = fixture.nativeElement.querySelector(
+      `[data-testid="dots-${V1}-markerVisibility"]`,
+    ) as HTMLSelectElement;
+    expect(sel.tagName).toBe('SELECT');
+    expect(Array.from(sel.options).map((o) => o.value)).toEqual(['emitted', 'suppressed', 'both']);
+    expect(sel.value).toBe('emitted'); // declared default
 
-    box.click();
+    sel.value = 'suppressed';
+    sel.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    expect(fixture.componentInstance.paramOverrides()[V1]?.['showSuppressedSignals']).toBe(true);
+    expect(fixture.componentInstance.paramOverrides()[V1]?.['markerVisibility']).toBe('suppressed');
 
-    box.click();
+    sel.value = 'both';
+    sel.dispatchEvent(new Event('change'));
     fixture.detectChanges();
-    // back to default → override cleared
-    expect(fixture.componentInstance.paramOverrides()[V1]?.['showSuppressedSignals']).toBeUndefined();
+    expect(fixture.componentInstance.paramOverrides()[V1]?.['markerVisibility']).toBe('both');
   });
 
   it('the threshold field clamps to [0,1] and reaches the detection call', async () => {
@@ -924,29 +927,49 @@ describe('Trend Rider dots params + suppressed ghosts (#1679)', () => {
     expect(detectMock.mock.calls.map((c) => c[5]?.threshold)).toContain(1);
   });
 
-  it('2D + showSuppressedSignals renders the ghost series; off keeps it out', async () => {
+  it('2D markerVisibility: both renders ghosts+solids, suppressed ghosts-only, emitted solids-only', async () => {
     const emitted = { x: new Date('2026-01-09T00:00:00Z'), y: 88, color: ST_UPTICK_DOT_COLORS.v1Long };
     const suppressed = { x: new Date('2026-01-11T00:00:00Z'), y: 87, color: ST_UPTICK_DOT_COLORS.v1Long };
     detectMock.mockReturnValue({ emitted: [emitted], suppressed: [suppressed] });
     const { fixture, chart } = await setup();
     setDots(fixture, true);
     toTwoDay(fixture);
+    const EMITTED_V1 = `${V1}-default`;
+    const pick = (v: string) => {
+      const sel = fixture.nativeElement.querySelector(
+        `[data-testid="dots-${V1}-markerVisibility"]`,
+      ) as HTMLSelectElement;
+      sel.value = v;
+      sel.dispatchEvent(new Event('change'));
+      fixture.detectChanges();
+    };
+    const ids = () => chart.config!.indicators.map((i) => i.id);
 
-    // Toggle off → no ghost series.
-    expect(chart.config!.indicators.some((i) => i.id === SUPPRESSED_V1)).toBe(false);
+    // Default 'emitted' — solids only, no ghost series.
+    expect(ids()).toContain(EMITTED_V1);
+    expect(ids()).not.toContain(SUPPRESSED_V1);
 
-    (fixture.nativeElement.querySelector(
-      `[data-testid="dots-${V1}-showSuppressedSignals"]`,
-    ) as HTMLInputElement).click();
-    fixture.detectChanges();
-
+    // 'both' — ghost series appears alongside the solid one.
+    pick('both');
+    expect(ids()).toContain(EMITTED_V1);
     const ghost = chart.config!.indicators.find((i) => i.id === SUPPRESSED_V1);
     expect(ghost).toBeTruthy();
     const data = ghost!.data as { x: Date; y: number; color: string }[];
     expect(data).toHaveLength(1);
     expect(data[0].x).toEqual(suppressed.x);
     expect(data[0].y).toBe(suppressed.y);
+    // Ghost distinction: plus glyph + brightened family hue (QA #1770 —
+    // the alpha-dimmed variant was illegible, the identity-hue cross
+    // read as an 'X' and too dim).
+    expect(ghost!.options.markerShape).toBe(ST_SUPPRESSED_DOT_MARKER_SHAPE);
     expect(data[0].color).toBe(ST_SUPPRESSED_DOT_COLORS[ST_UPTICK_DOT_COLORS.v1Long]);
+
+    // 'suppressed' — ghosts only; the emitted series stays in the config
+    // (it's an enabled option) but carries no data, so nothing renders.
+    pick('suppressed');
+    expect(ids()).toContain(SUPPRESSED_V1);
+    const emittedCfg = chart.config!.indicators.find((i) => i.id === EMITTED_V1);
+    expect(emittedCfg?.data ?? []).toHaveLength(0);
   });
 });
 

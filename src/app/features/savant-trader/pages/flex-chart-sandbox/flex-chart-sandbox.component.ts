@@ -43,7 +43,8 @@ import {
   injectTriggerBandsData,
   convertTriggerBandsDotMarkers,
   UptickDotColors,
-  type ChartScatterPoint,
+  zoneMarkerVisibilityFromParams,
+  type ZoneMarkerVisibility,
 } from '../../utils/chart-indicators';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import type {
@@ -192,9 +193,11 @@ export class FlexChartSandboxComponent implements OnDestroy {
   }));
 
   // ── Trend Rider dots params (#1679) ──────────────────────────────────────
-  // IBS filter params on the two dots options — they only affect the TWO_DAY
-  // path (client-side detection); D/W dots are backend markers (#1680
-  // covers their partition). One strip per enabled dots option.
+  // Dots params on the two options: `markerVisibility` gates the zone-dot
+  // series on EVERY interval (display control — doc-fed D/W and locally
+  // detected 2D alike, #1680); `ibsThreshold` only affects the TWO_DAY
+  // path (client-side detection — D/W suppression arrives pre-computed
+  // in dotMarkers). One strip per enabled dots option.
   readonly dotsParams = ST_ZONE_V1_UPTICK_DOTS_INDICATOR.params;
   readonly dotsParamIndicators = computed(() =>
     [ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR]
@@ -261,11 +264,15 @@ export class FlexChartSandboxComponent implements OnDestroy {
     );
   }
 
-  /** Ghost-dot sets, gated by the indicator's showSuppressedSignals param. */
-  private twoDaySuppressed(v1: boolean): ChartScatterPoint[] | undefined {
-    const id = v1 ? ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id : ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id;
-    if (this.paramOverrides()[id]?.['showSuppressedSignals'] !== true) return undefined;
-    return (v1 ? this.twoDayUptickDotsV1() : this.twoDayUptickDotsV2()).suppressed;
+  /** Per-version zone-marker visibility for the extras gate (#1680) —
+   *  resolves each option's `markerVisibility` override (prod surfaces
+   *  share one state; here it's per-option). Applies on every interval —
+   *  the selector is a display control, not a detection input. */
+  private zoneVisibility(): { v1: ZoneMarkerVisibility; v2: ZoneMarkerVisibility } {
+    return {
+      v1: zoneMarkerVisibilityFromParams(this.paramOverrides()[ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id]),
+      v2: zoneMarkerVisibilityFromParams(this.paramOverrides()[ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id]),
+    };
   }
 
   readonly chartData = computed<FlexChartDataset | null>(() => {
@@ -389,25 +396,44 @@ export class FlexChartSandboxComponent implements OnDestroy {
       interval === ChartIntervalKey.DAILY
         ? addChartExtras(base, {
             signalDots: has(ST_SIGNAL_DOTS_INDICATOR.id) ? this.extras.dailySignalDots() : undefined,
-            uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.extras.dailyUptickDotsV1() : undefined,
-            uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.extras.dailyUptickDotsV2() : undefined,
+            uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+              ? this.extras.dailyUptickDotsV1() : undefined,
+            uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+              ? this.extras.dailyUptickDotsV2() : undefined,
+            uptickDotsV1Suppressed: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+              ? this.extras.dailyUptickDotsV1Suppressed() : undefined,
+            uptickDotsV2Suppressed: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+              ? this.extras.dailyUptickDotsV2Suppressed() : undefined,
+            zoneVisibility: this.zoneVisibility(),
             triggerBandsDots: tbDots,
           })
         : interval === ChartIntervalKey.WEEKLY
           ? addChartExtras(base, {
               signalDots: has(ST_SIGNAL_DOTS_INDICATOR.id) ? this.extras.weeklySignalDots() : undefined,
-              uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.extras.weeklyUptickDotsV1() : undefined,
-              uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.extras.weeklyUptickDotsV2() : undefined,
+              uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+                ? this.extras.weeklyUptickDotsV1() : undefined,
+              uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+                ? this.extras.weeklyUptickDotsV2() : undefined,
+              uptickDotsV1Suppressed: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+                ? this.extras.weeklyUptickDotsV1Suppressed() : undefined,
+              uptickDotsV2Suppressed: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+                ? this.extras.weeklyUptickDotsV2Suppressed() : undefined,
+              zoneVisibility: this.zoneVisibility(),
               triggerBandsDots: tbDots,
             })
           : interval === ChartIntervalKey.TWO_DAY
             ? addChartExtras(base, {
                 // No backend-fed extras exist for 2D — trend-rider dots are
                 // computed locally on the aggregated bars.
-                uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.twoDayUptickDotsV1().emitted : undefined,
-                uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.twoDayUptickDotsV2().emitted : undefined,
-                uptickDotsV1Suppressed: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id) ? this.twoDaySuppressed(true) : undefined,
-                uptickDotsV2Suppressed: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id) ? this.twoDaySuppressed(false) : undefined,
+                uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+                  ? this.twoDayUptickDotsV1().emitted : undefined,
+                uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+                  ? this.twoDayUptickDotsV2().emitted : undefined,
+                uptickDotsV1Suppressed: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+                  ? this.twoDayUptickDotsV1().suppressed : undefined,
+                uptickDotsV2Suppressed: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+                  ? this.twoDayUptickDotsV2().suppressed : undefined,
+                zoneVisibility: this.zoneVisibility(),
                 triggerBandsDots: tbDots,
               })
             : interval === ChartIntervalKey.MONTHLY
@@ -602,7 +628,9 @@ export class FlexChartSandboxComponent implements OnDestroy {
       const clamped = Math.min(p.max ?? n, Math.max(p.min ?? n, n));
       this.setParamOverride(optionId, p.key, raw === '' || !Number.isFinite(n) ? undefined : clamped);
     } else {
-      this.setParamOverride(optionId, p.key, raw === '' ? undefined : raw);
+      // Same default-prune as the boolean branch — an explicit pick of the
+      // declared default clears the override rather than pinning it.
+      this.setParamOverride(optionId, p.key, raw === '' || raw === p.default ? undefined : raw);
     }
   }
 
