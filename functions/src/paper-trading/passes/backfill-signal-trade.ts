@@ -70,6 +70,7 @@ import {
   signalDedupeKey,
   signalTradeDesc,
   EQUITY_TRADE_DESC,
+  MINTABLE_SIGNAL_TYPE_RE,
 } from '@paper-trading/ids';
 import { stSignalOccurrenceId } from '@st/ids';
 import { normalizeStSignalDirection, type StSignal } from '@st/signals';
@@ -218,23 +219,30 @@ export async function backfillSignalTrade(
     }
 
     const occurrenceId = stSignalOccurrenceId(item.symbol, item.signalBarDate, item.signalType);
-    const signal = await deps.getSignal(occurrenceId);
-    if (!signal) {
-      return { signalId, tradeId, status: 'error', error: `signal doc ${occurrenceId} not found` };
-    }
-    // A doc whose identity fields disagree with the pick is corrupt —
-    // minting from it would stamp a side/type that contradicts the id.
-    if (
-      signal.symbol !== item.symbol ||
-      signal.barDate !== item.signalBarDate ||
-      signal.signalType !== item.signalType
-    ) {
-      return {
-        signalId,
-        tradeId,
-        status: 'error',
-        error: `signal doc ${occurrenceId} identity mismatch (${signal.symbol}/${signal.signalType}/${signal.barDate})`,
-      };
+    const persisted = await deps.getSignal(occurrenceId);
+    let signal: StSignal;
+    if (persisted) {
+      // A doc whose identity fields disagree with the pick is corrupt —
+      // minting from it would stamp a side/type that contradicts the id.
+      if (
+        persisted.symbol !== item.symbol ||
+        persisted.barDate !== item.signalBarDate ||
+        persisted.signalType !== item.signalType
+      ) {
+        return {
+          signalId,
+          tradeId,
+          status: 'error',
+          error: `signal doc ${occurrenceId} identity mismatch (${persisted.symbol}/${persisted.signalType}/${persisted.barDate})`,
+        };
+      }
+      signal = persisted;
+    } else {
+      // Doc-free mint (#1767): the symbol-review pane curates COMPUTED
+      // candidates — no st-signals doc backs them (the ledger persists
+      // only what a nightly run happens to detect). Every field the mint
+      // stamps on the trade is derivable from the pick itself.
+      signal = synthesizeComputedSignal(item);
     }
     // Legacy docs persist 'LONG'/'SHORT' — normalize; an unparseable
     // direction is corrupt data, not a long.
@@ -475,6 +483,42 @@ export async function backfillSignalTrade(
     logger.warn(`backfill ${signalId}: ${msg}`);
     return { signalId, tradeId: tradeId || undefined, status: 'error', error: msg };
   }
+}
+
+/**
+ * Build the StSignal-shaped payload a doc-free mint stamps on the trade —
+ * the symbol-review pane's contract is that a computed candidate IS the
+ * signal (#1767). Every field the mint consumes is derivable from the
+ * pick: direction from the `_LONG|_SHORT` suffix, timeframe from the `D_`
+ * prefix (MINTABLE_SIGNAL_TYPE_RE already gates both), status CONFIRMED
+ * (stored-bar mints are closed-period by construction), and the
+ * 'symbol-review' runId marks pane provenance — it can't collide with a
+ * real run id. The pick's ibs carries through to signalIndicators when
+ * the candidate payload supplied it.
+ */
+function synthesizeComputedSignal(item: SignalPick): StSignal {
+  const m = MINTABLE_SIGNAL_TYPE_RE.exec(item.signalType);
+  // signalTradeDesc threw upstream on the same regex — unreachable, but a
+  // synthesized direction must never guess.
+  if (!m) {
+    throw new Error(`synthesizeComputedSignal: unsupported signal type '${item.signalType}'`);
+  }
+  return {
+    symbol: item.symbol,
+    signalType: item.signalType,
+    barDate: item.signalBarDate,
+    marketDate: item.signalBarDate,
+    direction: m[2] === 'LONG' ? TradeSide.LONG : TradeSide.SHORT,
+    timeframe: 'D',
+    indicators: item.ibs != null ? { ibs: item.ibs } : {},
+    status: 'CONFIRMED',
+    sourceRunId: 'symbol-review',
+    runIds: [],
+    ticketIds: [],
+    positionGroupIds: [],
+    createdAt: '',
+    updatedAt: '',
+  };
 }
 
 async function emitPickTicket(args: {

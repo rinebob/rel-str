@@ -531,12 +531,51 @@ describe('backfillSignalTrade', () => {
     assert.equal(store.entryInputs.length, 0);
   });
 
-  it('errors without writes when the signal doc is missing', async () => {
-    const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100)] });
+  it('mints doc-free when the signal doc is missing — computed candidate is the signal (#1767)', async () => {
+    const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)] });
     const res = await backfillSignalTrade(PICK, deps);
-    assert.equal(res.status, 'error');
-    assert.equal(store.entryInputs.length, 0);
-    assert.equal(store.trades.size, 0);
+    assert.equal(res.status, 'created');
+    assert.equal(store.trades.size, 1);
+    const trade = store.trades.get(tradeIdFor())!;
+    // Synthesized provenance: derived direction/timeframe/status, pane runId.
+    assert.equal(trade.signalTimeframe, 'D');
+    assert.equal(trade.signalStatus, 'CONFIRMED');
+    assert.equal(trade.signalRunId, 'symbol-review');
+    assert.deepEqual(trade.signalIndicators, {});
+    assert.equal(trade.order?.side, TradeSide.LONG);
+    assert.equal(trade.fills[0].price, 100); // entry at signal-bar close
+  });
+
+  it('doc-free mint derives side from the signalType suffix — _SHORT mints short', async () => {
+    const pick: SignalPick = { symbol: SYM, signalBarDate: BAR_DATE, signalType: 'D_ST_TREND_RIDER_V1_SHORT' };
+    const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)] });
+    const res = await backfillSignalTrade(pick, deps);
+    assert.equal(res.status, 'created');
+    const trade = store.trades.get(tradeIdFor(pick))!;
+    assert.equal(trade.order?.side, TradeSide.SHORT);
+  });
+
+  it('doc-free mint threads pick.ibs into signalIndicators', async () => {
+    const pick: SignalPick = { ...PICK, ibs: 0.42 };
+    const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)] });
+    const res = await backfillSignalTrade(pick, deps);
+    assert.equal(res.status, 'created');
+    const trade = store.trades.get(tradeIdFor())!;
+    assert.deepEqual(trade.signalIndicators, { ibs: 0.42 });
+  });
+
+  it('a persisted doc still wins over synthesis — doc fields stamp the trade', async () => {
+    const { deps, store } = makeDeps({
+      signal: makeSignal({ direction: TradeSide.SHORT, status: 'INTERIM', sourceRunId: 'run-9', indicators: { zoneV1: 7 } }),
+      bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)],
+    });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    const trade = store.trades.get(tradeIdFor())!;
+    assert.equal(trade.order?.side, TradeSide.SHORT);
+    assert.equal(trade.signalStatus, 'INTERIM');
+    assert.equal(trade.signalRunId, 'run-9');
+    assert.deepEqual(trade.signalIndicators, { zoneV1: 7 });
   });
 
   it('errors when the signal bar is absent from stored bars', async () => {
