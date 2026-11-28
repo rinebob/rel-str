@@ -134,12 +134,27 @@ export interface AutoPaperConfig {
  * (config fields coexist with SA company overview + signal gate fields).
  * The legacy savant-trader/data/symbols parent is fully retired in #1019.
  */
+/**
+ * Promotion marker for ST-initiated "add to tracked" requests (#1778).
+ * Written by promoteToTracked; the symbol-added consumer upgrades
+ * `pending` → `enrolled` on publish and uses the marker to skip the NEW
+ * inbox landing (the user already filed the symbol).
+ */
+export interface StSymbolPromotion {
+  /** ISO timestamp of the promote request — survives the enrolled stamp for audit. */
+  requestedAt: string;
+  status: 'pending' | 'rejected' | 'enrolled';
+  rejectReason?: string;
+}
+
 export interface StSymbol {
   symbol: string;
   enabled: boolean;
   createdAt: string | Timestamp;
   /** How this symbol was added to the tracked universe (one of StSymbolSource). */
   source?: StSymbolSource;
+  /** Present only on ST-initiated promotes (promoteToTracked) — absent on SA onboarding. */
+  promotion?: StSymbolPromotion;
   lastAnalyzedAt?: Timestamp | FieldValue;
   // Denormalized signal gate fields (written by worker on each signal)
   lastDailySignalDate?: string;   // YYYY-MM-DD

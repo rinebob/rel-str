@@ -123,6 +123,9 @@ export { getHistoricalOptionsContract, listOptionsContracts, getOptionsContractI
 // SA IV metrics callables (#1737/#1738 — FE surface for partnerIvMetricsV2/partnerIvRankV2)
 export { getIvMetrics, getIvRank } from './iv-metrics.callables';
 
+// SA add-to-tracked callable (#465/#1345 — promoteToTracked, task #1778)
+export { promoteToTracked } from './tracked-symbols.callables';
+
 // SDS — PDR-triggered symbol data sync (replaces symbolDataSyncNightly)
 export { symbolDataSync } from './symbol-data-sync/sds';
 export { symbolDataSyncWorker } from './symbol-data-sync/sds-worker';

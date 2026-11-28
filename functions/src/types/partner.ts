@@ -45,6 +45,24 @@ export enum PartnerEndpointPath {
   REALTIME_OPTIONS = 'partnerRealtimeOptions',
   IV_METRICS_V2 = 'partnerIvMetricsV2',
   IV_RANK_V2 = 'partnerIvRankV2',
+  /** Proposed SA "add to tracked" endpoint — name/shape TBC per
+   *  docs/dev-notes/SA-REQUEST-add-to-tracked-endpoint.md (#1778). */
+  ADD_TRACKED_SYMBOL = 'partnerAddTrackedSymbol',
+}
+
+/** Request body for partnerAddTrackedSymbol (#1778). */
+export interface PartnerAddTrackedSymbolRequest {
+  symbol: string;
+  source: string;
+}
+
+/** Raw response from partnerAddTrackedSymbol — fields optional because the
+ *  upstream contract is still being confirmed; the proxy normalizes into
+ *  PartnerAddTrackedSymbolResult. */
+export interface PartnerAddTrackedSymbolResponse {
+  ok?: boolean;
+  status?: string;
+  reason?: string;
 }
 
 export { OptionType } from '@options/common';
