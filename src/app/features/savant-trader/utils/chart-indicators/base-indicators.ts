@@ -12,11 +12,22 @@ import { ST_INDICATOR_OPTIONS, buildDefaultConfig } from '../../../../features/s
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-signal-dots.indicator';
 import { ST_TRIGGER_BANDS_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-trigger-bands.indicator';
 import { ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
+import type { ZoneMarkerVisibility } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import { ST_ZONE_WINDOW_MONTHLY_INDICATOR, ST_ZONE_WINDOW_WEEKLY_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-zone-window.indicator';
-import { ST_SUPPRESSED_DOT_COLORS, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
+import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
 
 /** Single scatter/dot point used for signal dots, uptick dots, and HTF window markers. */
 export type ChartScatterPoint = { x: Date; y: number; color?: string; index?: number };
+
+export type { ZoneMarkerVisibility };
+export { ZONE_MARKER_VISIBILITIES } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
+
+/** Which marker sets a visibility state requests — `addChartExtras` ANDs
+ *  each flag into the extras population so 'suppressed' also withholds the
+ *  solid series (not just adds ghosts on top). */
+export function zoneMarkerSets(vis: ZoneMarkerVisibility): { emitted: boolean; suppressed: boolean } {
+  return { emitted: vis !== 'suppressed', suppressed: vis !== 'emitted' };
+}
 
 /** Maps a `BarsInterval` to its corresponding `ChartIntervalKey` enum value —
  *  used wherever the two enums must be bridged (config building, indicator
@@ -132,11 +143,13 @@ export function addUptickDots(
 }
 
 /** Add IBS-suppressed Trend Rider dots as a parallel ghost series
- *  (#1679). Suppressed points keep their candidate's placement + side
- *  color — this builder remaps each point's color through
- *  ST_SUPPRESSED_DOT_COLORS so the series renders dimmed. Distinct id
- *  (`${option.id}-suppressed`) keeps it a sibling, never a merge, of the
- *  emitted series. */
+ *  (#1679/#1680). Suppressed points keep their candidate's placement +
+ *  a brightened family hue — the distinction is the marker glyph
+ *  (`markerShape: 'Plus'` at a heavier `lineWidth` — Syncfusion strokes
+ *  Plus/Cross glyphs with series.width; QA #1770 found the
+ *  alpha-dimmed variant illegible and the identity-hue cross still
+ *  too dim). Distinct id (`${option.id}-suppressed`) keeps
+ *  it a sibling, never a merge, of the emitted series. */
 export function addSuppressedDots(
   indicators: IndicatorConfig[],
   option: IndicatorOption,
@@ -145,7 +158,12 @@ export function addSuppressedDots(
   if (data.length === 0) return indicators;
   const cfg = buildDefaultConfig(option);
   cfg.id = `${cfg.id}-suppressed`;
-  cfg.options = { ...cfg.options, name: `${option.defaultOptions?.name ?? option.label} (suppressed)` };
+  cfg.options = {
+    ...cfg.options,
+    name: `${option.defaultOptions?.name ?? option.label} (suppressed)`,
+    markerShape: ST_SUPPRESSED_DOT_MARKER_SHAPE,
+    lineWidth: 3,
+  };
   cfg.pane = 'overlay';
   cfg.data = data.map(p => ({ ...p, color: ST_SUPPRESSED_DOT_COLORS[p.color ?? ''] ?? p.color }));
   return [...indicators.filter(i => i.id !== cfg.id), cfg];
@@ -191,10 +209,14 @@ export interface ChartExtras {
   signalDots?: ChartScatterPoint[];
   uptickDotsV1?: ChartScatterPoint[];
   uptickDotsV2?: ChartScatterPoint[];
-  /** #1679 — IBS-suppressed candidates per version; only populated when
-   *  the consumer's `showSuppressedSignals` param is on. */
+  /** #1679 — IBS-suppressed candidates per version; rendered as ghosts
+   *  when the consumer's zone-marker visibility state admits them. */
   uptickDotsV1Suppressed?: ChartScatterPoint[];
   uptickDotsV2Suppressed?: ChartScatterPoint[];
+  /** #1680 — which zone-marker sets render. Prod surfaces pass one shared
+   *  state (the toolbar selector); the sandbox can pass per-version states
+   *  (its `markerVisibility` param is per-option). Defaults to 'emitted'. */
+  zoneVisibility?: ZoneMarkerVisibility | { v1: ZoneMarkerVisibility; v2: ZoneMarkerVisibility };
   triggerBandsDots?: ChartScatterPoint[];
 }
 
@@ -204,6 +226,9 @@ export function addChartExtras(
   indicators: IndicatorConfig[],
   extras: ChartExtras,
 ): IndicatorConfig[] {
+  const vis = extras.zoneVisibility ?? 'emitted';
+  const v1Sets = zoneMarkerSets(typeof vis === 'string' ? vis : vis.v1);
+  const v2Sets = zoneMarkerSets(typeof vis === 'string' ? vis : vis.v2);
   let result = indicators;
   if (extras.htfWindow) {
     result = addHtfZoneWindow(result, extras.htfWindow.option, extras.htfWindow.data);
@@ -211,16 +236,16 @@ export function addChartExtras(
   if (extras.signalDots) {
     result = addSignalDots(result, extras.signalDots);
   }
-  if (extras.uptickDotsV1) {
+  if (extras.uptickDotsV1 && v1Sets.emitted) {
     result = addUptickDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, extras.uptickDotsV1);
   }
-  if (extras.uptickDotsV2) {
+  if (extras.uptickDotsV2 && v2Sets.emitted) {
     result = addUptickDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, extras.uptickDotsV2);
   }
-  if (extras.uptickDotsV1Suppressed) {
+  if (extras.uptickDotsV1Suppressed && v1Sets.suppressed) {
     result = addSuppressedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, extras.uptickDotsV1Suppressed);
   }
-  if (extras.uptickDotsV2Suppressed) {
+  if (extras.uptickDotsV2Suppressed && v2Sets.suppressed) {
     result = addSuppressedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, extras.uptickDotsV2Suppressed);
   }
   if (extras.triggerBandsDots) {

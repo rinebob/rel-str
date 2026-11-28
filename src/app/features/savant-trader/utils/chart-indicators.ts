@@ -6,7 +6,7 @@
  * so callers do not need to know the internal module layout.
  */
 
-export type { ChartScatterPoint, ChartExtras } from './chart-indicators/base-indicators';
+export type { ChartScatterPoint, ChartExtras, ZoneMarkerVisibility } from './chart-indicators/base-indicators';
 export type { ExtrasSignals } from './chart-indicators/extras-signals';
 export {
   buildBaseIndicators,
@@ -18,6 +18,8 @@ export {
   addSuppressedDots,
   addTriggerBandsDots,
   addChartExtras,
+  zoneMarkerSets,
+  ZONE_MARKER_VISIBILITIES,
   UptickDotColors,
 } from './chart-indicators/base-indicators';
 
@@ -27,6 +29,7 @@ export {
   convertZoneDotMarkers,
   convertHtfWindowData,
   convertTriggerBandsDotMarkers,
+  zoneMarkerVisibilityFromParams,
 } from './chart-indicators/signal-marker-converters';
 
 export {

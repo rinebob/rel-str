@@ -25,6 +25,13 @@ export interface ExtrasSignals {
   dailyUptickDotsV2: Signal<ChartScatterPoint[]>;
   weeklyUptickDotsV1: Signal<ChartScatterPoint[]>;
   weeklyUptickDotsV2: Signal<ChartScatterPoint[]>;
+  /** #1680 — IBS-suppressed sets shipped in dotMarkers.zoneV*.{suppressed}
+   *  (empty on the legacy flat-array shape). Surfaces render them as ghosts
+   *  under the zone-marker visibility selector. */
+  dailyUptickDotsV1Suppressed: Signal<ChartScatterPoint[]>;
+  dailyUptickDotsV2Suppressed: Signal<ChartScatterPoint[]>;
+  weeklyUptickDotsV1Suppressed: Signal<ChartScatterPoint[]>;
+  weeklyUptickDotsV2Suppressed: Signal<ChartScatterPoint[]>;
 }
 
 /**
@@ -50,5 +57,9 @@ export function createExtrasSignals(
     dailyUptickDotsV2: computed(() => convertZoneDotMarkers(dailyIntervalData(), false)),
     weeklyUptickDotsV1: computed(() => convertZoneDotMarkers(weeklyIntervalData(), true)),
     weeklyUptickDotsV2: computed(() => convertZoneDotMarkers(weeklyIntervalData(), false)),
+    dailyUptickDotsV1Suppressed: computed(() => convertZoneDotMarkers(dailyIntervalData(), true, 'suppressed')),
+    dailyUptickDotsV2Suppressed: computed(() => convertZoneDotMarkers(dailyIntervalData(), false, 'suppressed')),
+    weeklyUptickDotsV1Suppressed: computed(() => convertZoneDotMarkers(weeklyIntervalData(), true, 'suppressed')),
+    weeklyUptickDotsV2Suppressed: computed(() => convertZoneDotMarkers(weeklyIntervalData(), false, 'suppressed')),
   };
 }

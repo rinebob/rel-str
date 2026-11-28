@@ -13,7 +13,7 @@ import type { StSignalItem } from '../../services/st.service';
 import type { IntervalData } from '../../common/indicator.types';
 import type { PriceBar } from '../../../heatmap-chart/heatmap-chart.types';
 import { toDatePt } from '../../utils/utils';
-import type { ChartScatterPoint } from './base-indicators';
+import type { ChartScatterPoint, ZoneMarkerVisibility } from './base-indicators';
 import { UptickDotColors } from './base-indicators';
 import {
   isTriggerBandsSignalType,
@@ -133,6 +133,10 @@ export function occurrenceMarkersFromReview(
   }
   return dots;
 }
+// Back-compat re-exports — the zone-marker visibility plumbing moved to
+// base-indicators (#1680); existing import sites still resolve here.
+export type { ZoneMarkerVisibility } from './base-indicators';
+export { zoneMarkerSets, ZONE_MARKER_VISIBILITIES } from './base-indicators';
 
 /** Convert backend trend-strength dot markers into scatter dots on the histogram. */
 export function convertTrendStrengthDotMarkers(
@@ -147,17 +151,32 @@ export function convertTrendStrengthDotMarkers(
   }));
 }
 
+/** Resolve the 3-state zone-marker visibility from a param-override record.
+ *  Unrecognized values fall back to 'emitted' (prod-identical). A persisted
+ *  `showSuppressedSignals:true` never reaches here — the settings loader
+ *  migrates it to `markerVisibility:'both'` before def-filtering
+ *  (sandbox-settings.ts). `ZoneMarkerVisibility`/`zoneMarkerSets` live in
+ *  base-indicators.ts beside the extras they gate. */
+export function zoneMarkerVisibilityFromParams(
+  overrides: Record<string, number | string | boolean> | undefined,
+): ZoneMarkerVisibility {
+  const v = overrides?.['markerVisibility'];
+  return v === 'emitted' || v === 'suppressed' || v === 'both' ? v : 'emitted';
+}
+
 /** Convert backend pre-computed zone dot markers into overlay long/short dots. */
 export function convertZoneDotMarkers(
   intervalData: IntervalData | undefined,
   v1 = true,
+  set: 'emitted' | 'suppressed' = 'emitted',
 ): ChartScatterPoint[] {
   const key = v1 ? 'zoneV1' : 'zoneV2';
   // Shape-tolerant across the #1728 roll: pre-1728 dotMarkers are plain
   // DotMarker[]; post-1728 carry {emitted,suppressed}. FE and functions
-  // deploy separately, so both shapes must read during the window.
+  // deploy separately, so both shapes must read during the window — a
+  // legacy flat array reads as emitted and carries no suppressed set.
   const raw = intervalData?.dotMarkers?.[key];
-  const markers = Array.isArray(raw) ? raw : raw?.emitted ?? [];
+  const markers = Array.isArray(raw) ? (set === 'emitted' ? raw : []) : raw?.[set] ?? [];
   if (markers.length === 0) return [];
 
   const longColor = v1 ? UptickDotColors.v1Long : UptickDotColors.v2Long;
