@@ -145,7 +145,8 @@ As a trader, I want a promoted symbol to receive the same treatment as an SA-onb
 
 ### Consumer change — NEW-landing gate
 
-- `processSymbolAdded` skips `addSymbolToDefaultList` when the publish `source` indicates a manual add (the symbol is already filed where the user put it; writing NEW would create a dual exclusive-list membership).
+- `processSymbolAdded` skips `addSymbolToDefaultList` for a manually promoted symbol (the symbol is already filed where the user put it; writing NEW would create a dual exclusive-list membership).
+- **Amendment (1779 review, 2026-11-28):** the gate keys on the `st-symbols` doc's **`promotion` marker presence**, not the publish `source` — `normalizeSource` maps missing/unknown sources to `MANUAL_ADD`, so source alone cannot distinguish SA-initiated adds. The upgrade merge stamps `promotion.status:'enrolled'`; `addSymbolToDefaultList` also self-gates on the marker (write-leg invariant covering the promote-publish race + non-consumer callers).
 - All other consumer steps (symbol-data backfill, st-symbols enable, overview, single-symbol run) run unchanged for manual adds.
 
 ### Chart-view surface
