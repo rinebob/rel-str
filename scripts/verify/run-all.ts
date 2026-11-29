@@ -428,6 +428,12 @@ const scripts: VerifyScript[] = [
     needsAccount: false,
   },
   {
+    // Dry leg only — `--live` (real Firestore) runs manually; see the .md.
+    name: 'symbol-added NEW-landing gate (dry handler seam)',
+    file: 'watchlist-new-landing-gate-1779.ts',
+    needsAccount: false,
+  },
+  {
     name: 'selection-replay contracts',
     file: 'options-backtest-selection-replay-1275-contracts.ts',
     needsAccount: false,
