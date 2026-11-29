@@ -6,7 +6,7 @@ import { SignalDetailComponent } from './signal-detail.component';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { ChartToolbarComponent } from '../chart-toolbar/chart-toolbar.component';
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
-import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDotClick, FlexChartPager, FlexChartPagingState } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
@@ -38,7 +38,7 @@ const bar = { x: new Date(), open: 1, high: 1, low: 1, close: 1, volume: 1 };
   standalone: true,
   template: '',
 })
-class MockFlexChartComponent {
+class MockFlexChartComponent implements FlexChartPager {
   chartData = input<unknown>(null);
   config = input<FlexChartConfig>({ indicators: [] });
   syncCrosshairDate = input<Date | null>(null);
@@ -50,6 +50,11 @@ class MockFlexChartComponent {
   snapToBar = input<boolean>(false);
   barSnap = output<FlexChartBarSnap | null>();
   dotClick = output<FlexChartDotClick>();
+  pagingStateChange = output<FlexChartPagingState>();
+  // jest.fn() satisfies FlexChartPager — the interface pins the method
+  // names/signatures so a rename on the real component can't hide here.
+  page = jest.fn();
+  jumpTo = jest.fn();
 }
 
 @Component({
@@ -99,9 +104,9 @@ describe('SignalDetailComponent — log scale toggle', () => {
 
   const mockChartStore = {
     symbolDataVersion: signal('v1'),
-    dailyData: signal({ bars: [bar] }),
-    weeklyData: signal({ bars: [bar] }),
-    monthlyData: signal({ bars: [bar] }),
+    dailyData: signal({ bars: [bar], interval: BarsInterval.DAILY }),
+    weeklyData: signal({ bars: [bar], interval: BarsInterval.WEEKLY }),
+    monthlyData: signal({ bars: [bar], interval: BarsInterval.MONTHLY }),
     loading: signal(false),
     error: signal(null),
     clearCharts: jest.fn(),
@@ -236,6 +241,77 @@ describe('SignalDetailComponent — log scale toggle', () => {
 
     charts[0].componentInstance.dotClick.emit(click); // weekly cell
     expect(emitted).toEqual([click, click]);
+  });
+
+  // #1802 — the pager moves the ACTIVE chart: single layout's one chart,
+  // or the clicked cell's chart in triple (same `activeChartInterval`
+  // targeting the toolbar's indicator options use). Not synced — W/M/D
+  // share no common bar grid so a synced move couldn't align dates.
+  describe('chart pager (#1802)', () => {
+    function charts(): MockFlexChartComponent[] {
+      return fixture.debugElement
+        .queryAll(By.directive(MockFlexChartComponent))
+        .map((el) => el.componentInstance);
+    }
+    const state = () => TestBed.inject(ChartToolbarStateService);
+
+    /** viewChildren(FlexChartComponent) can't see the spec mocks (they're a
+     *  different class after overrideComponent) — swap the private query
+     *  for one returning them, same seam the flex-chart spec uses for
+     *  typedChart. */
+    function bindCharts(): MockFlexChartComponent[] {
+      const mocks = charts();
+      (component as any)['flexCharts'] = () => mocks;
+      return mocks;
+    }
+
+    it('routes page/jumpTo to the active cell’s chart in triple', () => {
+      const mocks = bindCharts();
+      component.pageActive(1);
+      expect(mocks[2].page).toHaveBeenCalledWith(1); // DAILY is default active
+      expect(mocks[0].page).not.toHaveBeenCalled();
+      expect(mocks[1].page).not.toHaveBeenCalled();
+
+      state().setActiveChart(BarsInterval.WEEKLY);
+      component.pageActive(-1);
+      expect(mocks[0].page).toHaveBeenCalledWith(-1);
+
+      component.jumpToActive('end');
+      expect(mocks[0].jumpTo).toHaveBeenCalledWith('end');
+    });
+
+    it('routes to the single chart in single layout', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      fixture.detectChanges();
+      const mocks = bindCharts();
+      expect(mocks.length).toBe(1);
+      component.pageActive(1);
+      component.jumpToActive('start');
+      expect(mocks[0].page).toHaveBeenCalledWith(1);
+      expect(mocks[0].jumpTo).toHaveBeenCalledWith('start');
+    });
+
+    it('pagingState reflects the active chart’s emitted bounds — keyed by the payload’s own interval', () => {
+      const mocks = bindCharts();
+      const fwd: FlexChartPagingState = { canBack: true, canForward: true, interval: BarsInterval.DAILY };
+      const edge: FlexChartPagingState = { canBack: true, canForward: false, interval: BarsInterval.WEEKLY };
+      mocks[2].pagingStateChange.emit(fwd);
+      expect(component.pagingState()).toEqual(fwd); // DAILY active
+      mocks[0].pagingStateChange.emit(edge); // WEEKLY — not active
+      expect(component.pagingState()).toEqual(fwd);
+      state().setActiveChart(BarsInterval.WEEKLY);
+      expect(component.pagingState()).toEqual(edge);
+    });
+
+    it('renders the pager buttons only when the pager input is on', () => {
+      let pager = fixture.debugElement.query(By.css('.chart-pager'));
+      expect(pager).toBeNull();
+      fixture.componentRef.setInput('pager', true);
+      fixture.detectChanges();
+      pager = fixture.debugElement.query(By.css('.chart-pager'));
+      expect(pager).not.toBeNull();
+      expect(pager.queryAll(By.css('.chart-pager-btn')).length).toBe(4);
+    });
   });
 
   // Per-chart range state (#1622): each chart owns its ChartRange; setRange

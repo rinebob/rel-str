@@ -64,6 +64,12 @@ export interface SfChartInstance {
   setProperties(props: Record<string, unknown>, muteOnChange?: boolean): void;
   dataBind(): void;
   refresh(): void;
+  /** Layout + bound re-render pair — the path Syncfusion's own pan uses
+   *  after mutating `zoomPosition`/`zoomFactor` (zooming.js). Runtime
+   *  window moves (chart paging, #1802) call these instead of
+   *  `refresh()`/`dataBind()`. */
+  refreshAxis(): void;
+  refreshBound(): void;
 }
 
 /** Snapshot of the X and Y axis state used by crosshair and overlay logic */

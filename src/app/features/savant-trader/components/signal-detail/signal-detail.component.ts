@@ -11,7 +11,7 @@
  * signal dots, and ST Trend Rider dots) are computed from the chart store data and injected
  * into the base indicator list before being passed to the flex chart component.
  */
-import { Component, inject, ChangeDetectionStrategy, output, computed, signal, input, effect } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy, output, computed, signal, input, effect, viewChildren } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 
@@ -25,7 +25,7 @@ import type { ChartDataset } from '../../../heatmap-chart/heatmap-chart.types';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
-import type { FlexChartConfig, FlexChartBarSnap, FlexChartDotClick, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, FlexChartBarSnap, FlexChartDotClick, FlexChartPagingState, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
 import {
@@ -196,6 +196,14 @@ export class SignalDetailComponent {
    *  crosshair locks to the nearest bar and `barSnap` carries the snapped
    *  bar's identity (symbol-review pane, #1761). Off elsewhere. */
   snapToBar = input(false);
+  /** Enables the chart pager — start/back/forward/end buttons floating
+   *  top-right of the chart area (symbol-review pane, #1802). Off
+   *  elsewhere. Paging is PER-CHART: the buttons move whichever chart is
+   *  active (single layout's one chart, or the clicked cell in triple —
+   *  the same `activeChartInterval` the toolbar's indicator options
+   *  target). Not synced across cells: W/M/D share no common bar grid,
+   *  so moving all three by one screen couldn't align dates anyway. */
+  pager = input(false);
   /** Emits when the user toggles the active symbol's list membership. */
   toggleList = output<{ symbol: string; listKey: string }>();
   /** Emits when the user clicks the previous-symbol nav button. */
@@ -208,6 +216,60 @@ export class SignalDetailComponent {
   /** Scatter-dot click passthrough from whichever chart it lands on —
    *  `{seriesIndex, pointIndex, datum}` (#1802 dot→occurrence toggle). */
   dotClick = output<FlexChartDotClick>();
+
+  /** The hosted flex-chart instances — DOM order (W, M, D in triple;
+   *  the one chart in single). */
+  private readonly flexCharts = viewChildren(FlexChartComponent);
+
+  /** Latest X-window bounds per interval, emitted by each chart's
+   *  `pagingStateChange` (#1802). Keyed by the emitting chart's own
+   *  `chartData().interval` — stamped on the payload — so the map and
+   *  `activeChart()` can never disagree on which chart the bounds
+   *  describe. */
+  private readonly pagingStates = signal<Partial<Record<BarsInterval, FlexChartPagingState>>>({});
+
+  /** Bounds of the chart the pager acts on — single layout's one chart,
+   *  or the active cell's chart in triple (see `pager` input doc). */
+  readonly pagingState = computed<FlexChartPagingState>(() => {
+    const charts = this.flexCharts();
+    const target =
+      charts.length === 1
+        ? charts[0]?.chartData()?.interval
+        : this.activeChartInterval();
+    return (
+      (target !== undefined && this.pagingStates()[target]) || {
+        canBack: false,
+        canForward: false,
+      }
+    );
+  });
+
+  /** Record a chart's bounds — keyed off the `interval` the chart
+   *  stamps on its own `pagingStateChange` payload (single key source;
+   *  the template passes no interval literal). */
+  onChartPagingState(state: FlexChartPagingState): void {
+    if (state.interval === undefined) return;
+    this.pagingStates.update((m) => ({ ...m, [state.interval!]: state }));
+  }
+
+  /** Pager button handlers — route to the pageable chart. */
+  pageActive(direction: -1 | 1): void {
+    this.activeChart()?.page(direction);
+  }
+
+  jumpToActive(edge: 'start' | 'end'): void {
+    this.activeChart()?.jumpTo(edge);
+  }
+
+  /** The chart the pager moves — the only chart in single layout, else
+   *  the active cell's (matching `activeChartInterval`, same targeting
+   *  the toolbar's indicator options use). */
+  private activeChart(): FlexChartComponent | undefined {
+    const charts = this.flexCharts();
+    if (charts.length <= 1) return charts[0];
+    const active = this.activeChartInterval();
+    return charts.find((c) => c.chartData()?.interval === active) ?? charts[0];
+  }
 
   // ==========================================================================
   // UI state signals

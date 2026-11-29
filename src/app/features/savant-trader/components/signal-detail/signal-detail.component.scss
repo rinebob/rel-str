@@ -187,6 +187,54 @@
     }
   }
 
+  // Chart pager (#1802) — floats top-right of the chart area so it never
+  // steals layout height. In triple layout it overlays the right (daily)
+  // pane; it always moves the ACTIVE chart (see the `pager` input doc).
+  .chart-pager {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    z-index: 20;
+    display: flex;
+    gap: 2px;
+    padding: 2px;
+    background: var(--mat-sys-surface-container);
+    border: 1px solid var(--mat-sys-outline-variant);
+    border-radius: 4px;
+    opacity: 0.85;
+
+    &:hover {
+      opacity: 1;
+    }
+
+    .chart-pager-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      padding: 0;
+      border: none;
+      border-radius: 3px;
+      background: transparent;
+      color: var(--mat-sys-on-surface);
+      cursor: pointer;
+
+      .dse-icon {
+        font-size: 18px;
+      }
+
+      &:hover:not(:disabled) {
+        background: var(--mat-sys-surface-container-high);
+      }
+
+      &:disabled {
+        color: var(--mat-sys-outline);
+        cursor: default;
+      }
+    }
+  }
+
   .chart-placeholder {
     height: 100%;
     display: flex;

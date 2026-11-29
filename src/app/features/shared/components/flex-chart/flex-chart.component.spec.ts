@@ -771,3 +771,166 @@ describe('FlexChartComponent dot-click (#1802)', () => {
     expect(emitted).toEqual([]);
   });
 });
+
+// =============================================================================
+// Chart paging — Topic #553 / Task #1802
+//
+// `page`/`jumpTo` move the X window by one visible range (or to the data
+// bounds) by mutating the axis's zoomPosition and re-applying it through the
+// same refreshAxis+refreshBound path Syncfusion's own pan uses. Bounds emit
+// through `pagingStateChange` so hosts can disable controls at the edges.
+// =============================================================================
+
+describe('FlexChartComponent paging (#1802)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  const bars = Array.from({ length: 10 }, (_, i) => ({
+    date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 1,
+  }));
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+  });
+
+  interface FakeChart {
+    primaryXAxis: { zoomPosition: number; zoomFactor: number };
+    primaryYAxis: { visibleRange: { min: number; max: number; delta: number }; rect: { x: number; y: number; width: number; height: number } };
+    axisCollections: { visibleRange: { min: number; max: number; delta: number }; rect: { x: number; y: number; width: number; height: number } }[];
+    series: unknown[];
+    refreshAxis: jest.Mock;
+    refreshBound: jest.Mock;
+  }
+
+  function fakeChart(pos: number, fac: number): FakeChart {
+    const min = pos * 10;
+    const delta = fac * 10;
+    return {
+      primaryXAxis: { zoomPosition: pos, zoomFactor: fac },
+      primaryYAxis: { visibleRange: { min: 0, max: 2, delta: 2 }, rect: { x: 0, y: 0, width: 100, height: 100 } },
+      axisCollections: [{ visibleRange: { min, max: min + delta, delta }, rect: { x: 0, y: 0, width: 100, height: 0 } }],
+      series: [],
+      refreshAxis: jest.fn(),
+      refreshBound: jest.fn(),
+    };
+  }
+
+  function mount(fake: FakeChart): void {
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.detectChanges();
+
+    // Bind the facade's chart reference to the fake — the private signal
+    // was seeded by connectAndActivate from the real (jsdom) viewChild.
+    const facade = (component as any)['lifecycleFacade'];
+    facade['chartSignal'] = () => fake;
+    (component as any)['typedChart'] = () => fake;
+  }
+
+  it('page(+1) advances the window by one visible range and re-renders', () => {
+    const fake = fakeChart(0.2, 0.3);
+    mount(fake);
+    component.page(1);
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.5);
+    expect(fake.refreshAxis).toHaveBeenCalled();
+    expect(fake.refreshBound).toHaveBeenCalled();
+  });
+
+  it('page(-1) walks the window backward by one visible range', () => {
+    const fake = fakeChart(0.5, 0.3);
+    mount(fake);
+    component.page(-1);
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.2);
+  });
+
+  it('page clamps at both bounds — no-op + no re-render at the edges', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    component.page(-1);
+    expect(fake.primaryXAxis.zoomPosition).toBe(0);
+    expect(fake.refreshBound).not.toHaveBeenCalled();
+
+    component.page(1);
+    component.page(1);
+    component.page(1);
+    component.page(1); // past the end — clamps, then no-ops
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.7);
+  });
+
+  it('jumpTo lands on the data bounds', () => {
+    const fake = fakeChart(0.5, 0.3);
+    mount(fake);
+    component.jumpTo('start');
+    expect(fake.primaryXAxis.zoomPosition).toBe(0);
+    component.jumpTo('end');
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.7);
+  });
+
+  it('a fully-visible range pages nothing', () => {
+    const fake = fakeChart(0, 1);
+    mount(fake);
+    component.page(1);
+    component.jumpTo('end');
+    expect(fake.primaryXAxis.zoomPosition).toBe(0);
+    expect(fake.refreshBound).not.toHaveBeenCalled();
+  });
+
+  it('pagingStateChange carries the bounds + the chart’s interval after each recapture', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    const emitted: { canBack: boolean; canForward: boolean; interval?: string }[] = [];
+    component.pagingStateChange.subscribe((s) => emitted.push(s));
+
+    const facade = (component as any)['lifecycleFacade'];
+    facade.refreshChartState();
+    fixture.detectChanges();
+    expect(emitted.at(-1)).toEqual({ canBack: false, canForward: true, interval: 'DAILY' });
+
+    fake.primaryXAxis.zoomPosition = 0.7;
+    facade.refreshChartState();
+    fixture.detectChanges();
+    expect(emitted.at(-1)).toEqual({ canBack: true, canForward: false, interval: 'DAILY' });
+  });
+
+  it('dedupes unchanged bounds — every mouse-up recaptures state', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    const emitted: unknown[] = [];
+    component.pagingStateChange.subscribe((s) => emitted.push(s));
+
+    const facade = (component as any)['lifecycleFacade'];
+    facade.refreshChartState();
+    fixture.detectChanges();
+    facade.refreshChartState();
+    fixture.detectChanges();
+    facade.refreshChartState();
+    fixture.detectChanges();
+    // Unchanged bounds emit once; the repeats are deduped so
+    // click-driven mouse-ups don't churn host change detection.
+    expect(emitted).toHaveLength(1);
+  });
+});

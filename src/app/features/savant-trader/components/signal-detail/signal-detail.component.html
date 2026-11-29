@@ -54,7 +54,8 @@
                 [dotHover]="dotHover()"
                 [snapToBar]="snapToBar()"
                 (barSnap)="barSnap.emit($event)"
-                (dotClick)="dotClick.emit($event)" height="100%">
+                (dotClick)="dotClick.emit($event)"
+                (pagingStateChange)="onChartPagingState($event)" height="100%">
               </app-flex-chart>
             </div>
             <div class="triple-chart-cell" [class.active-chart]="activeChartInterval() === BarsInterval.MONTHLY" (click)="toolbarState.setActiveChart(BarsInterval.MONTHLY)">
@@ -68,7 +69,8 @@
                 [dotHover]="dotHover()"
                 [snapToBar]="snapToBar()"
                 (barSnap)="barSnap.emit($event)"
-                (dotClick)="dotClick.emit($event)" height="100%">
+                (dotClick)="dotClick.emit($event)"
+                (pagingStateChange)="onChartPagingState($event)" height="100%">
               </app-flex-chart>
             </div>
           </div>
@@ -83,7 +85,8 @@
               [dotHover]="dotHover()"
               [snapToBar]="snapToBar()"
               (barSnap)="barSnap.emit($event)"
-              (dotClick)="dotClick.emit($event)" height="100%">
+              (dotClick)="dotClick.emit($event)"
+              (pagingStateChange)="onChartPagingState($event)" height="100%">
             </app-flex-chart>
           </div>
         </div>
@@ -94,8 +97,29 @@
           [dotHover]="dotHover()"
           [snapToBar]="snapToBar()"
           (barSnap)="barSnap.emit($event)"
-          (dotClick)="dotClick.emit($event)" height="100%">
+          (dotClick)="dotClick.emit($event)"
+          (pagingStateChange)="onChartPagingState($event)" height="100%">
         </app-flex-chart>
+      }
+      @if (pager()) {
+        <div class="chart-pager">
+          <button type="button" class="chart-pager-btn" [disabled]="!pagingState().canBack"
+            (click)="jumpToActive('start')" title="Jump to first bars">
+            <span class="dse-icon">first_page</span>
+          </button>
+          <button type="button" class="chart-pager-btn" [disabled]="!pagingState().canBack"
+            (click)="pageActive(-1)" title="Back one screen">
+            <span class="dse-icon">chevron_left</span>
+          </button>
+          <button type="button" class="chart-pager-btn" [disabled]="!pagingState().canForward"
+            (click)="pageActive(1)" title="Forward one screen">
+            <span class="dse-icon">chevron_right</span>
+          </button>
+          <button type="button" class="chart-pager-btn" [disabled]="!pagingState().canForward"
+            (click)="jumpToActive('end')" title="Jump to last bars">
+            <span class="dse-icon">last_page</span>
+          </button>
+        </div>
       }
     </div>
   </div>

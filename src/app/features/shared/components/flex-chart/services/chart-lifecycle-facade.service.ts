@@ -248,6 +248,64 @@ export class ChartLifecycleFacade {
     this.setYAxisViewport(!!config.logScale, visibleBars);
   }
 
+  /** Move the X window one visible range in `direction` (#1802 chart
+   *  paging). `zoomPosition`/`zoomFactor` are the axis's source of truth —
+   *  `calculateVisibleRangeOnZooming` re-derives `visibleRange` from them
+   *  on the next layout, so the move is a pure position write + the same
+   *  refresh pair Syncfusion's pan uses. Bounds clamp silently — a page
+   *  at the edge is a no-op with no re-render. */
+  pageX(direction: -1 | 1): void {
+    const axis = this.zoomableXAxis();
+    if (!axis) return;
+    const fac = axis.zoomFactor ?? 1;
+    this.setXZoomPosition((axis.zoomPosition ?? 0) + direction * fac, fac);
+  }
+
+  /** Jump the X window to a data bound — `start` shows the earliest
+   *  bars, `end` the latest (the right-margin tail sits inside the
+   *  window, matching the initial-zoom landing). */
+  jumpToX(edge: 'start' | 'end'): void {
+    const axis = this.zoomableXAxis();
+    if (!axis) return;
+    const fac = axis.zoomFactor ?? 1;
+    this.setXZoomPosition(edge === 'start' ? 0 : 1 - fac, fac);
+  }
+
+  /** The paging-capable axis or null — needs a live chart, bars to move
+   *  through, and a windowed view (zoomFactor < 1 = fully visible). */
+  private zoomableXAxis(): { zoomPosition?: number; zoomFactor?: number } | null {
+    const chart = this.chartSignal();
+    const axis = chart?.primaryXAxis;
+    if (
+      !chart || !axis || !this.chartData() ||
+      this.chartData()!.bars.length === 0 ||
+      (axis.zoomFactor ?? 1) >= 1
+    ) {
+      return null;
+    }
+    return axis;
+  }
+
+  /** Clamp + write + re-render — the single site where a runtime
+   *  `zoomPosition` lands. No-op when the requested position equals the
+   *  current one (edges). */
+  private setXZoomPosition(requested: number, zoomFactor: number): void {
+    const chart = this.chartSignal();
+    const axis = chart?.primaryXAxis;
+    if (!chart || !axis) return;
+    const next = Math.min(Math.max(requested, 0), Math.max(0, 1 - zoomFactor));
+    if (next === (axis.zoomPosition ?? 0)) return;
+    axis.zoomPosition = next;
+    // Same refresh pair Syncfusion's own pan uses (zooming.js panComplete)
+    // — refreshAxis+refreshBound re-runs layout so visibleRange re-derives
+    // from the mutated zoom props; then the Y resnap + state recapture
+    // close out like a scroll gesture.
+    chart.animateSeries = false;
+    chart.refreshAxis();
+    chart.refreshBound();
+    this.snapYAxisToCurrentVisibleRange();
+  }
+
   /** Snap the Y-axis to whatever the chart's current X-axis visible range is. */
   snapYAxisToCurrentVisibleRange(): void {
     const chart = this.chartSignal();

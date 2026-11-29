@@ -52,6 +52,28 @@ export interface FlexChartDotClick {
   interval: BarsInterval;
 }
 
+/** The imperative paging surface a host calls to move the X window
+ *  (#1802). `FlexChartComponent` implements it; spec mocks declare it so
+ *  a renamed/mistyped method can't hide behind `jest.fn()`. */
+export interface FlexChartPager {
+  /** Page the X window one screen in `direction` (+1 forward, -1 back). */
+  page(direction: -1 | 1): void;
+  /** Jump the X window to a data bound — `start` earliest, `end` latest. */
+  jumpTo(edge: 'start' | 'end'): void;
+}
+
+/** X-window bounds for host paging controls (#1802) — emitted through
+ *  `pagingStateChange` whenever the chart's axis state is recaptured,
+ *  so buttons disable exactly when the window can't move that way.
+ *  `interval` is the single key source for multi-chart hosts — the
+ *  emitting chart stamps it so the host never maps a binding to an
+ *  interval itself. */
+export interface FlexChartPagingState {
+  canBack: boolean;
+  canForward: boolean;
+  interval?: BarsInterval;
+}
+
 /** ST indicator type enum — single source of truth for all ST indicator type strings */
 export enum StIndicator {
   TREND_BANDS      = 'st-trend-bands',

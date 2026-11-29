@@ -39,6 +39,7 @@ class MockSignalDetailComponent {
   @Input() showToolbar = true;
   @Input() dotHover = false;
   @Input() snapToBar = false;
+  @Input() pager = false;
   @Output() barSnap = new EventEmitter<FlexChartBarSnap | null>();
   @Output() dotClick = new EventEmitter<FlexChartDotClick>();
 }
@@ -441,6 +442,8 @@ describe('SymbolReviewComponent', () => {
     expect(store.toggle).toHaveBeenCalledWith(
       stSignalOccurrenceId('AAPL', '2026-11-14', 'D_ST_TREND_RIDER_V2_LONG'),
     );
+    // The page also turns the detail's chart pager on.
+    expect(detail()!.pager).toBe(true);
   });
 
   it('no-ops when the clicked dot joins no rendered row — suppressed hidden (#1802)', async () => {

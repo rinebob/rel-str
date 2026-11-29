@@ -45,6 +45,8 @@ import type {
   FlexChartConfig,
   FlexChartBarSnap,
   FlexChartDotClick,
+  FlexChartPager,
+  FlexChartPagingState,
 } from './flex-chart.types';
 import { StIndicator, MAIN_PANE_PERCENT_DEFAULT } from './flex-chart.types';
 import { DEV_INDICATOR_TYPES } from './indicators/indicator-registry';
@@ -90,7 +92,7 @@ import { ChartSyncOverlayComponent } from './components/chart-sync-overlay.compo
   styleUrl: './flex-chart.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class FlexChartComponent implements OnDestroy {
+export class FlexChartComponent implements OnDestroy, FlexChartPager {
   readonly StIndicator = StIndicator;
   /** Types whose series come from bespoke adapter computeds — excluded from
    *  the generic main-pane line loop (they render via dedicated blocks). */
@@ -136,6 +138,10 @@ export class FlexChartComponent implements OnDestroy {
   private hoveredDotEl: Element | null = null;
   /** Last bar index emitted through `barSnap` (snapToBar input); -1 = none. */
   private lastSnappedIdx = -1;
+  /** Last paging bounds emitted through `pagingStateChange` (#1802) —
+   *  dedupes repeats: chartMouseUp recaptures axis state on every click,
+   *  so an unchanged window must not re-emit into host change detection. */
+  private lastPagingState: FlexChartPagingState | null = null;
 
   // Inputs
   chartData = input.required<FlexChartDataset | null>();
@@ -193,6 +199,10 @@ export class FlexChartComponent implements OnDestroy {
    *  (symbol-review dot→occurrence clicks, #1802). Non-dot clicks emit
    *  nothing — always live; hosts that don't consume it ignore it. */
   dotClick = output<FlexChartDotClick>();
+  /** X-window bounds for host paging controls (#1802) — re-emitted every
+   *  time the facade recaptures axis state (load, zoom, scroll, page), so
+   *  back/forward buttons track the window's real edges. */
+  pagingStateChange = output<FlexChartPagingState>();
   /** Debug/testing seam — emits whenever the computed viewport or captured
    *  axis state changes, so host pages can inspect axis extents. */
   debugStateChange = output<ChartDebugSnapshot>();
@@ -342,6 +352,39 @@ export class FlexChartComponent implements OnDestroy {
         axis: this.lifecycleFacade.chartState(),
         logTicks: this.viewport.logTicks(),
       });
+    });
+
+    // Paging bounds (#1802): the facade's chartState recapture fires on
+    // every window move — load (onChartLoaded), scrollbar (onScrollEnd),
+    // zoom (onZoomComplete), toolbar pan (chartMouseUp — pan mutates the
+    // axis then refreshAxis/refreshBound with no scrollEnd trigger), and
+    // page/jumpTo (applyZoomProps → snap → recapture). The axis read is
+    // imperative Syncfusion state (not a signal — it can't be tracked);
+    // chartState()'s recapture is the tracked dep that fires the read.
+    // Emits are deduped — chartMouseUp recaptures on every click too, so
+    // unchanged bounds must not re-emit into host CD cycles.
+    effect(() => {
+      this.lifecycleFacade.chartState();
+      const axis = this.typedChart()?.primaryXAxis;
+      const pos = axis?.zoomPosition ?? 0;
+      const fac = axis?.zoomFactor ?? 1;
+      const EPS = 1e-6;
+      const next: FlexChartPagingState = {
+        canBack: pos > EPS,
+        canForward: pos < 1 - fac - EPS,
+        interval: this.chartData()?.interval,
+      };
+      const last = this.lastPagingState;
+      if (
+        last &&
+        last.canBack === next.canBack &&
+        last.canForward === next.canForward &&
+        last.interval === next.interval
+      ) {
+        return;
+      }
+      this.lastPagingState = next;
+      this.pagingStateChange.emit(next);
     });
 
     // Watch for container resize (e.g. fullscreen toggle) and refresh chart.
@@ -672,15 +715,39 @@ export class FlexChartComponent implements OnDestroy {
     this.lifecycleFacade.refreshChartState();
   }
 
+  onChartMouseUp(): void {
+    // Toolbar pan mutates the axis then calls refreshAxis/refreshBound
+    // internally — no zoomComplete or scrollEnd trigger (zooming.js
+    // panComplete). Mouse-up is the gesture end, so recapture the axis
+    // state here or pager bounds + the debug seam go stale after a pan.
+    // Deduped downstream (lastPagingState / same-object signal sets are
+    // cheap), so plain clicks recapturing too is harmless.
+    this.lifecycleFacade.refreshChartState();
+  }
+
   onZoomComplete(event: IZoomCompleteEventArgs): void {
     if (!event.currentVisibleRange) return;
     this.lifecycleFacade.snapYAxisToVisibleRange(
       event.currentVisibleRange.min ?? 0,
       event.currentVisibleRange.max ?? 0,
     );
+    // snapYAxisToVisibleRange doesn't recapture chart state — without
+    // this the pager bounds + crosshair overlay anchors go stale on zoom.
+    this.lifecycleFacade.refreshChartState();
   }
 
   onScrollEnd(): void {
     this.lifecycleFacade.snapYAxisToCurrentVisibleRange();
+  }
+
+  /** Page the X window one screen in `direction` (+1 forward, -1 back) —
+   *  #1802 host controls. No-op at the data bounds. */
+  page(direction: -1 | 1): void {
+    this.lifecycleFacade.pageX(direction);
+  }
+
+  /** Jump the X window to a data bound — `start` earliest, `end` latest. */
+  jumpTo(edge: 'start' | 'end'): void {
+    this.lifecycleFacade.jumpToX(edge);
   }
 }
