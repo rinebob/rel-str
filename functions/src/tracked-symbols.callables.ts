@@ -25,22 +25,14 @@ import {
   ST_SYMBOLS_ROOT,
   StSymbolSource,
   type StSymbol,
-  type StSymbolPromotion,
+  type StSymbolPatch,
 } from './common/st-collections';
 import { invalid, mapPartnerError, TICKER_RE } from './partner-callable-shared';
 
-// ── Deps ──────────────────────────────────────────────────────────────────
+// Re-exported — spec + verify scripts import the patch type from this module.
+export type { StSymbolPatch };
 
-/** Merge-patch onto st-symbols/{symbol}. `promotion` is written as a nested
- *  map, so `rejectReason` accepts the delete sentinel for stale-key cleanup
- *  on a rejected→retry cycle. */
-export type StSymbolPatch = Omit<Partial<StSymbol>, 'promotion'> & {
-  promotion?: {
-    requestedAt: string;
-    status: StSymbolPromotion['status'];
-    rejectReason?: string | FieldValue;
-  };
-};
+// ── Deps ──────────────────────────────────────────────────────────────────
 
 export interface PromoteToTrackedDeps {
   readSymbol(symbol: string): Promise<StSymbol | undefined>;

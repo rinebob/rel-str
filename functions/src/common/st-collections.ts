@@ -147,6 +147,18 @@ export interface StSymbolPromotion {
   rejectReason?: string;
 }
 
+/** Merge-patch onto st-symbols/{symbol}. `promotion` merges as a nested
+ *  map (merge:true deep-merges — omitting a key does NOT remove it), so
+ *  `rejectReason` accepts the FieldValue delete sentinel for stale-key
+ *  cleanup on the rejected→retry and →enrolled transitions. */
+export type StSymbolPatch = Omit<Partial<StSymbol>, 'promotion'> & {
+  promotion?: {
+    requestedAt: string;
+    status: StSymbolPromotion['status'];
+    rejectReason?: string | FieldValue;
+  };
+};
+
 export interface StSymbol {
   symbol: string;
   enabled: boolean;
