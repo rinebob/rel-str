@@ -18,41 +18,55 @@ import {
   patchState,
 } from '@ngrx/signals';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, finalize, of, Subscription } from 'rxjs';
+import { catchError, finalize, forkJoin, map, of, Subscription } from 'rxjs';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
 
 
 import { OptionsStrategyService } from '../services/options-strategy.service';
 import { PaperTradingService } from '../services/paper-trading.service';
+import { ChartService } from '../services/chart.service';
 import type { Position } from '../services/options-strategy.types';
+import { strategyOf } from '../utils/strategy-position-display.util';
 import { PaperTradeSource, type PaperStats, type EquityCurvePoint } from '@paper-trading/contracts';
-import { statsScopeAll, statsScopeInstance, statsScopeSource } from '@paper-trading/ids';
+import { statsScopeAll, statsScopeSource } from '@paper-trading/ids';
 
 // ── State ────────────────────────────────────────────────────────────────────
 
 export type StatsPopulation = 'ALL' | 'STRATEGY' | 'SIGNAL';
 
+/** Sorted date list + date→close map for a symbol (symbol-data daily shards). */
+export interface SymbolCloses {
+  dates: string[];
+  byDate: Record<string, number>;
+}
+
 export interface OptionsStrategyDashboardState {
-  /** Selected instance filter (null = combined strategy scope). */
-  selectedInstanceId: string | null;
+  /** Client-side strategy-code table filter (null = all strategies). */
+  selectedStrategy: string | null;
+  /** Client-side symbol table filter (null = all symbols). */
+  selectedSymbol: string | null;
   /** Stats population — which scope family feeds the stat cards + curve. */
   selectedPopulation: StatsPopulation;
   openPositions: Position[];
   closedPositions: Position[];
   equityCurve: EquityCurvePoint[];
   stats: PaperStats | null;
+  /** Underlying daily closes per symbol (symbol-data daily shards). */
+  symbolCloses: Record<string, SymbolCloses>;
   isLoadingPositions: boolean;
   isLoadingStats: boolean;
   error: string | null;
 }
 
 const initialState: OptionsStrategyDashboardState = {
-  selectedInstanceId: null,
+  selectedStrategy: null,
+  selectedSymbol: null,
   selectedPopulation: 'STRATEGY',
   openPositions: [],
   closedPositions: [],
   equityCurve: [],
   stats: null,
+  symbolCloses: {},
   isLoadingPositions: false,
   isLoadingStats: false,
   error: null,
@@ -83,14 +97,14 @@ export const OptionsStrategyDashboardStore = signalStore(
     ),
 
     /**
-     * Canonical stats-doc scope for the current population + instance.
-     * `inst-{id}` only applies under STRATEGY; other populations ignore
-     * the retained instance selection.
+     * Canonical stats-doc scope for the current population. Strategy-code
+     * and symbol selections filter the tables client-side — no strategy- or
+     * strategy×symbol-level stats scopes exist upstream, so the stat
+     * cards + curve stay at the population scope.
      */
     statsScope: computed(() => {
       if (state.selectedPopulation() === 'STRATEGY') {
-        const id = state.selectedInstanceId();
-        return id ? statsScopeInstance(id) : statsScopeSource(PaperTradeSource.STRATEGY);
+        return statsScopeSource(PaperTradeSource.STRATEGY);
       }
       return state.selectedPopulation() === 'SIGNAL'
         ? statsScopeSource(PaperTradeSource.SIGNAL)
@@ -106,11 +120,44 @@ export const OptionsStrategyDashboardStore = signalStore(
     /** Max drawdown from stats, formatted for display. */
     maxDrawdown: computed(() => state.stats()?.maxDrawdown ?? 0),
 
-    /** Unique instance IDs derived from loaded positions, for the scope toggle. */
-    availableInstances: computed(() => {
+    /** Unique strategy codes across loaded positions, for the selector. */
+    availableStrategies: computed(() => {
       const all = [...state.openPositions(), ...state.closedPositions()];
-      const ids = new Set(all.map((p) => p.instanceId));
-      return [...ids].sort();
+      const codes = new Set(
+        all.map((p) => strategyOf(p)).filter((c): c is string => !!c),
+      );
+      return [...codes].sort();
+    }),
+
+    /** Unique symbols across loaded positions, for the filter. */
+    availableSymbols: computed(() => {
+      const all = [...state.openPositions(), ...state.closedPositions()];
+      const syms = new Set(all.map((p) => p.symbol).filter((s) => !!s));
+      return [...syms].sort();
+    }),
+
+    /** Positions after the client-side symbol + strategy filters. */
+    filteredOpenPositions: computed(() => {
+      const sym = state.selectedSymbol();
+      const strat = state.selectedStrategy();
+      return state
+        .openPositions()
+        .filter(
+          (p) =>
+            (!sym || p.symbol === sym) &&
+            (!strat || strategyOf(p) === strat),
+        );
+    }),
+    filteredClosedPositions: computed(() => {
+      const sym = state.selectedSymbol();
+      const strat = state.selectedStrategy();
+      return state
+        .closedPositions()
+        .filter(
+          (p) =>
+            (!sym || p.symbol === sym) &&
+            (!strat || strategyOf(p) === strat),
+        );
     }),
   })),
 
@@ -119,26 +166,51 @@ export const OptionsStrategyDashboardStore = signalStore(
       state,
       service = inject(OptionsStrategyService),
       paperService = inject(PaperTradingService),
+      chartService = inject(ChartService),
       snackBar = inject(DsToastService),
       destroyRef = inject(DestroyRef),
     ) => {
       // Track in-flight subscriptions so we can cancel before starting new ones.
       let positionsSub: Subscription | null = null;
       let statsSub: Subscription | null = null;
+      let closesSub: Subscription | null = null;
+
+      /** Fetch daily closes for every symbol in the loaded positions and
+       *  merge into state (skips symbols already loaded). */
+      const loadSymbolCloses = (positions: Position[]): void => {
+        closesSub?.unsubscribe();
+        const loaded = state.symbolCloses();
+        const symbols = [
+          ...new Set(positions.map((p) => p.symbol).filter((s) => !!s)),
+        ].filter((s) => !loaded[s]);
+        if (symbols.length === 0) return;
+        closesSub = forkJoin(
+          symbols.map((s) => chartService.dailyCloses$(s).pipe(map((byDate) => [s, byDate] as const))),
+        )
+          .pipe(takeUntilDestroyed(destroyRef))
+          .subscribe({
+            next: (entries) => {
+              const merged = { ...state.symbolCloses() };
+              for (const [sym, byDate] of entries) {
+                merged[sym] = { dates: Object.keys(byDate).sort(), byDate };
+              }
+              patchState(state, { symbolCloses: merged });
+            },
+          });
+      };
 
       return {
         /**
          * Load positions from the backend, splitting into open/closed arrays.
-         * Uses the current selectedInstanceId filter. Cancels any previous
-         * in-flight positions request to prevent stale state corruption.
+         * Symbol/strategy filters apply client-side — the callable always
+         * returns the full set. Cancels any previous in-flight request.
          */
         loadPositions(): void {
           positionsSub?.unsubscribe();
           patchState(state, { isLoadingPositions: true, error: null });
-          const instanceId = state.selectedInstanceId() ?? undefined;
 
           positionsSub = service
-            .listStrategyPositions$({ instanceId })
+            .listStrategyPositions$({})
             .pipe(
               catchError((err) => {
                 const msg = err?.code === 'unauthenticated'
@@ -152,11 +224,16 @@ export const OptionsStrategyDashboardStore = signalStore(
               takeUntilDestroyed(destroyRef),
             )
             .subscribe({
-              next: (response) =>
+              next: (response) => {
                 patchState(state, {
                   openPositions: response.openPositions,
                   closedPositions: response.closedPositions,
-                }),
+                });
+                loadSymbolCloses([
+                  ...response.openPositions,
+                  ...response.closedPositions,
+                ]);
+              },
             });
         },
 
@@ -202,23 +279,20 @@ export const OptionsStrategyDashboardStore = signalStore(
           this.loadStats();
         },
 
-        /**
-         * Set the instance filter and refetch data.
-         * Pass null for the combined strategy scope. Cancels previous requests.
-         * The instanceId also filters the position tables — under
-         * non-STRATEGY populations it still applies there even though it
-         * no longer feeds the stats scope.
-         */
-        selectInstance(instanceId: string | null): void {
-          patchState(state, { selectedInstanceId: instanceId });
-          this.loadAll();
+        /** Set the client-side strategy-code table filter (null = all). */
+        selectStrategy(code: string | null): void {
+          patchState(state, { selectedStrategy: code });
+        },
+
+        /** Set the client-side symbol table filter (null = all). */
+        selectSymbol(symbol: string | null): void {
+          patchState(state, { selectedSymbol: symbol });
         },
 
         /**
          * Set the stats population (ALL / STRATEGY / SIGNAL) and refetch.
-         * The instance selection is retained: it feeds the stats scope
-         * only under STRATEGY, but keeps filtering the position tables
-         * regardless.
+         * The strategy/symbol table filters are retained — they don't
+         * feed the stats scope.
          */
         selectPopulation(population: StatsPopulation): void {
           patchState(state, { selectedPopulation: population });

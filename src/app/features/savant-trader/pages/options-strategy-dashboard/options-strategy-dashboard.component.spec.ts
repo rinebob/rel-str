@@ -19,7 +19,7 @@ jest.mock('@angular/fire/auth', () => ({
 
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
-import { signal, ɵresolveComponentResources } from '@angular/core';
+import { computed, signal, ɵresolveComponentResources } from '@angular/core';
 import { provideRouter } from '@angular/router';
 import { By } from '@angular/platform-browser';
 import { readFileSync } from 'fs';
@@ -29,6 +29,7 @@ import { OptionsStrategyDashboardComponent } from './options-strategy-dashboard.
 import { OptionsStrategyDashboardStore } from '../../stores/options-strategy-dashboard.store';
 import type { Position } from '../../services/options-strategy.types';
 import { OptionsPositionStatus } from '../../services/options-strategy.types';
+import { strategyOf } from '../../utils/strategy-position-display.util';
 import type { EquityCurvePoint, PaperStats } from '@paper-trading/contracts';
 import { PaperTradingKind } from '@paper-trading/contracts';
 
@@ -50,8 +51,12 @@ function createMockStore(overrides: Record<string, any> = {}) {
   const closedPositions = signal<Position[]>(overrides.closedPositions ?? []);
   const equityCurve = signal<EquityCurvePoint[]>(overrides.equityCurve ?? []);
   const stats = signal<PaperStats | null>(overrides.stats ?? null);
-  const selectedInstanceId = signal<string | null>(overrides.selectedInstanceId ?? null);
+  const selectedStrategy = signal<string | null>(overrides.selectedStrategy ?? null);
+  const selectedSymbol = signal<string | null>(overrides.selectedSymbol ?? null);
   const selectedPopulation = signal<'ALL' | 'STRATEGY' | 'SIGNAL'>(overrides.selectedPopulation ?? 'STRATEGY');
+  const symbolCloses = signal<Record<string, { dates: string[]; byDate: Record<string, number> }>>(
+    overrides.symbolCloses ?? {},
+  );
   const isLoading = signal(overrides.isLoading ?? false);
   const isLoadingPositions = signal(overrides.isLoadingPositions ?? false);
   const isLoadingStats = signal(overrides.isLoadingStats ?? false);
@@ -60,15 +65,40 @@ function createMockStore(overrides: Record<string, any> = {}) {
   const openCount = signal(overrides.openCount ?? 0);
   const closedCount = signal(overrides.closedCount ?? 0);
   const maxDrawdown = signal(overrides.maxDrawdown ?? 0);
-  const availableInstances = signal<string[]>(overrides.availableInstances ?? []);
+
+  // Mirror the store's selector/filter computeds — the component renders
+  // the filtered lists, not the raw arrays.
+  const all = computed(() => [...openPositions(), ...closedPositions()]);
+  const availableStrategies = computed(() =>
+    [...new Set(all().map((p) => strategyOf(p)).filter((c): c is string => !!c))].sort(),
+  );
+  const availableSymbols = computed(() =>
+    [...new Set(all().map((p) => p.symbol).filter((s) => !!s))].sort(),
+  );
+  const filteredOpenPositions = computed(() =>
+    openPositions().filter(
+      (p) =>
+        (!selectedSymbol() || p.symbol === selectedSymbol()) &&
+        (!selectedStrategy() || strategyOf(p) === selectedStrategy()),
+    ),
+  );
+  const filteredClosedPositions = computed(() =>
+    closedPositions().filter(
+      (p) =>
+        (!selectedSymbol() || p.symbol === selectedSymbol()) &&
+        (!selectedStrategy() || strategyOf(p) === selectedStrategy()),
+    ),
+  );
 
   return {
     openPositions,
     closedPositions,
     equityCurve,
     stats,
-    selectedInstanceId,
+    selectedStrategy,
+    selectedSymbol,
     selectedPopulation,
+    symbolCloses,
     isLoading,
     isLoadingPositions,
     isLoadingStats,
@@ -77,11 +107,15 @@ function createMockStore(overrides: Record<string, any> = {}) {
     openCount,
     closedCount,
     maxDrawdown,
-    availableInstances,
+    availableStrategies,
+    availableSymbols,
+    filteredOpenPositions,
+    filteredClosedPositions,
     loadAll: jest.fn(),
     loadPositions: jest.fn(),
     loadStats: jest.fn(),
-    selectInstance: jest.fn(),
+    selectStrategy: jest.fn(),
+    selectSymbol: jest.fn(),
     selectPopulation: jest.fn(),
   };
 }
@@ -92,19 +126,26 @@ const openPos: Position = {
   id: 'p1',
   instanceId: 'QQQM-WHEEL',
   symbol: 'QQQM',
+  strategy: 'PCS',
   status: OptionsPositionStatus.OPEN,
   premiumCollected: 50,
+  netCost: 50,
   capitalRequired: 10000,
   openDate: '2026-01-01',
   currentValue: 30,
   currentValueAsOf: '2026-01-05',
   unrealizedPnl: 20,
+  legs: [
+    { id: 'l1', type: 'put', side: 'long', strike: 560, expiration: '2026-02-20', openDate: '2026-01-01', premium: 3 },
+    { id: 'l2', type: 'put', side: 'short', strike: 580, expiration: '2026-02-20', openDate: '2026-01-01', premium: 5.4 },
+  ],
 };
 
 const closedPos: Position = {
   id: 'p2',
   instanceId: 'QQQM-WHEEL',
   symbol: 'QQQM',
+  strategy: 'CSP',
   status: OptionsPositionStatus.EXPIRED_WORTHLESS,
   premiumCollected: 75,
   capitalRequired: 12000,
@@ -112,6 +153,9 @@ const closedPos: Position = {
   currentValue: 0,
   currentValueAsOf: '2025-12-20',
   unrealizedPnl: 0,
+  legs: [
+    { id: 'l1', type: 'put', side: 'short', strike: 45, expiration: '2025-12-19', openDate: '2025-12-01', premium: 0.75 },
+  ],
 };
 
 const points: EquityCurvePoint[] = [
@@ -220,12 +264,18 @@ describe('OptionsStrategyDashboardComponent', () => {
     expect(openRows[0].textContent).toContain('$50.00');
   });
 
-  it('renders closed positions in the closed table', async () => {
+  it('renders closed positions under the Closed / Assigned tab', async () => {
     await configureWithStore({
       isEmpty: false,
       openPositions: [],
       closedPositions: [closedPos],
     });
+    // Default tab is Open — the closed table renders only after switching.
+    expect(fixture.nativeElement.querySelector('.positions-table')).toBeNull();
+    fixture.nativeElement
+      .querySelector('#pos-tab-closed')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
     const tables = fixture.nativeElement.querySelectorAll('.positions-table');
     const closedRows = tables[0].querySelectorAll('tbody tr');
     expect(closedRows.length).toBe(1);
@@ -252,31 +302,31 @@ describe('OptionsStrategyDashboardComponent', () => {
     expect(mockStore.selectPopulation).toHaveBeenCalledWith('SIGNAL');
   });
 
-  it('calls store.selectInstance when a scope option is selected', async () => {
-    await configureWithStore({
-      isEmpty: false,
-      selectedInstanceId: null,
-      availableInstances: ['QQQM-WHEEL'],
-    });
+  it('calls store.selectSymbol when a symbol option is selected', async () => {
+    await configureWithStore({ isEmpty: false, openPositions: [openPos] });
     const selects = fixture.nativeElement.querySelectorAll('select.dse-select');
-    const instanceSelect = selects[1] as HTMLSelectElement;
-    instanceSelect.value = 'QQQM-WHEEL';
-    instanceSelect.dispatchEvent(new Event('change'));
-    expect(mockStore.selectInstance).toHaveBeenCalledWith('QQQM-WHEEL');
+    const symbolSelect = selects[1] as HTMLSelectElement;
+    symbolSelect.value = 'QQQM';
+    symbolSelect.dispatchEvent(new Event('change'));
+    expect(mockStore.selectSymbol).toHaveBeenCalledWith('QQQM');
   });
 
-  it('disables the instance select when population is not STRATEGY', async () => {
+  it('strategy selector lists strategy codes, not instances', async () => {
+    await configureWithStore({ isEmpty: false, openPositions: [openPos], closedPositions: [closedPos] });
+    const selects = fixture.nativeElement.querySelectorAll('select.dse-select');
+    const strategySelect = selects[2] as HTMLSelectElement;
+    const options = Array.from(strategySelect.options).map((o) => o.textContent?.trim());
+    expect(options).toEqual(['All Strategies', 'CSP', 'PCS']);
+    strategySelect.value = 'PCS';
+    strategySelect.dispatchEvent(new Event('change'));
+    expect(mockStore.selectStrategy).toHaveBeenCalledWith('PCS');
+  });
+
+  it('strategy + symbol selects stay enabled under non-STRATEGY populations — they are table filters', async () => {
     await configureWithStore({ isEmpty: false, selectedPopulation: 'SIGNAL' });
     const selects = fixture.nativeElement.querySelectorAll('select.dse-select');
-    const instanceSelect = selects[1] as HTMLSelectElement;
-    expect(instanceSelect.disabled).toBe(true);
-  });
-
-  it('enables the instance select under STRATEGY population', async () => {
-    await configureWithStore({ isEmpty: false, selectedPopulation: 'STRATEGY' });
-    const selects = fixture.nativeElement.querySelectorAll('select.dse-select');
-    const instanceSelect = selects[1] as HTMLSelectElement;
-    expect(instanceSelect.disabled).toBe(false);
+    expect((selects[1] as HTMLSelectElement).disabled).toBe(false);
+    expect((selects[2] as HTMLSelectElement).disabled).toBe(false);
   });
 
   it('renders "Manage Strategies" link to the strategy manage page', async () => {
@@ -284,5 +334,402 @@ describe('OptionsStrategyDashboardComponent', () => {
     const link = fixture.nativeElement.querySelector('.manage-strategies-btn');
     expect(link?.textContent).toContain('Manage Strategies');
     expect(link?.getAttribute('href')).toContain('/options/strategy/manage');
+  });
+});
+
+// ── #1716 — signed Current + staleness + netCost ────────────────────────────
+
+describe('#1716 — signed Current + staleness + netCost', () => {
+  let fixture: ComponentFixture<OptionsStrategyDashboardComponent>;
+  let component: OptionsStrategyDashboardComponent;
+
+  // Midday-UTC stamps — PT-market-date stable across ±12h timezones.
+  const creditPos: Position = {
+    ...openPos,
+    id: 'pc',
+    netCost: 210,
+    currentValue: -42,
+    currentValueAsOf: '2026-11-27T12:00:00Z',
+  };
+  const debitPos: Position = {
+    ...openPos,
+    id: 'pd',
+    netCost: -320,
+    currentValue: 1310,
+    currentValueAsOf: '2026-11-27T12:00:00Z',
+  };
+  const stalePos: Position = {
+    ...openPos,
+    id: 'ps',
+    symbol: 'STAL',
+    netCost: 150,
+    currentValue: -30,
+    currentValueAsOf: '2026-11-24T12:00:00Z',
+  };
+
+  async function withPositions(positions: Position[], overrides: Record<string, any> = {}) {
+    await TestBed.configureTestingModule({
+      imports: [OptionsStrategyDashboardComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        {
+          provide: OptionsStrategyDashboardStore,
+          useValue: createMockStore({ isEmpty: false, openPositions: positions, closedPositions: [], ...overrides }),
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OptionsStrategyDashboardComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+  }
+
+  function openRow(i: number): HTMLTableRowElement {
+    const rows = fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr',
+    ) as NodeListOf<HTMLTableRowElement>;
+    return rows[i];
+  }
+
+  afterEach(() => {
+    TestBed.resetTestingModule();
+  });
+
+  it('renders the open-table headers in the pinned column order', async () => {
+    await withPositions([creditPos]);
+    const headers = Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>,
+    ).map((h) => h.textContent?.trim());
+    expect(headers).toEqual([
+      'Open Date', 'Symbol', 'Close', 'Strategy', 'DTE', 'Expiration',
+      'Legs', 'Capital Requirement',
+      'Initial Cost', 'Current Value', 'Net PnL', 'Trading Days', 'Instance', 'Actions',
+    ]);
+  });
+
+  it('renders the new column cells — open date, strategy, legs, trading days, instance, empty actions cell', async () => {
+    await withPositions([creditPos]);
+    const cells = openRow(0).cells;
+    expect(cells[0].textContent).toContain('01/01/26');       // Open Date (openPos.openDate)
+    expect(cells[1].textContent).toContain('QQQM');           // Symbol
+    expect(cells[3].textContent).toContain('PCS');            // Strategy
+    expect(cells[6].textContent?.trim()).toBe('L 560p · S 580p'); // Legs
+    expect(cells[11].textContent?.trim()).toBe('0');          // Trading Days — 2026-02-20 is past
+    expect(cells[12].textContent).toContain('QQQM-WHEEL');    // Instance
+    expect(cells[13].textContent?.trim()).toBe('');           // Actions — placeholder
+  });
+
+  it('legSummary covers every strategy shape — NS shorts, IC four-leg, CSP single, share leg', async () => {
+    const ns: Position = {
+      ...openPos, id: 'ns1', symbol: 'NSYM', strategy: 'NS',
+      legs: [
+        { id: 'a', type: 'put', side: 'short', strike: 590, expiration: '2026-02-20', openDate: '2026-01-01', premium: 2 },
+        { id: 'b', type: 'call', side: 'short', strike: 700, expiration: '2026-02-20', openDate: '2026-01-01', premium: 2 },
+      ],
+    };
+    const ic: Position = {
+      ...openPos, id: 'ic1', symbol: 'ISYM', strategy: 'IC',
+      legs: [
+        { id: 'a', type: 'put', side: 'long', strike: 540, expiration: '2026-02-20', openDate: '2026-01-01', premium: 1 },
+        { id: 'b', type: 'put', side: 'short', strike: 580, expiration: '2026-02-20', openDate: '2026-01-01', premium: 2 },
+        { id: 'c', type: 'call', side: 'short', strike: 682, expiration: '2026-02-20', openDate: '2026-01-01', premium: 2 },
+        { id: 'd', type: 'call', side: 'long', strike: 701, expiration: '2026-02-20', openDate: '2026-01-01', premium: 1 },
+      ],
+    };
+    const csp: Position = {
+      ...openPos, id: 'csp1', symbol: 'CSYM', strategy: 'CSP',
+      legs: [
+        { id: 'c', type: 'put', side: 'short', strike: 45, expiration: '2026-02-20', openDate: '2026-01-01', premium: 0.5 },
+      ],
+    };
+    const eq: Position = {
+      ...openPos, id: 'eq1', symbol: 'ESYM', strategy: 'EQ', instanceId: '',
+      legs: [
+        { id: 'e', type: 'call', side: 'long', strike: 0, expiration: '', openDate: '2026-01-01', premium: 0, quantity: 3 },
+      ],
+    };
+    await withPositions([ns, ic, csp, eq]);
+    expect(openRow(0).cells[6].textContent?.trim()).toBe('S 590p · S 700c');
+    expect(openRow(1).cells[6].textContent?.trim()).toBe('L 540p · S 580p · S 682c · L 701c');
+    expect(openRow(2).cells[6].textContent?.trim()).toBe('S 45p');
+    expect(openRow(3).cells[6].textContent?.trim()).toBe('L 3sh');
+  });
+
+  it('strategy falls back to the instanceId-embedded code — both id eras — until the deploy lands', async () => {
+    const newEra: Position = {
+      ...openPos, id: 't1', symbol: 'NEWS', strategy: undefined, instanceId: 'QQQ-PDS-30-50-40-ALL',
+    };
+    const legacyEra: Position = {
+      ...openPos, id: 't2', symbol: 'LEGS', strategy: undefined, instanceId: '260820-QQQM-CSP-020-30-D-1200',
+    };
+    const noInst: Position = {
+      ...openPos, id: 't3', symbol: 'SIGS', strategy: undefined, instanceId: '',
+    };
+    await withPositions([newEra, legacyEra, noInst]);
+    expect(openRow(0).cells[3].textContent?.trim()).toBe('PDS');
+    expect(openRow(1).cells[3].textContent?.trim()).toBe('CSP');
+    expect(openRow(2).cells[3].textContent?.trim()).toBe('—');
+  });
+
+  it('equity curve renders under its own tab, not beside the table', async () => {
+    await withPositions([creditPos], { equityCurve: points });
+    // Default tab is Open — no chart until the Equity tab is selected.
+    expect(fixture.nativeElement.querySelector('ejs-chart')).toBeNull();
+    fixture.nativeElement
+      .querySelector('#pos-tab-equity')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('ejs-chart')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.positions-table')).toBeNull();
+  });
+
+  it('renders netCost signed — + credit / (debit) parens, never $0.00', async () => {
+    await withPositions([creditPos, debitPos]);
+    const rows = fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr',
+    ) as NodeListOf<HTMLTableRowElement>;
+    expect(rows[0].cells[8].textContent).toContain('$210.00');
+    expect(rows[1].cells[8].textContent).toContain('($320.00)');
+    expect(rows[1].cells[8].textContent).not.toContain('$0.00');
+  });
+
+  it('renders — when netCost is absent (stale functions deploy)', async () => {
+    const legacy = { ...creditPos, netCost: undefined };
+    await withPositions([legacy]);
+    expect(openRow(0).cells[8].textContent).toContain('—');
+  });
+
+  it('money cells color-code by sign — Initial Cost and Current Value carry positive/negative classes', async () => {
+    await withPositions([creditPos, debitPos]);
+    const rows = fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr',
+    ) as NodeListOf<HTMLTableRowElement>;
+    // Credit: Initial Cost positive, Current Value (liability) negative.
+    expect(rows[0].cells[8].classList).toContain('positive');
+    expect(rows[0].cells[9].classList).toContain('negative');
+    // Debit: Initial Cost negative, Current Value (asset) positive.
+    expect(rows[1].cells[8].classList).toContain('negative');
+    expect(rows[1].cells[9].classList).toContain('positive');
+  });
+
+  it('current-value cell renders parens-signed value', async () => {
+    await withPositions([creditPos, debitPos]);
+    const rows = fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr',
+    ) as NodeListOf<HTMLTableRowElement>;
+    expect(rows[0].cells[9].textContent).toContain('($42.00)');
+    expect(rows[1].cells[9].textContent).toContain('$1,310.00');
+  });
+
+  it('shows a page-level as-of from the freshest mark stamp', async () => {
+    await withPositions([creditPos, debitPos, stalePos]);
+    const el = fixture.nativeElement.querySelector('.marks-asof');
+    expect(el?.textContent).toContain('11/27');
+  });
+
+  it('flags an individually stale row when its asOf predates the page as-of', async () => {
+    await withPositions([creditPos, debitPos, stalePos]);
+    const rows = fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr',
+    ) as NodeListOf<HTMLTableRowElement>;
+    const staleRow = Array.from(rows).find((r) => r.textContent?.includes('STAL'))!;
+    expect(staleRow.querySelector('.stale-mark')).toBeTruthy();
+    expect(staleRow.querySelector('.stale-mark')?.getAttribute('title')).toContain('11/24');
+    // Fresh rows carry no flag.
+    const freshRow = Array.from(rows).find((r) => r.textContent?.includes('QQQM'))!;
+    expect(freshRow.querySelector('.stale-mark')).toBeNull();
+  });
+
+  it('staleness compares market dates — date-only same-day and intra-day lag are NOT stale', async () => {
+    // Date-only stamp (backfill/migration grammar) on the same market date
+    // as the ISO freshest must not flag; an intra-run contract whose quote
+    // ticked earlier the same day must not flag either. Only a genuinely
+    // older market day flags.
+    const sameDayDateOnly: Position = {
+      ...openPos, id: 'pd1', symbol: 'DONLY', currentValueAsOf: '2026-11-27',
+    };
+    const sameDayEarlierQuote: Position = {
+      ...openPos, id: 'pd2', symbol: 'EARLY', currentValueAsOf: '2026-11-27T12:00:00Z',
+    };
+    const writeTimeRow: Position = {
+      // ASSIGNED rows stamp pass write-time (post-midnight UTC = same PT day).
+      ...openPos, id: 'pd3', symbol: 'ASGN', currentValueAsOf: '2026-11-28T02:00:00Z',
+    };
+    const freshest: Position = {
+      ...openPos, id: 'pd4', symbol: 'FRESH', currentValueAsOf: '2026-11-27T23:00:00Z',
+    };
+    await withPositions([sameDayDateOnly, sameDayEarlierQuote, writeTimeRow, freshest]);
+    const rows = Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table tbody tr') as NodeListOf<HTMLTableRowElement>,
+    );
+    for (const sym of ['DONLY', 'EARLY', 'ASGN', 'FRESH']) {
+      const row = rows.find((r) => r.textContent?.includes(sym))!;
+      expect(row.querySelector('.stale-mark')).toBeNull();
+    }
+    // Page as-of = the freshest market date (writeTimeRow and freshest are
+    // both PT 11-27 — '2026-11-28T02:00Z' is PT 11-27 18:00).
+    expect(fixture.nativeElement.querySelector('.marks-asof')?.textContent).toContain('11/27');
+  });
+
+  it('marks a missing-stamp row stale when others carry marks', async () => {
+    const unmarked: Position = { ...openPos, id: 'pu', symbol: 'NONE', currentValueAsOf: '' };
+    await withPositions([creditPos, unmarked]);
+    const rows = Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table tbody tr') as NodeListOf<HTMLTableRowElement>,
+    );
+    const row = rows.find((r) => r.textContent?.includes('NONE'))!;
+    expect(row.querySelector('.stale-mark')).toBeTruthy();
+  });
+});
+
+// ── #1716 pass-4 — multi-column sort, filters, underlying Close ─────────────
+
+describe('#1716 — multi-column sort, filters, Close column', () => {
+  let fixture: ComponentFixture<OptionsStrategyDashboardComponent>;
+
+  const posA: Position = {
+    ...openPos, id: 'pa', symbol: 'AAA', strategy: 'PCS', netCost: 100,
+    currentValueAsOf: '2026-11-27T12:00:00Z',
+  };
+  const posB: Position = {
+    ...openPos, id: 'pb', symbol: 'BBB', strategy: 'PDS', netCost: -50,
+    currentValueAsOf: '2026-11-27T12:00:00Z',
+  };
+  const posC: Position = {
+    ...openPos, id: 'pc', symbol: 'AAA', strategy: 'PDS', netCost: 300,
+    currentValueAsOf: '2026-11-27T12:00:00Z',
+  };
+
+  async function withStore(overrides: Record<string, any> = {}) {
+    await TestBed.configureTestingModule({
+      imports: [OptionsStrategyDashboardComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        {
+          provide: OptionsStrategyDashboardStore,
+          useValue: createMockStore({ isEmpty: false, ...overrides }),
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OptionsStrategyDashboardComponent);
+    fixture.detectChanges();
+  }
+
+  function openRows(): HTMLTableRowElement[] {
+    return Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table tbody tr') as NodeListOf<HTMLTableRowElement>,
+    );
+  }
+
+  function clickHeader(label: string): void {
+    const th = Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>,
+    ).find((h) => h.textContent?.trim().startsWith(label))!;
+    th.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('Close cell renders the underlying close on the mark date', async () => {
+    await withStore({
+      openPositions: [posA],
+      symbolCloses: {
+        AAA: { dates: ['2026-11-26', '2026-11-27'], byDate: { '2026-11-26': 500.1, '2026-11-27': 512.34 } },
+      },
+    });
+    expect(openRows()[0].cells[2].textContent).toContain('$512.34');
+  });
+
+  it('Close cell falls back to the last bar on or before the mark date, — when absent', async () => {
+    const sat: Position = { ...posA, id: 'ps', symbol: 'BBB', currentValueAsOf: '2026-11-28T12:00:00Z' };
+    const noBars: Position = { ...posA, id: 'pn', symbol: 'CCC', currentValueAsOf: '2026-11-27T12:00:00Z' };
+    await withStore({
+      openPositions: [sat, noBars],
+      symbolCloses: {
+        BBB: { dates: ['2026-11-27'], byDate: { '2026-11-27': 88.5 } },
+      },
+    });
+    const rows = openRows();
+    expect(rows.find((r) => r.textContent?.includes('BBB'))?.cells[2].textContent).toContain('$88.50');
+    expect(rows.find((r) => r.textContent?.includes('CCC'))?.cells[2].textContent).toContain('—');
+  });
+
+  it('click-to-sort cycles asc → desc → removed with priority indicators', async () => {
+    await withStore({ openPositions: [posB, posA, posC] });
+
+    clickHeader('Initial Cost');
+    let rows = openRows();
+    expect(rows.map((r) => r.cells[8].textContent)).toEqual([
+      expect.stringContaining('($50.00)'),
+      expect.stringContaining('$100.00'),
+      expect.stringContaining('$300.00'),
+    ]);
+    let th = Array.from(fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>)
+      .find((h) => h.textContent?.trim().startsWith('Initial Cost'))!;
+    expect(th.textContent).toContain('1↑');
+
+    clickHeader('Initial Cost'); // → desc
+    rows = openRows();
+    expect(rows[0].cells[8].textContent).toContain('$300.00');
+    th = Array.from(fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>)
+      .find((h) => h.textContent?.trim().startsWith('Initial Cost'))!;
+    expect(th.textContent).toContain('1↓');
+
+    clickHeader('Initial Cost'); // → removed
+    th = Array.from(fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>)
+      .find((h) => h.textContent?.trim().startsWith('Initial Cost'))!;
+    expect(th.textContent).not.toContain('↑');
+    expect(th.textContent).not.toContain('↓');
+  });
+
+  it('row banding flips on the primary sort field group change', async () => {
+    await withStore({ openPositions: [posC, posA, posB] });
+
+    // No sort → no banding.
+    expect(openRows().every((r) => !r.classList.contains('group-shade'))).toBe(true);
+
+    clickHeader('Symbol'); // AAA,AAA → one band; BBB → flips
+    const rows = openRows();
+    expect(rows[0].classList.contains('group-shade')).toBe(true);
+    expect(rows[1].classList.contains('group-shade')).toBe(true);
+    expect(rows[2].classList.contains('group-shade')).toBe(false);
+
+    clickHeader('Symbol'); // desc — BBB first (band 1), AAA,AAA (band 0)
+    const desc = openRows();
+    expect(desc[0].classList.contains('group-shade')).toBe(true);
+    expect(desc[1].classList.contains('group-shade')).toBe(false);
+    expect(desc[2].classList.contains('group-shade')).toBe(false);
+  });
+
+  it('second column click becomes the tie-breaker (multi-level)', async () => {
+    await withStore({ openPositions: [posC, posA, posB] });
+
+    clickHeader('Symbol');      // AAA, AAA, BBB
+    clickHeader('Initial Cost'); // tie-break AAA rows: 100 before 300
+    const rows = openRows();
+    expect(rows[0].textContent).toContain('$100.00');
+    expect(rows[1].textContent).toContain('$300.00');
+    expect(rows[2].textContent).toContain('BBB');
+    const headers = Array.from(
+      fixture.nativeElement.querySelectorAll('.positions-table thead th') as NodeListOf<HTMLElement>,
+    );
+    expect(headers.find((h) => h.textContent?.trim().startsWith('Symbol'))?.textContent).toContain('1↑');
+    expect(headers.find((h) => h.textContent?.trim().startsWith('Initial Cost'))?.textContent).toContain('2↑');
+  });
+
+  it('symbol filter narrows the open table', async () => {
+    await withStore({ openPositions: [posA, posB, posC], selectedSymbol: 'AAA' });
+    const rows = openRows();
+    expect(rows.length).toBe(2);
+    expect(rows.every((r) => r.textContent?.includes('AAA'))).toBe(true);
+  });
+
+  it('strategy filter narrows the open table', async () => {
+    await withStore({ openPositions: [posA, posB, posC], selectedStrategy: 'PDS' });
+    const rows = openRows();
+    expect(rows.length).toBe(2);
+    expect(rows.every((r) => r.cells[3].textContent?.includes('PDS'))).toBe(true);
   });
 });

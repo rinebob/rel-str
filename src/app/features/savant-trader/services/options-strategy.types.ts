@@ -29,6 +29,9 @@ export interface PositionLeg {
   type: string;
   side: string;
   strike: number;
+  /** Contract count for options, share count for share legs (#1716 —
+   *  the Legs column renders `L 3sh`). */
+  quantity?: number;
   expiration: string;
   openDate: string;
   contractID?: string;
@@ -52,8 +55,16 @@ export interface Position {
   id: string;
   instanceId: string;
   symbol: string;
+  /** Strategy expression code from the trade doc ('PDS' | 'IC' | ...).
+   *  Optional — a stale functions deploy (pre-#1716) yields no field;
+   *  the template renders '—' rather than a wrong label. */
+  strategy?: string;
   status: OptionsPositionStatus;
   premiumCollected: number;
+  /** Signed cash flow at open (#1716): + = credit collected, − = debit
+   *  paid. Optional — a stale functions deploy (pre-#1716) yields no
+   *  field; the template renders '—' rather than a wrong number. */
+  netCost?: number;
   capitalRequired: number;
   openDate: string;
   currentValue: number;

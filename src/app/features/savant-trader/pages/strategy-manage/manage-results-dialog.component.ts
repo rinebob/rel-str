@@ -13,10 +13,12 @@ import {
 } from '../../../../shared/ds/ds-dialog';
 import { OptionsStrategyService } from '../../services/options-strategy.service';
 import { PaperTradingService } from '../../services/paper-trading.service';
+import { type Position, type PositionLeg } from '../../services/options-strategy.types';
 import {
-  OPTIONS_POSITION_STATUS_LABELS,
-  type Position,
-} from '../../services/options-strategy.types';
+  dteRemaining,
+  formatPositionDate,
+  legSummary,
+} from '../../utils/strategy-position-display.util';
 import type { ManageInstance } from '@manage/instance-contracts';
 import type { PaperStats } from '@paper-trading/contracts';
 import { statsScopeInstance } from '@paper-trading/ids';
@@ -56,17 +58,21 @@ const SPARK_H = 40;
         <div class="stats-grid" data-testid="stats-block">
           @if (stats(); as s) {
             <div class="stat"><span class="stat-label">Realized P&L</span>
-              <span class="stat-value" data-testid="stat-realized">{{ fmt(s.totalRealizedPnl) }}</span></div>
+              <span class="stat-value" data-testid="stat-realized"
+                    [class.positive]="s.totalRealizedPnl > 0"
+                    [class.negative]="s.totalRealizedPnl < 0">{{ money(s.totalRealizedPnl) }}</span></div>
             <div class="stat"><span class="stat-label">Unrealized P&L</span>
-              <span class="stat-value" data-testid="stat-unrealized">{{ fmt(s.totalUnrealizedPnl) }}</span></div>
+              <span class="stat-value" data-testid="stat-unrealized"
+                    [class.positive]="s.totalUnrealizedPnl > 0"
+                    [class.negative]="s.totalUnrealizedPnl < 0">{{ money(s.totalUnrealizedPnl) }}</span></div>
             <div class="stat"><span class="stat-label">Premium collected</span>
-              <span class="stat-value" data-testid="stat-premium">{{ fmt(s.totalPremiumCollected) }}</span></div>
+              <span class="stat-value" data-testid="stat-premium">{{ money(s.totalPremiumCollected) }}</span></div>
             <div class="stat"><span class="stat-label">Open trades</span>
               <span class="stat-value" data-testid="stat-open-count">{{ s.openTradeCount }}</span></div>
             <div class="stat"><span class="stat-label">Closed trades</span>
               <span class="stat-value" data-testid="stat-closed-count">{{ s.closedTradeCount }}</span></div>
             <div class="stat"><span class="stat-label">Max drawdown</span>
-              <span class="stat-value" data-testid="stat-max-dd">{{ fmt(s.maxDrawdown) }}</span></div>
+              <span class="stat-value" data-testid="stat-max-dd">{{ money(s.maxDrawdown) }}</span></div>
           }
         </div>
         @if (sparkPoints()) {
@@ -87,17 +93,36 @@ const SPARK_H = 40;
       } @else if (!positions().length) {
         <p class="hint" data-testid="positions-empty">No open positions.</p>
       } @else {
-        <div class="positions">
-          @for (p of positions(); track p.id) {
-            <div class="position-row" data-testid="position-row">
-              <span class="pos-symbol">{{ p.symbol }}</span>
-              <span class="pos-meta">{{ statusLabel(p) }}</span>
-              <span class="pos-meta">{{ p.legs?.length ?? '—' }} legs</span>
-              <span class="pos-meta">premium {{ fmt(p.premiumCollected) }}</span>
-              <span class="pos-meta">uP&L {{ fmt(p.unrealizedPnl) }}</span>
-            </div>
-          }
-        </div>
+        <table class="positions-table">
+          <thead>
+            <tr>
+              <th>Open Date</th><th>DTE</th><th>Expiration</th><th>Legs</th>
+              <th>Initial Cost</th><th>Current Value</th><th>Net PnL</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (p of positions(); track p.id) {
+              <tr data-testid="position-row">
+                <td>{{ fmtDate(p.openDate) }}</td>
+                <td>{{ dte(primaryLeg(p)?.expiration) ?? '—' }}</td>
+                <td>{{ fmtDate(primaryLeg(p)?.expiration) }}</td>
+                <td>{{ legs(p) }}</td>
+                <td [class.positive]="p.netCost != null && p.netCost > 0"
+                    [class.negative]="p.netCost != null && p.netCost < 0">
+                  {{ money(p.netCost) }}
+                </td>
+                <td [class.positive]="p.currentValue > 0"
+                    [class.negative]="p.currentValue < 0">
+                  {{ money(p.currentValue) }}
+                </td>
+                <td [class.positive]="p.unrealizedPnl > 0"
+                    [class.negative]="p.unrealizedPnl < 0">
+                  {{ money(p.unrealizedPnl) }}
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
       }
     </div>
     <div class="actions" align="end">
@@ -173,14 +198,25 @@ export class ManageResultsDialogComponent {
       });
   }
 
-  /** Non-finite-safe formatter — increment-minted stats docs carry no
-   *  scalar P&L fields until the nightly recompute heals them. */
-  protected fmt(n: number | undefined): string {
-    return Number.isFinite(n) ? (n as number).toFixed(2) : '—';
+  /** Position-row helpers — shared with the dashboard table (#1716) so
+   *  date/DTE/leg notation can't drift between surfaces. */
+  protected readonly fmtDate = formatPositionDate;
+  protected readonly dte = dteRemaining;
+  protected readonly legs = legSummary;
+  protected primaryLeg(p: Position): PositionLeg | null {
+    return p.legs?.[0] ?? null;
   }
 
-  protected statusLabel(p: Position): string {
-    return OPTIONS_POSITION_STATUS_LABELS[p.status] ?? p.status;
+  /** Accounting-format money — negatives in parens; `—` when absent
+   *  (stale-deploy wire or unpriceable trade). */
+  protected money(n: number | undefined): string {
+    return Number.isFinite(n)
+      ? new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: 'USD',
+          currencySign: 'accounting',
+        }).format(n as number)
+      : '—';
   }
 
   /** US-7: analysis opens in a new tab so the manage page state survives.

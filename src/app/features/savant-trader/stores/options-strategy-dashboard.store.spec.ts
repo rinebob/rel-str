@@ -24,6 +24,7 @@ import type { GetPaperStatsResponse } from '@paper-trading/contracts';
 import { OptionsStrategyDashboardStore } from './options-strategy-dashboard.store';
 import { OptionsStrategyService } from '../services/options-strategy.service';
 import { PaperTradingService } from '../services/paper-trading.service';
+import { ChartService } from '../services/chart.service';
 import type { Position } from '../services/options-strategy.types';
 import { OptionsPositionStatus } from '../services/options-strategy.types';
 import type { PaperStats } from '@paper-trading/contracts';
@@ -88,6 +89,9 @@ describe('OptionsStrategyDashboardStore', () => {
   let mockPaperService: {
     getPaperStats$: jest.Mock;
   };
+  let mockChartService: {
+    dailyCloses$: jest.Mock;
+  };
 
   beforeEach(() => {
     mockStrategyService = {
@@ -96,6 +100,9 @@ describe('OptionsStrategyDashboardStore', () => {
     mockPaperService = {
       getPaperStats$: jest.fn(),
     };
+    mockChartService = {
+      dailyCloses$: jest.fn().mockReturnValue(of({})),
+    };
 
     TestBed.configureTestingModule({
       providers: [
@@ -103,6 +110,7 @@ describe('OptionsStrategyDashboardStore', () => {
         OptionsStrategyDashboardStore,
         { provide: OptionsStrategyService, useValue: mockStrategyService },
         { provide: PaperTradingService, useValue: mockPaperService },
+        { provide: ChartService, useValue: mockChartService },
       ],
     });
 
@@ -119,8 +127,9 @@ describe('OptionsStrategyDashboardStore', () => {
       expect(store.stats()).toBeNull();
     });
 
-    it('starts with no selected instance and STRATEGY population', () => {
-      expect(store.selectedInstanceId()).toBeNull();
+    it('starts with no selected strategy/symbol and STRATEGY population', () => {
+      expect(store.selectedStrategy()).toBeNull();
+      expect(store.selectedSymbol()).toBeNull();
       expect(store.selectedPopulation()).toBe('STRATEGY');
     });
 
@@ -148,25 +157,29 @@ describe('OptionsStrategyDashboardStore', () => {
       expect(store.isLoadingPositions()).toBe(false);
     });
 
-    it('passes undefined instanceId when no filter is selected', () => {
+    it('always fetches the full position set — filters are client-side', () => {
       mockStrategyService.listStrategyPositions$.mockReturnValue(
         of({ openPositions: [], closedPositions: [] }),
       );
 
       store.loadPositions();
 
-      expect(mockStrategyService.listStrategyPositions$).toHaveBeenCalledWith({ instanceId: undefined });
+      expect(mockStrategyService.listStrategyPositions$).toHaveBeenCalledWith({});
     });
 
-    it('passes selected instanceId when filter is set', () => {
-      mockStrategyService.listStrategyPositions$.mockReturnValue(
-        of({ openPositions: [], closedPositions: [] }),
+    it('loads daily closes for each distinct symbol after positions land', () => {
+      mockChartService.dailyCloses$.mockReturnValue(
+        of({ '2026-01-05': 521.4, '2026-01-06': 519.9 }),
       );
-      mockPaperService.getPaperStats$.mockReturnValue(of({ stats: [] }));
+      mockStrategyService.listStrategyPositions$.mockReturnValue(
+        of({ openPositions: [openPosition], closedPositions: [closedPosition] }),
+      );
 
-      store.selectInstance('QQQM-WHEEL');
+      store.loadPositions();
 
-      expect(mockStrategyService.listStrategyPositions$).toHaveBeenCalledWith({ instanceId: 'QQQM-WHEEL' });
+      expect(mockChartService.dailyCloses$).toHaveBeenCalledWith('QQQM');
+      expect(store.symbolCloses()['QQQM'].byDate['2026-01-05']).toBe(521.4);
+      expect(store.symbolCloses()['QQQM'].dates).toEqual(['2026-01-05', '2026-01-06']);
     });
 
     it('sets error and shows empty positions on failure', () => {
@@ -203,15 +216,17 @@ describe('OptionsStrategyDashboardStore', () => {
       expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'src-STRATEGY' });
     });
 
-    it('requests inst-{id} scope when an instance is selected under STRATEGY', () => {
+    it('requests src-STRATEGY scope regardless of strategy/symbol table filters', () => {
       mockStrategyService.listStrategyPositions$.mockReturnValue(
         of({ openPositions: [], closedPositions: [] }),
       );
       mockPaperService.getPaperStats$.mockReturnValue(of({ stats: [] }));
 
-      store.selectInstance('QQQM-WHEEL');
+      store.selectStrategy('PDS');
+      store.selectSymbol('QQQM');
+      store.loadStats();
 
-      expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'inst-QQQM-WHEEL' });
+      expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'src-STRATEGY' });
     });
 
     it('requests src-SIGNAL scope under SIGNALS population', () => {
@@ -236,17 +251,19 @@ describe('OptionsStrategyDashboardStore', () => {
       expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'all' });
     });
 
-    it('ignores retained instanceId under non-STRATEGY populations', () => {
+    it('retains strategy/symbol table filters under non-STRATEGY populations', () => {
       mockStrategyService.listStrategyPositions$.mockReturnValue(
         of({ openPositions: [], closedPositions: [] }),
       );
       mockPaperService.getPaperStats$.mockReturnValue(of({ stats: [] }));
 
-      store.selectInstance('QQQM-WHEEL');
+      store.selectStrategy('PDS');
+      store.selectSymbol('QQQM');
       mockPaperService.getPaperStats$.mockClear();
       store.selectPopulation('SIGNAL');
 
-      expect(store.selectedInstanceId()).toBe('QQQM-WHEEL');
+      expect(store.selectedStrategy()).toBe('PDS');
+      expect(store.selectedSymbol()).toBe('QQQM');
       expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'src-SIGNAL' });
     });
 
@@ -296,34 +313,45 @@ describe('OptionsStrategyDashboardStore', () => {
     });
   });
 
-  // ── selectInstance ─────────────────────────────────────────────────────────
+  // ── selectStrategy / selectSymbol ──────────────────────────────────────────
 
-  describe('selectInstance', () => {
-    it('updates selectedInstanceId and triggers both loads', () => {
-      mockStrategyService.listStrategyPositions$.mockReturnValue(
-        of({ openPositions: [openPosition], closedPositions: [] }),
-      );
-      mockPaperService.getPaperStats$.mockReturnValue(of({ stats: [sampleStats] }));
+  describe('selectStrategy / selectSymbol', () => {
+    it('patches state without refetching — filters are client-side', () => {
+      store.selectStrategy('PDS');
+      store.selectSymbol('QQQM');
 
-      store.selectInstance('QQQM-WHEEL');
-
-      expect(store.selectedInstanceId()).toBe('QQQM-WHEEL');
-      expect(mockStrategyService.listStrategyPositions$).toHaveBeenCalledWith({ instanceId: 'QQQM-WHEEL' });
-      expect(mockPaperService.getPaperStats$).toHaveBeenCalledWith({ scope: 'inst-QQQM-WHEEL' });
+      expect(store.selectedStrategy()).toBe('PDS');
+      expect(store.selectedSymbol()).toBe('QQQM');
+      expect(mockStrategyService.listStrategyPositions$).not.toHaveBeenCalled();
+      expect(mockPaperService.getPaperStats$).not.toHaveBeenCalled();
     });
 
-    it('switching back to combined scope requests src-STRATEGY', () => {
+    it('filtered positions apply the symbol + strategy filters', () => {
+      const pds: Position = { ...openPosition, id: 'px', symbol: 'SPY', strategy: 'PDS' };
       mockStrategyService.listStrategyPositions$.mockReturnValue(
-        of({ openPositions: [], closedPositions: [] }),
+        of({ openPositions: [openPosition, pds], closedPositions: [] }),
       );
-      mockPaperService.getPaperStats$.mockReturnValue(of({ stats: [] }));
 
-      store.selectInstance('QQQM-WHEEL');
-      store.selectInstance(null);
+      store.loadPositions();
+      store.selectSymbol('SPY');
+      expect(store.filteredOpenPositions()).toEqual([pds]);
+      store.selectSymbol(null);
+      store.selectStrategy('PDS');
+      expect(store.filteredOpenPositions()).toEqual([pds]);
+      store.selectStrategy(null);
+      expect(store.filteredOpenPositions().length).toBe(2);
+    });
 
-      expect(store.selectedInstanceId()).toBeNull();
-      expect(mockStrategyService.listStrategyPositions$).toHaveBeenLastCalledWith({ instanceId: undefined });
-      expect(mockPaperService.getPaperStats$).toHaveBeenLastCalledWith({ scope: 'src-STRATEGY' });
+    it('availableStrategies/availableSymbols derive from loaded positions', () => {
+      const pds: Position = { ...openPosition, id: 'px', symbol: 'SPY', strategy: 'PDS' };
+      mockStrategyService.listStrategyPositions$.mockReturnValue(
+        of({ openPositions: [{ ...openPosition, strategy: 'PCS' }, pds], closedPositions: [] }),
+      );
+
+      store.loadPositions();
+
+      expect(store.availableStrategies()).toEqual(['PCS', 'PDS']);
+      expect(store.availableSymbols()).toEqual(['QQQM', 'SPY']);
     });
   });
 

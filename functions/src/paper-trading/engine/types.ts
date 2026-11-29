@@ -43,6 +43,9 @@ export interface PositionLeg {
   type: OptionType;
   side: TradeSide;
   strike: number;
+  /** Contracts for options, shares for share legs — lets the FE leg
+   *  notation show 'L 3sh' (#1716). */
+  quantity?: number;
   expiration: string;
   openDate: string;
   contractID?: string;
@@ -69,8 +72,19 @@ export interface Position {
   id: string;
   instanceId: string;
   symbol: string;
+  /** Strategy expression code from the trade doc ('EQ' | 'CSP' | 'PDS'
+   *  | ...) — the readable strategy column (#1716); parsing it out of
+   *  `instanceId` would couple the FE to the id format. Optional because
+   *  Position literals also serve as positionToTrade inputs/seeds. */
+  strategy?: string;
   status: PositionStatus;
   premiumCollected: number;
+  /** Signed cash flow at open (#1716): + = credit collected, − = debit
+   *  paid. `premiumCollected` stays 0 for LONG entries (stats convention)
+   *  — this field exists so a debit position's cost column isn't $0.00.
+   *  Read-side derived (tradeToPosition always emits); optional because
+   *  Position literals also serve as positionToTrade inputs/seeds. */
+  netCost?: number;
   capitalRequired: number;
   openDate: string;
   currentValue: number;

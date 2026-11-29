@@ -27,15 +27,24 @@
         </select>
       </label>
       <label class="dse-field scope-select">
-        <span class="field-label">Strategy</span>
-        <select class="dse-select" [value]="store.selectedInstanceId()" [disabled]="store.selectedPopulation() !== 'STRATEGY'" (change)="store.selectInstance($any($event.target).value)">
-          <option [value]="null">All Strategies (Combined)</option>
-          @for (instance of store.availableInstances(); track instance) {
-            <option [value]="instance">{{ instance }}</option>
+        <span class="field-label">Symbol</span>
+        <select class="dse-select" [value]="store.selectedSymbol()" (change)="store.selectSymbol($any($event.target).value)">
+          <option [value]="null">All Symbols</option>
+          @for (sym of store.availableSymbols(); track sym) {
+            <option [value]="sym">{{ sym }}</option>
           }
         </select>
       </label>
-      <a [routerLink]="'/' + appRoutes.STRATEGY_MANAGE" class="manage-strategies-btn ds-btn fill">
+      <label class="dse-field scope-select">
+        <span class="field-label">Strategy</span>
+        <select class="dse-select" [value]="store.selectedStrategy()" (change)="store.selectStrategy($any($event.target).value)">
+          <option [value]="null">All Strategies</option>
+          @for (code of store.availableStrategies(); track code) {
+            <option [value]="code">{{ code }}</option>
+          }
+        </select>
+      </label>
+      <a [routerLink]="'/' + appRoutes.STRATEGY_MANAGE" target="_blank" rel="noopener" class="manage-strategies-btn ds-btn fill">
         Manage Strategies
       </a>
     </div>
@@ -54,122 +63,198 @@
       <p>No positions yet. The dashboard will populate after the first scheduled strategy run.</p>
     </div>
   } @else {
-    <!-- Split layout: positions left, equity curve right -->
-    <div class="dashboard-split">
-      <!-- Left: positions tables -->
-      <div class="positions-panel">
-        <!-- Open positions table -->
-        <div class="table-section">
-          <h2 class="section-title">Open Positions</h2>
-          @if (store.openPositions().length === 0) {
-            <p class="empty-table-message">No open positions.</p>
+    <!-- Full-width positions panel — the equity curve lives in its own
+         tab so the table keeps the whole row. -->
+    <div class="positions-panel">
+        <!-- Positions tables — tabbed; each table wraps its own row scroller
+             (sticky thead) so the page itself never scrolls. -->
+        <div class="dse-tabs pos-tabs">
+          <div class="tab-bar" role="tablist" aria-label="Positions">
+            <button type="button" class="tab" role="tab" id="pos-tab-open"
+                    [class.active]="positionsTab() === 'open'"
+                    [attr.aria-selected]="positionsTab() === 'open'"
+                    aria-controls="pos-panel-open"
+                    (click)="positionsTab.set('open')">Open
+              @if (marksAsOf(); as asOf) {
+                <span class="marks-asof">as of {{ formatDate(asOf) }}</span>
+              }
+            </button>
+            <button type="button" class="tab" role="tab" id="pos-tab-closed"
+                    [class.active]="positionsTab() === 'closed'"
+                    [attr.aria-selected]="positionsTab() === 'closed'"
+                    aria-controls="pos-panel-closed"
+                    (click)="positionsTab.set('closed')">Closed / Assigned</button>
+            <button type="button" class="tab" role="tab" id="pos-tab-equity"
+                    [class.active]="positionsTab() === 'equity'"
+                    [attr.aria-selected]="positionsTab() === 'equity'"
+                    aria-controls="pos-panel-equity"
+                    (click)="positionsTab.set('equity')">Equity Curve</button>
+          </div>
+
+          @if (positionsTab() === 'open') {
+          <div class="tab-body pos-tab-body" role="tabpanel" id="pos-panel-open" aria-labelledby="pos-tab-open">
+            @if (sortedOpenPositions().length === 0) {
+              <p class="empty-table-message">No open positions.</p>
+            } @else {
+              <div class="table-wrap">
+                <table class="positions-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" class="clickable" (click)="onOpenSort('openDate')">Open Date
+                        @if (openSortInfo('openDate'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('symbol')">Symbol
+                        @if (openSortInfo('symbol'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('close')">Close
+                        @if (openSortInfo('close'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('strategy')">Strategy
+                        @if (openSortInfo('strategy'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('dte')">DTE
+                        @if (openSortInfo('dte'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('expiration')">Expiration
+                        @if (openSortInfo('expiration'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('legs')">Legs
+                        @if (openSortInfo('legs'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('capital')">Capital Requirement
+                        @if (openSortInfo('capital'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('netCost')">Initial Cost
+                        @if (openSortInfo('netCost'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('currentValue')">Current Value
+                        @if (openSortInfo('currentValue'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('netPnl')">Net PnL
+                        @if (openSortInfo('netPnl'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('tdays')" title="Trading days left until expiration (weekdays; holidays not counted)">Trading Days
+                        @if (openSortInfo('tdays'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onOpenSort('instance')">Instance
+                        @if (openSortInfo('instance'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (item of openRowsWithShade(); track item.pos.id) {
+                      <tr [class.group-shade]="item.shade === 1">
+                        @let pos = item.pos;
+                        <td>{{ formatDate(pos.openDate) }}</td>
+                        <td>{{ pos.symbol }}</td>
+                        <td>{{ currency(symbolClose(pos)) }}</td>
+                        <td>{{ strategyOf(pos) ?? '—' }}</td>
+                        <td>{{ dteRemaining(primaryLeg(pos)?.expiration) ?? '—' }}</td>
+                        <td>{{ formatDate(primaryLeg(pos)?.expiration) }}</td>
+                        <td>{{ legSummary(pos) }}</td>
+                        <td>{{ currency(pos.capitalRequired) }}</td>
+                        <td [class.positive]="pos.netCost != null && pos.netCost > 0"
+                            [class.negative]="pos.netCost != null && pos.netCost < 0">
+                          {{ currency(pos.netCost) }}
+                        </td>
+                        <td [class.positive]="pos.currentValue > 0" [class.negative]="pos.currentValue < 0">
+                          {{ currency(pos.currentValue) }}
+                          @if (isStaleMark(pos)) {
+                            <span class="stale-mark" [title]="'marked ' + formatDate(pos.currentValueAsOf)">stale</span>
+                          }
+                        </td>
+                        <td [class.positive]="pos.unrealizedPnl > 0" [class.negative]="pos.unrealizedPnl < 0">
+                          {{ currency(pos.unrealizedPnl) }}
+                        </td>
+                        <td>{{ tradingDaysRemaining(primaryLeg(pos)?.expiration) ?? '—' }}</td>
+                        <td class="instance-cell">{{ pos.instanceId }}</td>
+                        <td class="actions-cell"></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
+          } @else if (positionsTab() === 'equity') {
+          <div class="tab-body pos-tab-body equity-tab-body" role="tabpanel" id="pos-panel-equity" aria-labelledby="pos-tab-equity">
+            @if (store.equityCurve().length === 0) {
+              <p class="empty-table-message">No equity curve data yet.</p>
+            } @else {
+              <div class="equity-chart-wrap">
+                <ejs-chart
+                  [primaryXAxis]="primaryXAxis"
+                  [primaryYAxis]="primaryYAxis"
+                  [tooltip]="tooltip"
+                  height="100%"
+                  width="100%"
+                >
+                  <e-series-collection>
+                    <e-series
+                      type="Line"
+                      [dataSource]="chartPoints()"
+                      xName="date"
+                      yName="value"
+                      name="Cumulative P&L"
+                      [width]="2"
+                      [animation]="animation"
+                    ></e-series>
+                  </e-series-collection>
+                </ejs-chart>
+              </div>
+            }
+          </div>
           } @else {
-            <table class="positions-table">
-              <thead>
-                <tr>
-                  <th scope="col">Instance</th>
-                  <th scope="col">Symbol</th>
-                  <th scope="col">Strike</th>
-                  <th scope="col">Expiration</th>
-                  <th scope="col">DTE</th>
-                  <th scope="col">Premium</th>
-                  <th scope="col">Capital</th>
-                  <th scope="col">Current</th>
-                  <th scope="col">Unrealized</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (pos of store.openPositions(); track pos.id) {
-                  <tr>
-                    <td>{{ pos.instanceId }}</td>
-                    <td>{{ pos.symbol }}</td>
-                    <td>{{ primaryLeg(pos)?.strike ?? '—' }}</td>
-                    <td>{{ formatDate(primaryLeg(pos)?.expiration) }}</td>
-                    <td>{{ dteRemaining(primaryLeg(pos)?.expiration) ?? '—' }}</td>
-                    <td>{{ currency(pos.premiumCollected) }}</td>
-                    <td>{{ currency(pos.capitalRequired) }}</td>
-                    <td>{{ currency(pos.currentValue) }}</td>
-                    <td [class.positive]="pos.unrealizedPnl > 0" [class.negative]="pos.unrealizedPnl < 0">
-                      {{ currency(pos.unrealizedPnl) }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+          <div class="tab-body pos-tab-body" role="tabpanel" id="pos-panel-closed" aria-labelledby="pos-tab-closed">
+            @if (sortedClosedPositions().length === 0) {
+              <p class="empty-table-message">No closed positions.</p>
+            } @else {
+              <div class="table-wrap">
+                <table class="positions-table">
+                  <thead>
+                    <tr>
+                      <th scope="col" class="clickable" (click)="onClosedSort('symbol')">Symbol
+                        @if (closedSortInfo('symbol'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('close')">Close
+                        @if (closedSortInfo('close'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('strategy')">Strategy
+                        @if (closedSortInfo('strategy'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('outcome')">Outcome
+                        @if (closedSortInfo('outcome'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('realized')">Realized
+                        @if (closedSortInfo('realized'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('capital')">Capital
+                        @if (closedSortInfo('capital'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('shares')">Shares
+                        @if (closedSortInfo('shares'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('unrealized')">Unrealized
+                        @if (closedSortInfo('unrealized'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col" class="clickable" (click)="onClosedSort('instance')">Instance
+                        @if (closedSortInfo('instance'); as s) {<span class="sort-indicator">{{ s.priority }}{{ s.direction === 'asc' ? '↑' : '↓' }}</span>}</th>
+                      <th scope="col">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (item of closedRowsWithShade(); track item.pos.id) {
+                      <tr [class.group-shade]="item.shade === 1">
+                        @let pos = item.pos;
+                        <td>{{ pos.symbol }}</td>
+                        <td>{{ currency(symbolClose(pos)) }}</td>
+                        <td>{{ strategyOf(pos) ?? '—' }}</td>
+                        <td>{{ statusLabel(pos) }}</td>
+                        <td [class.positive]="realizedPnl(pos) > 0" [class.negative]="realizedPnl(pos) < 0">
+                          {{ currency(realizedPnl(pos)) }}
+                        </td>
+                        <td>{{ currency(pos.capitalRequired) }}</td>
+                        <td>
+                          @if (pos.shares) {
+                            {{ pos.shares.quantity }} @ {{ currency(pos.shares.costBasis) }}
+                          } @else {
+                            —
+                          }
+                        </td>
+                        <td [class.positive]="pos.unrealizedPnl > 0" [class.negative]="pos.unrealizedPnl < 0">
+                          {{ currency(pos.unrealizedPnl) }}
+                        </td>
+                        <td class="instance-cell">{{ pos.instanceId }}</td>
+                        <td class="actions-cell"></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </div>
           }
         </div>
-
-        <!-- Closed positions table -->
-        <div class="table-section">
-          <h2 class="section-title">Closed / Assigned Positions</h2>
-          @if (store.closedPositions().length === 0) {
-            <p class="empty-table-message">No closed positions.</p>
-          } @else {
-            <table class="positions-table">
-              <thead>
-                <tr>
-                  <th scope="col">Instance</th>
-                  <th scope="col">Symbol</th>
-                  <th scope="col">Outcome</th>
-                  <th scope="col">Realized</th>
-                  <th scope="col">Capital</th>
-                  <th scope="col">Shares</th>
-                  <th scope="col">Unrealized</th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (pos of store.closedPositions(); track pos.id) {
-                  <tr>
-                    <td>{{ pos.instanceId }}</td>
-                    <td>{{ pos.symbol }}</td>
-                    <td>{{ statusLabel(pos) }}</td>
-                    <td [class.positive]="realizedPnl(pos) > 0" [class.negative]="realizedPnl(pos) < 0">
-                      {{ currency(realizedPnl(pos)) }}
-                    </td>
-                    <td>{{ currency(pos.capitalRequired) }}</td>
-                    <td>
-                      @if (pos.shares) {
-                        {{ pos.shares.quantity }} @ {{ currency(pos.shares.costBasis) }}
-                      } @else {
-                        —
-                      }
-                    </td>
-                    <td [class.positive]="pos.unrealizedPnl > 0" [class.negative]="pos.unrealizedPnl < 0">
-                      {{ currency(pos.unrealizedPnl) }}
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-        </div>
-      </div>
-
-      <!-- Right: equity curve chart -->
-      <div class="chart-panel">
-        @if (store.equityCurve().length > 0) {
-          <h2 class="section-title">Equity Curve</h2>
-          <ejs-chart
-            [primaryXAxis]="primaryXAxis"
-            [primaryYAxis]="primaryYAxis"
-            [tooltip]="tooltip"
-          >
-            <e-series-collection>
-              <e-series
-                type="Line"
-                [dataSource]="chartPoints()"
-                xName="date"
-                yName="value"
-                name="Cumulative P&L"
-                [width]="2"
-                [animation]="animation"
-              ></e-series>
-            </e-series-collection>
-          </ejs-chart>
-        } @else {
-          <p class="empty-table-message">No equity curve data yet.</p>
-        }
-      </div>
     </div>
   }
 </div>

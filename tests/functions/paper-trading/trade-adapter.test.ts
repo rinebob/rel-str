@@ -236,6 +236,12 @@ describe('tradeToPosition', () => {
     assert.equal(back.status, PositionStatus.OPEN);
   });
 
+  it('emits strategy from the trade\'s expression — the readable strategy column (#1716)', () => {
+    const trade = positionToTrade(makePosition(), [makeLeg()], []);
+    const back = tradeToPosition(trade);
+    assert.equal(back.strategy, 'CSP'); // SHORT PUT leg → expressionForLeg 'CSP'
+  });
+
   it('derives signed netMark currentValue — SHORT leg marks negative (#1712)', () => {
     const trade = positionToTrade(makePosition(), [makeLeg()], []);
     const marked: PaperTrade = {
@@ -244,6 +250,73 @@ describe('tradeToPosition', () => {
     };
     const back = tradeToPosition(marked);
     assert.equal(back.currentValue, -150);
+  });
+
+  it('derives netCost — SHORT entry is positive money-in (#1716)', () => {
+    const trade = positionToTrade(makePosition(), [makeLeg()], []);
+    const back = tradeToPosition(trade);
+    // Sold the $97.5 put for 2.1 → +$210 collected (matches premiumCollected
+    // on credit postures; netCost exists so debit postures aren't $0.00).
+    assert.equal(back.netCost, 210);
+  });
+
+  it('derives netCost — LONG entry is negative money-out (#1716)', () => {
+    const trade = positionToTrade(
+      makePosition(),
+      [makeLeg({ type: OptionType.CALL, side: TradeSide.LONG, premium: 3.2 })],
+      [],
+    );
+    const back = tradeToPosition(trade);
+    assert.equal(back.netCost, -320);
+    // The $0.00 debit bug: premiumCollected stays 0 for LONG entries.
+    assert.equal(back.premiumCollected, 0);
+  });
+
+  it('netCost nets multi-leg entries — credit spread +, debit spread −', () => {
+    const creditShort = makeLeg({ contractID: 'SHORT-C', premium: 0.75 });
+    const creditLong = makeLeg({ contractID: 'LONG-C', side: TradeSide.LONG, premium: 0.25 });
+    const back1 = tradeToPosition(positionToTrade(makePosition(), [creditShort, creditLong], []));
+    // collected 0.75 − paid 0.25 → +$50
+    assert.equal(back1.netCost, 50);
+
+    const debitShort = makeLeg({ contractID: 'SHORT-D', premium: 0.25 });
+    const debitLong = makeLeg({ contractID: 'LONG-D', side: TradeSide.LONG, premium: 0.75 });
+    const back2 = tradeToPosition(positionToTrade(makePosition(), [debitShort, debitLong], []));
+    // paid 0.75 − collected 0.25 → −$50
+    assert.equal(back2.netCost, -50);
+  });
+
+  it('netCost honors per-leg multiplier + quantity — never hardcoded ×100', () => {
+    const trade = positionToTrade(makePosition(), [makeLeg()], []);
+    const doubled: PaperTrade = {
+      ...trade,
+      legs: trade.legs.map((l) => ({ ...l, quantity: 2 })),
+    };
+    const back = tradeToPosition(doubled);
+    assert.equal(back.netCost, 420);
+  });
+
+  it('netCost is ABSENT — not zero-filled — when the trade is unpriceable', () => {
+    // The shared math module's rule: a missing mark never fabricates a
+    // net value (options-position-math.ts). A leg-less PENDING trade maps
+    // to OPEN on the legacy view — netCost must propagate undefined so
+    // the FE renders '—' instead of the $0.00 wart this field kills.
+    const legless: PaperTrade = {
+      ...positionToTrade(makePosition(), [makeLeg()], []),
+      legs: [],
+    };
+    const back = tradeToPosition(legless);
+    assert.equal(back.netCost, undefined);
+    // Firestore is schema-free — a doc missing entryMark is the malformed
+    // case (same convention as the governingVariant spec above).
+    const noEntryMark: PaperTrade = {
+      ...positionToTrade(makePosition(), [makeLeg()], []),
+      legs: positionToTrade(makePosition(), [makeLeg()], []).legs.map((l) => {
+        (l as { entryMark?: unknown }).entryMark = undefined;
+        return l;
+      }),
+    };
+    assert.equal(tradeToPosition(noEntryMark).netCost, undefined);
   });
 
   it('nets multi-leg marks — credit spread marks negative, debit positive', () => {

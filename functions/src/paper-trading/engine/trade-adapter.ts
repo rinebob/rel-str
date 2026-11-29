@@ -11,12 +11,13 @@
  * - leg `premium`/`lastMark` are per-contract option prices (×100 = dollars)
  * - `currentValue` = lastMark × 100 × quantity (dollars)
  * - `premiumCollected` = entry mark × 100 for SHORT, 0 for LONG
+ * - `netCost` = signed cash flow at open (+ credit in, − debit paid, #1716)
  * - `capitalRequired` = strike × 100 for SHORT, entry mark × 100 for LONG
  */
 
 import { OptionType, OptionQuoteSource } from '@options/common';
 import { TradeSide } from '@common';
-import { netMarkValue } from '@options/position-math';
+import { netMarkValue, signedEntryPremium } from '@options/position-math';
 import {
   DEFAULT_TRAILING_STOP_KEY,
   NONE_VARIANT_KEY,
@@ -120,6 +121,7 @@ export function paperLegToPositionLeg(leg: PaperTradeLeg): PositionLeg {
     type: leg.kind === 'option' ? leg.type : OptionType.CALL,
     side: leg.side,
     strike: leg.kind === 'option' ? leg.strike : 0,
+    quantity: leg.quantity ?? 1,
     expiration: leg.kind === 'option' ? leg.expiration : '',
     openDate: leg.openDate ?? '',
     ...(leg.kind === 'option' && leg.contractID ? { contractID: leg.contractID } : {}),
@@ -265,23 +267,31 @@ export function tradeToPosition(trade: PaperTrade): Position {
   const entryFill = trade.fills.find((f) => f.role === 'entry');
   const isShort = trade.order.side === TradeSide.SHORT;
 
+  const toNetMarkInputs = (markOf: (l: PaperTradeLeg) => number | undefined) =>
+    trade.legs.map((l) => ({
+      side: l.side,
+      mark: markOf(l),
+      multiplier: l.multiplier,
+      quantity: l.quantity,
+    }));
+
   // Signed liquidation value (#1712): LONG legs +, SHORT legs −. A leg
   // missing a mark is unpriceable → 0 fallback only fires on malformed
   // docs (lastMark is required on PaperTradeLeg).
-  const currentValue =
-    netMarkValue(
-      trade.legs.map((l) => ({
-        side: l.side,
-        mark: l.lastMark,
-        multiplier: l.multiplier,
-        quantity: l.quantity,
-      })),
-    ) ?? 0;
+  const currentValue = netMarkValue(toNetMarkInputs((l) => l.lastMark)) ?? 0;
+
+  // Signed cash flow at open (#1716): + = credit collected, − = debit
+  // paid. premiumCollected can't serve the FE's cost column — it returns
+  // 0 for LONG entries by stats convention. Propagates undefined — a leg
+  // missing entryMark is unpriceable, and the shared math module's rule
+  // is never fabricate a net value (the FE renders '—').
+  const netCost = signedEntryPremium(toNetMarkInputs((l) => l.entryMark));
 
   return {
     id: trade.id,
     instanceId: trade.strategyInstanceId ?? '',
     symbol: trade.symbol,
+    strategy: trade.expression,
     // Preserve statuses without a PaperTradeStatus equivalent (COVERED_CALL_OPEN).
     status:
       trade.legacyStatus &&
@@ -289,6 +299,7 @@ export function tradeToPosition(trade: PaperTrade): Position {
         ? (trade.legacyStatus as PositionStatus)
         : paperToLegacyStatus(trade.status),
     premiumCollected: premiumCollectedFor(trade),
+    ...(netCost !== undefined ? { netCost } : {}),
     capitalRequired:
       trade.capitalRequired ??
       (isShort && primary

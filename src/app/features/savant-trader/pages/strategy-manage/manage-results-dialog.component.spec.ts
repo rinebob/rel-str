@@ -62,13 +62,19 @@ function makePosition(overrides: Partial<Position> = {}): Position {
     id: 'pos-1',
     instanceId: 'QQQ-CDS-30-50-40-ALL',
     symbol: 'QQQ',
+    strategy: 'CDS',
     status: OptionsPositionStatus.OPEN,
     premiumCollected: 250,
+    netCost: -180,
     capitalRequired: 500,
     openDate: '2026-11-11',
     currentValue: 210,
     currentValueAsOf: '2026-11-12',
     unrealizedPnl: 40,
+    legs: [
+      { id: 'a', type: 'call', side: 'long', strike: 640, expiration: '2026-12-18', openDate: '2026-11-11', premium: 4 },
+      { id: 'b', type: 'call', side: 'short', strike: 660, expiration: '2026-12-18', openDate: '2026-11-11', premium: 2.2 },
+    ],
     ...overrides,
   };
 }
@@ -150,8 +156,9 @@ describe('ManageResultsDialogComponent', () => {
     await setup();
     const rows = fixture.nativeElement.querySelectorAll('[data-testid="position-row"]');
     expect(rows.length).toBe(1);
-    expect(rows[0].textContent).toContain('QQQ');
-    expect(rows[0].textContent).toContain('250');
+    // Debit netCost renders parens-signed money; uP&L positive bare.
+    expect(rows[0].textContent).toContain('($180.00)');
+    expect(rows[0].textContent).toContain('$40.00');
   });
 
   it('renders the equity sparkline when the curve has points', async () => {
@@ -218,13 +225,29 @@ describe('ManageResultsDialogComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="equity-sparkline"]')).not.toBeNull();
   });
 
-  it('renders premium collected and position status/legs', async () => {
+  it('positions render as a full position table — date/legs/signed economics, never $0.00', async () => {
     await setup();
     const el: HTMLElement = fixture.nativeElement;
     expect(el.querySelector('[data-testid="stat-premium"]')?.textContent).toContain('750.00');
-    const row = el.querySelector('[data-testid="position-row"]');
-    expect(row?.textContent).toContain('Open');
-    expect(row?.textContent).toContain('legs');
+    const table = el.querySelector('.positions-table')!;
+    for (const h of ['Open Date', 'DTE', 'Expiration', 'Legs', 'Initial Cost', 'Current Value', 'Net PnL']) {
+      expect(table.textContent).toContain(h);
+    }
+    const row = el.querySelector('[data-testid="position-row"]')!;
+    const cells = row.querySelectorAll('td');
+    expect(cells[0].textContent).toContain('11/11/26');         // Open Date
+    expect(cells[2].textContent).toContain('12/18/26');         // Expiration
+    expect(cells[3].textContent?.trim()).toBe('L 640c · S 660c'); // Legs
+    // #1716 — the cost cell is signed netCost, not the SHORT-only
+    // premiumCollected: a debit position never shows $0.00.
+    expect(cells[4].textContent).toContain('($180.00)');
+    expect(cells[4].classList).toContain('negative');
+    expect(cells[5].textContent).toContain('$210.00');
+    expect(cells[5].classList).toContain('positive');
+    expect(cells[6].textContent).toContain('$40.00');
+    expect(cells[6].classList).toContain('positive');
+    // No per-row symbol/instance noise — instance is the dialog context.
+    expect(row.textContent).not.toContain('QQQ-CDS');
   });
 
   it('shows the stats error state when getPaperStats fails', async () => {

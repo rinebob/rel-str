@@ -1,7 +1,13 @@
 /* @topic #137 — Strategy Builder UI */
 @use '../../../portfolio-dashboard/styles/pd-visual-language' as vl;
 
+:host {
+  @include vl.page-host;
+}
+
 .options-strategy-dashboard {
+  @include vl.page-shell;
+  box-sizing: border-box;
   padding: 24px;
   max-width: 1600px;
   margin: 0 auto;
@@ -27,12 +33,14 @@
 
 .header-actions {
   display: flex;
-  align-items: center;
+  // Button aligns with the selects — the field label row stays out of
+  // the vertical span.
+  align-items: flex-end;
   gap: 16px;
 }
 
 .scope-select {
-  min-width: 280px;
+  min-width: 160px;
 }
 
 .error-banner {
@@ -70,41 +78,46 @@
   font-weight: 500;
 }
 
-// ── Split layout ─────────────────────────────────────────────────────────────
-
-.dashboard-split {
-  display: flex;
-  gap: 24px;
-  align-items: flex-start;
-}
+// ── Positions panel — full width; the equity curve lives in a tab ────────────
 
 .positions-panel {
-  flex: 1 1 60%;
+  flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
 
-.chart-panel {
-  flex: 0 0 38%;
-  position: sticky;
-  top: 24px;
-  min-width: 0;
+.pos-tabs {
+  @include vl.bounded-tab-group;
+  display: flex;
+  flex-direction: column;
 }
 
-// ── Responsive: stack on narrow screens ──────────────────────────────────────
+.pos-tab-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  padding-top: 8px;
+}
 
-@media (max-width: 1100px) {
-  .dashboard-split {
-    flex-direction: column;
-  }
+// Single scroller — the tab bar stays put; only the table rows scroll
+// (dense-table's sticky thead pins inside this wrap).
+.table-wrap {
+  @include vl.tab-scroll-pane;
+}
 
-  .positions-panel,
-  .chart-panel {
-    flex: 1 1 100%;
-  }
+// Equity curve tab — the chart fills the bounded tab body.
+.equity-chart-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
 
-  .chart-panel {
-    position: relative;
-    top: 0;
+  ejs-chart {
+    flex: 1;
+    min-height: 0;
   }
 }
 
@@ -114,10 +127,6 @@
   font-size: 16px;
   font-weight: 500;
   margin: 0 0 8px 0;
-}
-
-.table-section {
-  margin-bottom: 24px;
 }
 
 .empty-table-message {
@@ -132,6 +141,29 @@
   td {
     white-space: nowrap;
   }
+
+  // Multi-column sort (option-chart catalog convention) — clickable
+  // headers carry a {priority}{arrow} indicator.
+  th.clickable {
+    cursor: pointer;
+
+    &:hover {
+      color: var(--mat-sys-primary);
+    }
+
+    .sort-indicator {
+      font-size: 8px;
+      font-weight: 700;
+      color: var(--mat-sys-primary);
+      margin-left: 2px;
+    }
+  }
+
+  // Sort-group banding — flips each time the primary sort field's value
+  // changes (option-chart catalog convention).
+  tbody tr.group-shade {
+    background: var(--mat-sys-surface-container-high);
+  }
 }
 
 .positive {
@@ -140,4 +172,29 @@
 
 .negative {
   color: vl.$down;
+}
+
+// #1716 — mark freshness: page-level as-of rides inside the Open tab
+// label; individual stale rows flag inside the Current cell.
+.marks-asof {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--mat-sys-on-surface-variant);
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.stale-mark {
+  margin-left: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--mat-sys-error);
+}
+
+// Trailing identity column — present for manage-page cross-reference but
+// de-emphasized so the unreadable id doesn't compete with the data.
+.instance-cell {
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 11px;
 }

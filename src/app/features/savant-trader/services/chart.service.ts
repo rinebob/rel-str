@@ -43,6 +43,31 @@ export class ChartService {
   private readonly SYMBOL_DATA_COLLECTION = 'symbol-data';
 
   /**
+   * Date→close map across all daily year shards for a symbol (#1716 —
+   * dashboard Close column resolves the underlying close on each row's
+   * mark date without loading full D/W/M datasets).
+   */
+  dailyCloses$(symbol: string): Observable<Record<string, number>> {
+    return from(runInInjectionContext(this.injector, async () => {
+      const yearShards = await getDocs(
+        collection(this.firestore, this.SYMBOL_DATA_COLLECTION, symbol, 'daily'),
+      );
+      const map: Record<string, number> = {};
+      for (const shardDoc of yearShards.docs) {
+        for (const bar of (shardDoc.data() as OhlcBarsDoc).bars ?? []) {
+          map[bar.d] = bar.c;
+        }
+      }
+      return map;
+    })).pipe(
+      catchError((err: unknown) => {
+        console.error(`[chart-service] ${symbol} daily-close load failed`, err);
+        return of({});
+      }),
+    );
+  }
+
+  /**
    * Load D/W/M ChartDatasets for a symbol from symbol-data subcollections.
    * Returns a version string so callers can key the indicator cache.
    */
