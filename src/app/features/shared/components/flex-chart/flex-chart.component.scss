@@ -24,7 +24,6 @@
 .crosshair-date-label {
   position: absolute;
   top: 6px;
-  left: 50%;
   transform: translateX(-50%);
   background: var(--fc-crosshair-label-bg);
   color: var(--fc-crosshair-label-text);
@@ -35,6 +34,7 @@
   pointer-events: none;
   z-index: 20;
   white-space: nowrap;
+  display: none;
 }
 
 .crosshair-price-label {

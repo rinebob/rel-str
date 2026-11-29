@@ -111,9 +111,11 @@ export class FlexChartComponent implements OnDestroy {
   private hoverVLineEl: HTMLElement | null = null;
   private hoverHLineEl: HTMLElement | null = null;
   private priceLabelEl: HTMLElement | null = null;
+  private dateLabelEl: HTMLElement | null = null;
 
   // Raf handles for smooth hovered crosshair positioning outside Angular change detection
   private pendingPriceLabelRaf: number | null = null;
+  private pendingDateLabelRaf: number | null = null;
   private pendingHoverCrosshairRaf: number | null = null;
   private pendingResizeRaf: number | null = null;
   private lastObservedWidth = -1;
@@ -296,6 +298,7 @@ export class FlexChartComponent implements OnDestroy {
       this.hoverVLineEl = native.querySelector('.crosshair-line-v');
       this.hoverHLineEl = native.querySelector('.crosshair-line-h');
       this.priceLabelEl = native.querySelector('.crosshair-price-label');
+      this.dateLabelEl = native.querySelector('.crosshair-date-label');
     });
 
     this.lifecycleFacade.connectAndActivate(this.typedChart, this.chartData, this.effectiveConfig, this.dataAdapter.computedSeries);
@@ -423,6 +426,10 @@ export class FlexChartComponent implements OnDestroy {
                 xAxis.rect.width
             : event.x;
         this.positionHoverCrosshair(lineX, event.y);
+        // The date label rides the V-line (same x the line lands on, so
+        // snapToBar centers it on the bar). The sync overlay positions it
+        // on sibling charts instead.
+        this.positionDateLabel(lineX);
         if (insidePrimaryY) {
           this.positionPriceLabel(event.y);
         } else {
@@ -430,6 +437,7 @@ export class FlexChartComponent implements OnDestroy {
         }
       } else {
         this.hideHoverCrosshair();
+        this.hideDateLabel();
         this.hidePriceLabel();
       }
 
@@ -511,8 +519,10 @@ export class FlexChartComponent implements OnDestroy {
   onChartMouseLeave(): void {
     this.clearDotHover();
     this.cancelPriceLabelRaf();
+    this.cancelDateLabelRaf();
     this.cancelHoverCrosshairRaf();
     this.hideHoverCrosshair();
+    this.hideDateLabel();
     this.viewport.setHovered(false);
     this.viewport.clearCrosshair();
     this.viewport.setHoveredPriceTop(null);
@@ -584,6 +594,38 @@ export class FlexChartComponent implements OnDestroy {
     if (this.pendingPriceLabelRaf) {
       cancelAnimationFrame(this.pendingPriceLabelRaf);
       this.pendingPriceLabelRaf = null;
+    }
+  }
+
+  /** Date-label x placement — centers the label on the V-line but clamps
+   *  inside the wrapper so it can't slide half off-chart at the left and
+   *  right edges. Display is set before measuring: offsetWidth reads 0
+   *  while the element is display:none. */
+  private positionDateLabel(x: number): void {
+    if (this.pendingDateLabelRaf) {
+      cancelAnimationFrame(this.pendingDateLabelRaf);
+    }
+    this.pendingDateLabelRaf = requestAnimationFrame(() => {
+      this.pendingDateLabelRaf = null;
+      const label = this.dateLabelEl;
+      if (!label || !this.hoveredDate()) return;
+      label.style.display = 'block';
+      const half = label.offsetWidth / 2;
+      const max = this.el.nativeElement.clientWidth - half;
+      label.style.left = `${Math.min(Math.max(x, half), Math.max(half, max))}px`;
+    });
+  }
+
+  private hideDateLabel(): void {
+    if (this.dateLabelEl) {
+      this.dateLabelEl.style.display = 'none';
+    }
+  }
+
+  private cancelDateLabelRaf(): void {
+    if (this.pendingDateLabelRaf) {
+      cancelAnimationFrame(this.pendingDateLabelRaf);
+      this.pendingDateLabelRaf = null;
     }
   }
 

@@ -54,6 +54,10 @@ export class ChartSyncOverlayComponent {
   private readonly lifecycleFacade = inject(ChartLifecycleFacade);
   private vLineEl: HTMLElement | null = null;
   private hLineEl: HTMLElement | null = null;
+  /** The wrapper's date label — lives in the parent template but rides the
+   *  synced V-line on this chart when a sibling is hovered. The parent's
+   *  own-mousemove writer owns it while this chart is the hovered one. */
+  private dateLabelEl: HTMLElement | null = null;
 
   /** Precomputed sorted timestamps for binary search */
   private readonly barTimestamps = computed(() =>
@@ -65,6 +69,8 @@ export class ChartSyncOverlayComponent {
     afterNextRender(() => {
       this.vLineEl = this.el.nativeElement.querySelector('.crosshair-sync-line-v');
       this.hLineEl = this.el.nativeElement.querySelector('.crosshair-sync-line-h');
+      this.dateLabelEl =
+        this.el.nativeElement.parentElement?.querySelector('.crosshair-date-label') ?? null;
     });
 
     // Position the overlay lines whenever the sync values or captured axis state change.
@@ -77,7 +83,9 @@ export class ChartSyncOverlayComponent {
       const state = this.lifecycleFacade.chartState();
 
       if (hovered || !syncDate || syncPrice === null || !state) {
-        this.hideLines();
+        // While this chart is hovered, the parent's mousemove owns the date
+        // label — hiding it here would flicker it off for a frame.
+        this.hideLines(!hovered);
         return;
       }
 
@@ -105,18 +113,36 @@ export class ChartSyncOverlayComponent {
           this.hLineEl.style.display = 'block';
           this.vLineEl.style.left = `${pixelX}px`;
           this.hLineEl.style.top = `${pixelY}px`;
+          this.positionDateLabel(pixelX);
         } else {
           this.vLineEl.style.display = 'none';
           this.hLineEl.style.display = 'none';
+          this.hideDateLabel();
         }
       });
     });
   }
 
-  private hideLines(): void {
+  /** Same center-and-clamp placement the hovered chart's mousemove uses, so
+   *  the label tracks this chart's V-line identically on both paths. */
+  private positionDateLabel(x: number): void {
+    const label = this.dateLabelEl;
+    if (!label) return;
+    label.style.display = 'block';
+    const half = label.offsetWidth / 2;
+    const max = (this.el.nativeElement.parentElement?.clientWidth ?? 0) - half;
+    label.style.left = `${Math.min(Math.max(x, half), Math.max(half, max))}px`;
+  }
+
+  private hideDateLabel(): void {
+    if (this.dateLabelEl) this.dateLabelEl.style.display = 'none';
+  }
+
+  private hideLines(includeDateLabel = true): void {
     this.zone.runOutsideAngular(() => {
       if (this.vLineEl) this.vLineEl.style.display = 'none';
       if (this.hLineEl) this.hLineEl.style.display = 'none';
+      if (includeDateLabel) this.hideDateLabel();
     });
   }
 

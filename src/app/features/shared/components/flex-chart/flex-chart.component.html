@@ -8,9 +8,11 @@
      [style.--fc-crosshair-label-text]="palette().crosshairLabelText"
      [style.--fc-log-axis-label]="palette().logAxisLabel"
      [style.--fc-no-data-text]="palette().noDataText">
-  @if (hoveredDate()) {
-    <div class="crosshair-date-label">{{ hoveredDate() }}</div>
-  }
+  <!-- The date label rides whichever V-line is live: the hovered chart's
+       mousemove positions it at the line's x, the sync overlay positions it
+       on sibling charts. Always rendered (display:none default) so both
+       writers can query it in afterNextRender. -->
+  <div class="crosshair-date-label">{{ hoveredDate() }}</div>
   <div class="crosshair-price-label">{{ hoveredPrice() }}</div>
   @for (l of logAxisLabels(); track l.price) {
     <div class="log-axis-label" [style.top.px]="l.top" [style.left.px]="l.left">{{ l.text }}</div>
