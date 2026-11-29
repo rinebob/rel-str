@@ -1,6 +1,7 @@
 <div class="flex-chart-wrapper"
      [class.fc-dark]="appearance() === 'dark'"
      [class.fc-light]="appearance() === 'light'"
+     [class.zoom-toolbar-hidden]="config().showZoomToolbar === false"
      [style.--fc-bg]="palette().background"
      [style.--fc-axis-text]="palette().axisText"
      [style.--fc-crosshair-line]="palette().crosshairLine"

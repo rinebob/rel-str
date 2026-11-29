@@ -96,3 +96,11 @@
   stroke: var(--fc-axis-text);
   stroke-width: 2px;
 }
+
+// Zoom-toolbar hide (#1802 QA F3) — Syncfusion never removes the once-rendered
+// _Zooming_KitCollection SVG group (showZoomingToolkit early-returns when it
+// exists); showToolbar=false only dims the icons. Hide the persistent toolkit
+// outright when the host config disables it.
+:host ::ng-deep .zoom-toolbar-hidden [id$='_Zooming_KitCollection'] {
+  display: none;
+}

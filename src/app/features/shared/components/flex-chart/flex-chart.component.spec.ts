@@ -144,6 +144,59 @@ describe('FlexChartComponent appearance', () => {
 });
 
 // =============================================================================
+// Zoom-toolbar hide — Topic #553 / Task #1802 QA F3
+//
+// Syncfusion never removes the once-rendered _Zooming_KitCollection group;
+// showToolbar=false only dims its icons. The component tags the wrapper so
+// CSS can hide the persistent toolkit outright.
+// =============================================================================
+
+describe('FlexChartComponent zoom toolbar hide', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let originalResizeObserver: unknown;
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+    fixture = TestBed.createComponent(FlexChartComponent);
+    fixture.componentRef.setInput('chartData', null);
+  });
+
+  it('tags the wrapper with .zoom-toolbar-hidden when showZoomToolbar is false', () => {
+    fixture.componentRef.setInput('config', { indicators: [], showZoomToolbar: false });
+    fixture.detectChanges();
+    const wrapper = fixture.nativeElement.querySelector('.flex-chart-wrapper') as HTMLElement;
+    expect(wrapper.classList.contains('zoom-toolbar-hidden')).toBe(true);
+  });
+
+  it('leaves the wrapper untagged when the toolbar is shown (or the flag omitted)', () => {
+    fixture.componentRef.setInput('config', { indicators: [], showZoomToolbar: true });
+    fixture.detectChanges();
+    let wrapper = fixture.nativeElement.querySelector('.flex-chart-wrapper') as HTMLElement;
+    expect(wrapper.classList.contains('zoom-toolbar-hidden')).toBe(false);
+
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.detectChanges();
+    wrapper = fixture.nativeElement.querySelector('.flex-chart-wrapper') as HTMLElement;
+    expect(wrapper.classList.contains('zoom-toolbar-hidden')).toBe(false);
+  });
+});
+
+// =============================================================================
 // Rect-series overlap — Topic #213 / Task #739
 //
 // Syncfusion places every rect-type series (Candle, Column) in the same pane
