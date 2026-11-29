@@ -121,6 +121,49 @@
         }
       </div>
     </details>
+    @for (opt of dotsParamIndicators(); track opt.id) {
+      <span
+        class="dots-params"
+        [attr.data-testid]="'dots-params-' + opt.id"
+        title="{{ opt.label }} — marker visibility gates every interval; IBS threshold filters on 2D only"
+      >
+        <span class="dots-tag">{{ opt.id.includes('v1') ? 'V1' : 'V2' }}</span>
+        @for (p of dotsParams; track p.key) {
+          @if (p.options) {
+            <select
+              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
+              [attr.aria-label]="opt.label + ' ' + p.label"
+              [title]="p.label"
+              (change)="onParam(opt.id, p, $event)"
+            >
+              @for (o of p.options; track o) {
+                <option [value]="o" [selected]="dotsValues()[opt.id]?.[p.key] === o">{{ o }}</option>
+              }
+            </select>
+          } @else if (typeof p.default === 'boolean') {
+            <label class="field" [title]="p.label">
+              <input
+                type="checkbox"
+                [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
+                [checked]="dotsValues()[opt.id]?.[p.key]"
+                (change)="onParam(opt.id, p, $event)"
+              />
+            </label>
+          } @else {
+            <input
+              [type]="p.input ?? 'text'"
+              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
+              [attr.min]="p.min ?? null"
+              [attr.max]="p.max ?? null"
+              [value]="dotsValues()[opt.id]?.[p.key]"
+              [attr.aria-label]="opt.label + ' ' + p.label"
+              [title]="p.label + ' — 2D only'"
+              (change)="onParam(opt.id, p, $event)"
+            />
+          }
+        }
+      </span>
+    }
     <button
       type="button"
       class="avwap-settings-btn"
@@ -155,49 +198,6 @@
               [attr.max]="p.max ?? null"
               [value]="zigzagValues()[p.key]"
               (change)="onParam(zigzagIndicatorId, p, $event)"
-            />
-          </label>
-        }
-      }
-    </div>
-  }
-
-  @for (opt of dotsParamIndicators(); track opt.id) {
-    <div class="params-strip" [attr.data-testid]="'dots-params-' + opt.id">
-      <span class="params-strip-title">{{ opt.label }} dots <small>(threshold: 2D only)</small></span>
-      @for (p of dotsParams; track p.key) {
-        @if (p.options) {
-          <label class="field">
-            {{ p.label }}
-            <select
-              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
-              (change)="onParam(opt.id, p, $event)"
-            >
-              @for (o of p.options; track o) {
-                <option [value]="o" [selected]="dotsValues()[opt.id]?.[p.key] === o">{{ o }}</option>
-              }
-            </select>
-          </label>
-        } @else if (typeof p.default === 'boolean') {
-          <label class="field">
-            <input
-              type="checkbox"
-              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
-              [checked]="dotsValues()[opt.id]?.[p.key]"
-              (change)="onParam(opt.id, p, $event)"
-            />
-            {{ p.label }}
-          </label>
-        } @else {
-          <label class="field">
-            {{ p.label }}
-            <input
-              [type]="p.input ?? 'text'"
-              [attr.data-testid]="'dots-' + opt.id + '-' + p.key"
-              [attr.min]="p.min ?? null"
-              [attr.max]="p.max ?? null"
-              [value]="dotsValues()[opt.id]?.[p.key]"
-              (change)="onParam(opt.id, p, $event)"
             />
           </label>
         }

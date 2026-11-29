@@ -186,6 +186,8 @@ export function addTriggerBandsDots(
 export interface ChartExtras {
   htfWindow?: { option: IndicatorOption; data: ChartScatterPoint[] };
   signalDots?: ChartScatterPoint[];
+  /** #1726 — merged-family sets (uptick + zero-cross), matching BE
+   *  `dotMarkers.zoneV*`; the `uptick` name predates zero-cross. */
   uptickDotsV1?: ChartScatterPoint[];
   uptickDotsV2?: ChartScatterPoint[];
   /** #1679 — IBS-suppressed candidates per version; rendered as ghosts

@@ -70,7 +70,7 @@ import { ST_TRIGGER_BANDS_INDICATOR } from '../../../shared/components/flex-char
 import {
   ST_ZONE_V1_UPTICK_DOTS_INDICATOR,
   ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
-  detectZoneUptickDots,
+  detectZoneSignalDots,
   type UptickDotResult,
 } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import { aggregateDailyToTwoDay } from './two-day-bars';
@@ -197,7 +197,8 @@ export class FlexChartSandboxComponent implements OnDestroy {
   // series on EVERY interval (display control — doc-fed D/W and locally
   // detected 2D alike, #1680); `ibsThreshold` only affects the TWO_DAY
   // path (client-side detection — D/W suppression arrives pre-computed
-  // in dotMarkers). One strip per enabled dots option.
+  // in dotMarkers). One compact inline group per enabled dots option —
+  //  folded into the header toolbar (#1726 QA).
   readonly dotsParams = ST_ZONE_V1_UPTICK_DOTS_INDICATOR.params;
   readonly dotsParamIndicators = computed(() =>
     [ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR]
@@ -245,17 +246,20 @@ export class FlexChartSandboxComponent implements OnDestroy {
    *  client-side engines and the zone series doubles as its own window
    *  context, mirroring the backend detection call (windowV2 = zone).
    *  #1679: the IBS filter partitions emitted vs suppressed; the threshold
-   *  + ghost toggle come from the indicator's paramOverrides. */
-  private readonly twoDayUptickDotsV1 = computed(() => this.twoDayUptickDots(true));
-  private readonly twoDayUptickDotsV2 = computed(() => this.twoDayUptickDots(false));
+   *  + ghost toggle come from the indicator's paramOverrides.
+   *  #1726: the merged emitter (uptick + zero-cross) closes the sandbox↔D/W
+   *  signal-set gap — `dotMarkers.zoneV*` carries both families, so the 2D
+   *  series must too. */
+  private readonly twoDaySignalDotsV1 = computed(() => this.twoDaySignalDots(true));
+  private readonly twoDaySignalDotsV2 = computed(() => this.twoDaySignalDots(false));
 
-  private twoDayUptickDots(v1: boolean): UptickDotResult {
+  private twoDaySignalDots(v1: boolean): UptickDotResult {
     const bars = this.twoDayBars();
     if (bars.length === 0) return { emitted: [], suppressed: [] };
     const zone = (v1 ? calculateStZone : calculateStZoneV2)(bars, {});
     const id = v1 ? ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id : ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id;
     const ov = this.paramOverrides()[id];
-    return detectZoneUptickDots(
+    return detectZoneSignalDots(
       zone, zone, bars,
       v1 ? UptickDotColors.v1Long : UptickDotColors.v2Long,
       v1 ? UptickDotColors.v1Short : UptickDotColors.v2Short,
@@ -426,13 +430,13 @@ export class FlexChartSandboxComponent implements OnDestroy {
                 // No backend-fed extras exist for 2D — trend-rider dots are
                 // computed locally on the aggregated bars.
                 uptickDotsV1: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
-                  ? this.twoDayUptickDotsV1().emitted : undefined,
+                  ? this.twoDaySignalDotsV1().emitted : undefined,
                 uptickDotsV2: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
-                  ? this.twoDayUptickDotsV2().emitted : undefined,
+                  ? this.twoDaySignalDotsV2().emitted : undefined,
                 uptickDotsV1Suppressed: has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
-                  ? this.twoDayUptickDotsV1().suppressed : undefined,
+                  ? this.twoDaySignalDotsV1().suppressed : undefined,
                 uptickDotsV2Suppressed: has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
-                  ? this.twoDayUptickDotsV2().suppressed : undefined,
+                  ? this.twoDaySignalDotsV2().suppressed : undefined,
                 zoneVisibility: this.zoneVisibility(),
                 triggerBandsDots: tbDots,
               })

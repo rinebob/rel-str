@@ -25,11 +25,11 @@ jest.mock('@angular/fire/auth', () => ({
   Auth: class {},
   authState: jest.fn(() => of({ uid: 'user-123' })),
 }));
-// #1679 — the 2D detection seam is mocked so the params-strip →
+// #1679/#1726 — the 2D detection seam is mocked so the params-strip →
 // suppressed-series plumbing is pinned without fabricating zone fixtures.
 jest.mock('../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator', () => {
   const actual = jest.requireActual('../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator');
-  return { ...actual, detectZoneUptickDots: jest.fn(actual.detectZoneUptickDots) };
+  return { ...actual, detectZoneSignalDots: jest.fn(actual.detectZoneSignalDots) };
 });
 
 import { Component, EventEmitter, Input, Output } from '@angular/core';
@@ -68,7 +68,7 @@ import {
 } from './avwap-settings-dialog.component';
 import { SANDBOX_SETTINGS_KEY, SANDBOX_SETTINGS_VERSION } from './sandbox-settings';
 import { SYNTHETIC_BAR_COUNT } from './synthetic-data';
-import { detectZoneUptickDots } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
+import { detectZoneSignalDots } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
 import CORE_ROUTES from '../../../../core/core-routes';
 import { AppRoutes } from '../../../../core/common/interfaces';
@@ -850,15 +850,26 @@ describe('ZigZag bespoke params (#935)', () => {
 // committing through the shared paramOverrides map. `markerVisibility` is a
 // 3-state select (emitted|suppressed|both, #1680) gating zone dots on every
 // interval; the IBS detection + ghost sets only run on the TWO_DAY path —
-// the mocked detectZoneUptickDots pins that seam without zone fixtures.
+// the mocked detectZoneSignalDots pins that seam without zone fixtures.
 // =============================================================================
 
 describe('Trend Rider dots params + suppressed ghosts (#1679/#1680)', () => {
   afterEach(() => TestBed.resetTestingModule());
 
   const V1 = 'st-zone-v1-uptick-dots';
+  const detectMock = detectZoneSignalDots as jest.Mock;
+
+  // The module-level jest.fn wraps the real detection; mockReturnValue in
+  // a spec would otherwise leak into every later test in the file.
+  beforeEach(() => {
+    detectMock.mockClear();
+    detectMock.mockImplementation(
+      jest.requireActual('../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator')
+        .detectZoneSignalDots,
+    );
+  });
+
   const SUPPRESSED_V1 = `${V1}-default-suppressed`;
-  const detectMock = detectZoneUptickDots as jest.Mock;
 
   /** The dots option ships enabled in the default suite — drive the picker
    *  checkbox to a known state instead of blindly clicking. */

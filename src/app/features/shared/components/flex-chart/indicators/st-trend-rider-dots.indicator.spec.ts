@@ -1,5 +1,5 @@
 /**
- * #1679 — FE: IBS filter in detectZoneUptickDots + UptickDotResult partition
+ * #1679 — FE: IBS filter in detectZoneSignalDots + UptickDotResult partition
  * (Thread #1665, Topic #261).
  *
  * Spec-first suite for the filter: candidate partition emitted vs suppressed
@@ -9,13 +9,13 @@
  * the BE filter in signal-detection.ts).
  */
 import {
-  detectZoneUptickDots,
+  detectZoneSignalDots,
   ST_ZONE_V1_UPTICK_DOTS_INDICATOR,
   ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
   type UptickDotPoint,
 } from './st-trend-rider-dots.indicator';
 import type { PriceBar } from '../flex-chart.types';
-import { detectZoneUptickCandidates } from '@st/signal-detect';
+import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/signal-detect';
 import { partitionByIbs } from '@st/signal-filter';
 import { calculateStZone } from './st-zone.indicator';
 import { computeStTrendBands, type OHLCV } from '@st/trend-bands';
@@ -52,11 +52,11 @@ function barsWithSignalClose(signalClose: number, low = 90, high = 110): PriceBa
   return DATES.map((d, i) => (i === DATES.length - 1 ? bar(d, signalClose, low, high) : bar(d, 100, low, high)));
 }
 
-describe('detectZoneUptickDots — IBS filter (#1679)', () => {
+describe('detectZoneSignalDots — IBS filter (#1679)', () => {
   describe('partition', () => {
     it('long candidate with IBS ≥ T lands in emitted', () => {
       // close 106 on [90,110] → ibs = 0.8
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(1);
       expect(r.suppressed).toHaveLength(0);
       expect(r.emitted[0].x).toEqual(new Date('2026-11-19T00:00:00Z'));
@@ -64,7 +64,7 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
 
     it('long candidate with IBS < T lands in suppressed at identical placement', () => {
       // close 94 on [90,110] → ibs = 0.2
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(0);
       expect(r.suppressed).toHaveLength(1);
       const p = r.suppressed[0];
@@ -75,13 +75,13 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
 
     it('boundary is inclusive: IBS == 0.5 emits long', () => {
       // close 100 on [90,110] → ibs = 0.5
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(100), LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(100), LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(1);
       expect(r.suppressed).toHaveLength(0);
     });
 
     it('short candidate with IBS > 1−T lands in suppressed', () => {
-      const r = detectZoneUptickDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(0);
       expect(r.suppressed).toHaveLength(1);
       expect(r.suppressed[0].color).toBe(SHORT);
@@ -89,16 +89,16 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
     });
 
     it('short candidate with IBS ≤ 1−T emits; boundary 0.5 inclusive', () => {
-      const lo = detectZoneUptickDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
+      const lo = detectZoneSignalDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
       expect(lo.emitted).toHaveLength(1);
-      const edge = detectZoneUptickDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(100), LONG, SHORT, { now: NOW });
+      const edge = detectZoneSignalDots(SHORT_ZONES, SHORT_HTF, barsWithSignalClose(100), LONG, SHORT, { now: NOW });
       expect(edge.emitted).toHaveLength(1);
     });
 
     it('non-finite OHLC can\'t filter — emits like the BE guard (NaN → pass-through)', () => {
       const bars = barsWithSignalClose(94);
       bars[bars.length - 1] = { ...bars[bars.length - 1], close: NaN };
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, bars, LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, bars, LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(1);
       expect(r.suppressed).toHaveLength(0);
     });
@@ -109,13 +109,13 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
       // Signal bar dated today, `now` at 09:00 ET → computeIbs → undefined.
       const now = new Date('2026-11-19T14:00:00Z'); // 09:00 ET
       const bars = barsWithSignalClose(94); // ibs would be 0.2 if computable
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, bars, LONG, SHORT, { now });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, bars, LONG, SHORT, { now });
       expect(r.emitted).toHaveLength(1);
       expect(r.suppressed).toHaveLength(0);
     });
 
     it('ibs param omitted → no suppression (unfiltered)', () => {
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(94), LONG, SHORT);
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(94), LONG, SHORT);
       expect(r.emitted).toHaveLength(1);
       expect(r.suppressed).toHaveLength(0);
     });
@@ -123,9 +123,9 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
 
   describe('threshold param', () => {
     it('threshold 0.7: IBS at the bound emits, just under suppresses', () => {
-      const at = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(104), LONG, SHORT, { threshold: 0.7, now: NOW });
+      const at = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(104), LONG, SHORT, { threshold: 0.7, now: NOW });
       expect(at.emitted).toHaveLength(1); // ibs = (104−90)/20 = 0.7 — boundary emits
-      const under = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(103), LONG, SHORT, { threshold: 0.7, now: NOW });
+      const under = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(103), LONG, SHORT, { threshold: 0.7, now: NOW });
       expect(under.emitted).toHaveLength(0);
       expect(under.suppressed).toHaveLength(1);
     });
@@ -140,7 +140,7 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
       const z = zones([2, 2, 3, 3, 4], dates);
       const htf = zones([1, 1, 1, 1, 1], dates);
       const bars = dates.map((d, i) => bar(d, i === 2 || i === 4 ? 94 : 100));
-      const r = detectZoneUptickDots(z, htf, bars, LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(z, htf, bars, LONG, SHORT, { now: NOW });
       expect(r.emitted).toHaveLength(0);
       expect(r.suppressed).toHaveLength(1);
       expect(r.suppressed[0].x).toEqual(new Date('2026-11-18T00:00:00Z'));
@@ -149,11 +149,155 @@ describe('detectZoneUptickDots — IBS filter (#1679)', () => {
 
   describe('result shape + regression', () => {
     it('emitted points keep the UptickDotPoint shape {x, y, color}', () => {
-      const r = detectZoneUptickDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+      const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
       const p: UptickDotPoint = r.emitted[0];
       expect(p.x).toBeInstanceOf(Date);
       expect(typeof p.y).toBe('number');
       expect(p.color).toBe(LONG);
+    });
+  });
+});
+
+/**
+ * #1726 — merged-family emitter for the sandbox 2D path. `detectZoneSignalDots`
+ * mirrors the BE `generateZoneSignals` structure: uptick + zero-cross
+ * candidates merged, index-sorted, partitioned once — the emitted/suppressed
+ * sets are identical to what `dotMarkers.zoneV*` carries on D/W surfaces
+ * (there is no separate zero-cross option; both families render under the
+ * same dots option, gated by the shared markerVisibility/ibsThreshold params).
+ */
+
+describe('detectZoneSignalDots — merged uptick + zero-cross (#1726)', () => {
+  const CROSS_ZONES = zones([-2, -2, -2, 2]); // long cross on the last bar; flat lead-in fires nothing
+  const FLAT_HTF = zones([-1, -1, -1, -1]);   // window negative → no uptick candidates
+
+  describe('zero-cross partition', () => {
+    it('long cross with IBS ≥ T lands in emitted', () => {
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+      expect(r.emitted).toHaveLength(1);
+      expect(r.emitted[0].x).toEqual(new Date('2026-11-19T00:00:00Z'));
+      expect(r.emitted[0].color).toBe(LONG);
+      expect(r.emitted[0].y).toBeLessThan(90);
+    });
+
+    it('long cross with IBS < T lands in suppressed at identical placement', () => {
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
+      expect(r.emitted).toHaveLength(0);
+      expect(r.suppressed).toHaveLength(1);
+      expect(r.suppressed[0].y).toBeLessThan(90);
+      expect(r.suppressed[0].color).toBe(LONG);
+    });
+
+    it('short cross bound: IBS > 1−T suppresses, ≤ emits', () => {
+      const shortCross = zones([1, 1, 2, -2]);
+      const sup = detectZoneSignalDots(shortCross, FLAT_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+      expect(sup.emitted).toHaveLength(0);
+      expect(sup.suppressed).toHaveLength(1);
+      expect(sup.suppressed[0].color).toBe(SHORT);
+      expect(sup.suppressed[0].y).toBeGreaterThan(110);
+      const emit = detectZoneSignalDots(shortCross, FLAT_HTF, barsWithSignalClose(94), LONG, SHORT, { now: NOW });
+      expect(emit.emitted).toHaveLength(1);
+    });
+
+    it('undefined IBS (non-finite OHLC) passes through to emitted', () => {
+      const bars = barsWithSignalClose(94);
+      bars[bars.length - 1] = { ...bars[bars.length - 1], close: NaN };
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, bars, LONG, SHORT, { now: NOW });
+      expect(r.emitted).toHaveLength(1);
+      expect(r.suppressed).toHaveLength(0);
+    });
+
+    it('ctx omitted → unfiltered (threshold-0 equivalent)', () => {
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(94), LONG, SHORT);
+      expect(r.emitted).toHaveLength(1);
+      expect(r.suppressed).toHaveLength(0);
+    });
+
+    it('boundary is inclusive: IBS == 0.5 emits a long cross', () => {
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(100), LONG, SHORT, { now: NOW });
+      expect(r.emitted).toHaveLength(1);
+      expect(r.suppressed).toHaveLength(0);
+    });
+
+    it('threshold 0.7: cross IBS at the bound emits, just under suppresses', () => {
+      const at = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(104), LONG, SHORT, { threshold: 0.7, now: NOW });
+      expect(at.emitted).toHaveLength(1); // ibs = (104−90)/20 = 0.7 — boundary emits
+      const under = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(103), LONG, SHORT, { threshold: 0.7, now: NOW });
+      expect(under.emitted).toHaveLength(0);
+      expect(under.suppressed).toHaveLength(1);
+    });
+
+    it('undefined IBS (developing bar, pre-activation) → emitted', () => {
+      const now = new Date('2026-11-19T14:00:00Z'); // 09:00 ET on the signal bar's date
+      const r = detectZoneSignalDots(CROSS_ZONES, FLAT_HTF, barsWithSignalClose(94), LONG, SHORT, { now });
+      expect(r.emitted).toHaveLength(1);
+      expect(r.suppressed).toHaveLength(0);
+    });
+  });
+
+  describe('merged set', () => {
+    it('emitted carries both families — uptick + cross on the same zone path', () => {
+      // Negative lead-in, cross up at i=3 (−2→3), then a real uptick at i=5
+      // (3→4, latch was never consumed — cross isn't part of the SM).
+      const dates = [...DATES, '2026-11-20', '2026-11-23'];
+      const z = zones([-1, -1, -2, 3, 3, 4], dates); // cross at i=3, uptick at i=5
+      const htf = zones([1, 1, 1, 1, 1, 1], dates);
+      const bars = dates.map((d) => bar(d, 106));
+      const r = detectZoneSignalDots(z, htf, bars, LONG, SHORT, { now: NOW });
+      expect(r.emitted).toHaveLength(2);
+      expect(r.emitted.map((p) => p.x)).toEqual([
+        new Date('2026-11-19T00:00:00Z'),
+        new Date('2026-11-23T00:00:00Z'),
+      ]);
+    });
+
+    it('emitted carries every passing candidate, index-sorted across families', () => {
+      const dates = [...DATES, '2026-11-20'];
+      const z = zones([1, -2, 2, 3, -4], dates); // short cross i=1, long cross i=2, uptick i=3, short cross i=4
+      const htf = zones([1, 1, 1, 1, 1], dates);
+      // ibs 0.8 everywhere: longs emit, the two short crosses suppress.
+      const bars = dates.map((d) => bar(d, 106));
+      const r = detectZoneSignalDots(z, htf, bars, LONG, SHORT, { now: NOW });
+      expect(r.emitted.map((p) => p.x)).toEqual([
+        new Date('2026-11-18T00:00:00Z'),
+        new Date('2026-11-19T00:00:00Z'),
+      ]);
+      expect(r.suppressed.map((p) => p.x)).toEqual([
+        new Date('2026-11-17T00:00:00Z'),
+        new Date('2026-11-20T00:00:00Z'),
+      ]);
+    });
+  });
+
+  describe('parity with the shared engines (#1726)', () => {
+    it('emitted/suppressed index sets equal uptick+zeroCross candidates through partitionByIbs', () => {
+      const zoneNums = [-1, -1, -2, 3, 3, 4];
+      const winNums = [1, 1, 1, 1, 1, 1];
+      const dates = [
+        '2026-11-16', '2026-11-17', '2026-11-18',
+        '2026-11-19', '2026-11-20', '2026-11-23',
+      ];
+      const zonePts = zoneNums.map((y, i) => ({ x: new Date(`${dates[i]}T00:00:00Z`), y }));
+      const winPts = winNums.map((y, i) => ({ x: new Date(`${dates[i]}T00:00:00Z`), y }));
+      // i=3 cross emits (ibs 0.8), i=5 uptick suppresses (ibs 0.2).
+      const closes = [100, 100, 100, 106, 100, 94];
+      const bars = closes.map((c, i) => bar(dates[i], c));
+      const ctx = { now: NOW, threshold: 0.5 };
+
+      const cands = [
+        ...detectZoneUptickCandidates(zoneNums, winNums, 'V1', 'D'),
+        ...detectZoneZeroCrossCandidates(zoneNums, 'V1', 'D'),
+      ].sort((a, b) => a.index - b.index);
+      const be = partitionByIbs(cands, bars, 'D', ctx);
+
+      const fe = detectZoneSignalDots(zonePts, winPts, bars, LONG, SHORT, ctx, 'V1');
+      const feEmittedIdx = fe.emitted.map((d) => dates.indexOf(d.x.toISOString().slice(0, 10)));
+      const feSuppIdx = fe.suppressed.map((d) => dates.indexOf(d.x.toISOString().slice(0, 10)));
+
+      expect(feEmittedIdx.sort()).toEqual(be.emitted.map((c) => c.index).sort());
+      expect(feSuppIdx.sort()).toEqual(be.suppressed.map((c) => c.index).sort());
+      expect(be.emitted.map((c) => c.index)).toEqual([3]);
+      expect(be.suppressed.map((c) => c.index)).toEqual([5]);
     });
   });
 });
@@ -185,6 +329,11 @@ describe('dots indicator params (#1679/#1680)', () => {
  * partition — composing the same two calls here is the honest parity check.
  * Zone-math parity is pinned too: the FE calculator delegates to the same
  * shared engine, so its emitted values must equal computeStZone's.
+ *
+ * Post-#1726 note: the FE emitter now mirrors the dotMarkers path
+ * (`generateZoneSignals` — uptick + zero-cross merged), so the BE side
+ * below composes the merged family, not the uptick-only st-signals
+ * records path (detectAllStTrendRiderSignals, #319).
  */
 
 describe('cross-surface parity (#1727)', () => {
@@ -208,20 +357,25 @@ describe('cross-surface parity (#1727)', () => {
 
     const ctx = { now: NOW, threshold: 0.5 };
 
-    // BE emit path — exactly what signal-detection.ts composes.
-    const cands = detectZoneUptickCandidates(zoneNums, winNums, 'V1', 'D');
+    // BE emit path — exactly what generateZoneSignals composes (merged,
+    // index-sorted): the +2→−1 flip at index 6 is a short cross; bar[6]
+    // has ibs 0.5 which emits for a short at T=0.5 (≤ bound inclusive).
+    const cands = [
+      ...detectZoneUptickCandidates(zoneNums, winNums, 'V1', 'D'),
+      ...detectZoneZeroCrossCandidates(zoneNums, 'V1', 'D'),
+    ].sort((a, b) => a.index - b.index);
     const be = partitionByIbs(cands, bars, 'D', ctx);
 
     // FE emitter path.
-    const fe = detectZoneUptickDots(zonePts, winPts, bars, LONG, SHORT, ctx, 'V1');
+    const fe = detectZoneSignalDots(zonePts, winPts, bars, LONG, SHORT, ctx, 'V1');
 
     const feEmittedIdx = fe.emitted.map((d) => dates.indexOf(d.x.toISOString().slice(0, 10)));
     const feSuppIdx = fe.suppressed.map((d) => dates.indexOf(d.x.toISOString().slice(0, 10)));
 
     expect(feEmittedIdx.sort()).toEqual(be.emitted.map((c) => c.index).sort());
     expect(feSuppIdx.sort()).toEqual(be.suppressed.map((c) => c.index).sort());
-    // And the sets are the ones we designed: 2 emitted, 4 + 7 suppressed.
-    expect(be.emitted.map((c) => c.index).sort()).toEqual([2]);
+    // And the sets are the ones we designed: 2 + 6 emitted, 4 + 7 suppressed.
+    expect(be.emitted.map((c) => c.index).sort()).toEqual([2, 6]);
     expect(be.suppressed.map((c) => c.index).sort()).toEqual([4, 7]);
   });
 

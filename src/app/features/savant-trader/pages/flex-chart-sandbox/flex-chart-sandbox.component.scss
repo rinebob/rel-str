@@ -19,6 +19,32 @@ app-flex-chart {
   gap: 16px;
   font-size: 0.85rem;
 
+  // Trend Rider dots params (#1726 QA) — one compact group per enabled
+  // option folded into the toolbar instead of a full-width strip.
+  .dots-params {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border: 1px solid var(--ds-border-strong);
+    border-radius: 4px;
+
+    .dots-tag {
+      font-weight: 600;
+      font-size: 0.72rem;
+    }
+
+    select {
+      font-size: 0.75rem;
+      padding: 1px 2px;
+    }
+
+    input[type='number'] {
+      width: 48px;
+      padding: 1px 3px;
+      font-size: 0.75rem;
+    }
+  }
 }
 
 .field {

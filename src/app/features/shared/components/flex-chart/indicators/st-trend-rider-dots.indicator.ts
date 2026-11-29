@@ -1,16 +1,19 @@
 /**
- * ST Trend Rider Uptick Dots — Main Chart Signal Overlay
+ * ST Trend Rider Signal Dots — Main Chart Signal Overlay
  *
- * Plots signal dots on the main price chart when a zone value upticks
- * for the first time during a long window open (or downticks during
- * a short window open). These are the ST Trend Rider entry markers.
+ * Plots signal dots on the main price chart for both Trend Rider
+ * families: zone upticks/downticks during a window open, and zero
+ * crosses. These are the ST Trend Rider entry markers.
  *
  * SIGNAL RULES (ST Trend Rider)
  * ------------------------------
- * Long (Zone V2 > 0): zone was falling/flat while already ≥ +1, then upticks once → signal.
- *   No repeat until zone falls or goes flat again, then upticks.
- * Short (Zone V2 < 0): zone was rising/flat while already ≤ -1, then downticks once → signal.
- *   No repeat until zone rises or goes flat again, then downticks.
+ * Uptick family — Long (Zone V2 > 0): zone was falling/flat while already
+ *   ≥ +1, then upticks once → signal. No repeat until zone falls or goes
+ *   flat again, then upticks.
+ *   Short (Zone V2 < 0): zone was rising/flat while already ≤ -1, then
+ *   downticks once → signal. No repeat until zone rises or goes flat.
+ * Zero-cross family — a sign flip emits once on the flip bar; no state
+ *   machine, no re-fire.
  *
  * SHARED ENGINE (#1727)
  * ---------------------
@@ -43,7 +46,11 @@
 
 import type { IndicatorOption, PriceBar } from '../flex-chart.types';
 import { StIndicator } from '../flex-chart.types';
-import { detectZoneUptickCandidates, type ZoneSignalCandidate } from '@st/signal-detect';
+import {
+  detectZoneUptickCandidates,
+  detectZoneZeroCrossCandidates,
+  type ZoneSignalCandidate,
+} from '@st/signal-detect';
 import { partitionByIbs, type IbsBarLike, type IbsFilterContext } from '@st/signal-filter';
 
 // =============================================================================
@@ -79,7 +86,7 @@ const UPTICK_DOTS_IBS_PARAMS: IndicatorOption['params'] = [
 
 export const ST_ZONE_V1_UPTICK_DOTS_INDICATOR: IndicatorOption = {
   id: 'st-zone-v1-uptick-dots',
-  label: 'ST Trend Rider V1',
+  label: 'ST Trend Rider V1 Dots',
   type: StIndicator.ZONE_UPTICK_DOTS,
   defaultPane: 'overlay',
   params: [...UPTICK_DOTS_IBS_PARAMS],
@@ -90,7 +97,7 @@ export const ST_ZONE_V1_UPTICK_DOTS_INDICATOR: IndicatorOption = {
 
 export const ST_ZONE_V2_UPTICK_DOTS_INDICATOR: IndicatorOption = {
   id: 'st-zone-v2-uptick-dots',
-  label: 'ST Trend Rider V2',
+  label: 'ST Trend Rider V2 Dots',
   type: StIndicator.ZONE_UPTICK_DOTS,
   defaultPane: 'overlay',
   params: [...UPTICK_DOTS_IBS_PARAMS],
@@ -109,10 +116,12 @@ export interface UptickDotPoint {
   color: string;
 }
 
-/** #1679 — emitted/suppressed partition of detected uptick dots. Emitted
- *  dots render exactly as the legacy flat list did; suppressed points are
- *  IBS-rejected candidates carrying identical placement math — consumers
- *  render them as ghosts when the marker-visibility state admits them. */
+/** #1679/#1726 — emitted/suppressed partition of detected signal dots
+ *  (uptick + zero-cross merged, mirroring BE `generateZoneSignals`).
+ *  Emitted dots render exactly as the legacy flat list did; suppressed
+ *  points are IBS-rejected candidates carrying identical placement math —
+ *  consumers render them as ghosts when the marker-visibility state
+ *  admits them. */
 export interface UptickDotResult {
   emitted: UptickDotPoint[];
   suppressed: UptickDotPoint[];
@@ -165,7 +174,7 @@ interface DotPlacementContext {
   atr: number[];
 }
 
-/** Build the bar lookup map and ATR array used by uptick dot detection. */
+/** Build the bar lookup map and ATR array used by signal dot detection. */
 function buildDotPlacementContext(bars: PriceBar[]): DotPlacementContext {
   const barMap = new Map<number, { bar: PriceBar; idx: number }>();
   bars.forEach((bar, idx) => barMap.set(bar.x.getTime(), { bar, idx }));
@@ -179,6 +188,12 @@ function buildDotPlacementContext(bars: PriceBar[]): DotPlacementContext {
  * Emitter over the shared engine: zone/HTF series → candidates
  * (@st/signal-detect) → IBS partition (@st/signal-filter) → dot placement.
  *
+ * Merged-family composition (#1726): uptick + zero-cross candidates,
+ * matching the BE `generateZoneSignals` composition — `dotMarkers.zoneV*`
+ * on D/W surfaces carries both families in one set, so the sandbox 2D
+ * view emits the same merged set for signal-set parity. Zero-cross
+ * simply doesn't use the window input.
+ *
  * @param ltfZoneData  - LTF zone indicator output (V1 or V2)
  * @param htfZoneData  - Zone V2 data for the same timeframe window check
  * @param ltfBars      - LTF price bars
@@ -189,7 +204,7 @@ function buildDotPlacementContext(bars: PriceBar[]): DotPlacementContext {
  * @returns            - `{ emitted, suppressed }` — identical placement math,
  *                       suppressed = IBS-rejected candidates for ghost rendering
  */
-export function detectZoneUptickDots(
+export function detectZoneSignalDots(
   ltfZoneData: { x: Date; y: number }[],
   htfZoneData: { x: Date; y: number }[],
   ltfBars: PriceBar[],
@@ -236,7 +251,10 @@ export function detectZoneUptickDots(
   // 'D' is deliberate for any bar granularity fed here (incl. sandbox
   // TWO_DAY bars): daily availability semantics apply — the filter answers
   // "is this bar's IBS meaningful yet", not "what timeframe produced it".
-  const candidates = detectZoneUptickCandidates(zoneNums, windowNums, version, 'D');
+  const candidates = [
+    ...detectZoneUptickCandidates(zoneNums, windowNums, version, 'D'),
+    ...detectZoneZeroCrossCandidates(zoneNums, version, 'D'),
+  ].sort((a, b) => a.index - b.index);
   const { emitted, suppressed } = partitionByIbs(candidates, zoneBars, 'D', ibs);
 
   const toDot = (c: ZoneSignalCandidate): UptickDotPoint | null => {
