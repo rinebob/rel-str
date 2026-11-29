@@ -258,6 +258,10 @@ export enum CallableName {
   RESOLVE_LIFECYCLE_ISSUE = 'resolveLifecycleIssue',
   /** Screenshot capture: spec → SVG+PNG artifacts in the default bucket (#746) */
   CAPTURE_CHART_SNAPSHOT = 'captureChartSnapshot',
+  /** SA IV data: per-symbol daily iv30 series (#1737/#1785) */
+  GET_IV_METRICS = 'getIvMetrics',
+  /** SA IV data: cross-symbol latest-rank snapshot (#1737/#1785) */
+  GET_IV_RANK = 'getIvRank',
 }
 
 /** Top-level Firestore collections used by the FE. */

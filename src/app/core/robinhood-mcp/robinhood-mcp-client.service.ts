@@ -34,6 +34,7 @@ import {
   PositionsPage,
   OrderState,
   OrderType,
+  EarningsResult,
   PnlTrade,
   PnlTradeHistory,
   PnlTradeSpan,
@@ -690,6 +691,61 @@ export class RobinhoodMcpClient {
       })),
       nextCursor: String(data['next_cursor'] ?? ''),
     };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Earnings results — get_earnings_results (#1797, IV metrics UI markers)
+  // ---------------------------------------------------------------------------
+
+  /** Trailing ~8 quarters + upcoming earnings for one symbol — drives
+   *  the chart-view earnings markers. Read-gated tool; one symbol per
+   *  call (the market-wide calendar is a different tool). */
+  async getEarningsResults(symbol: string): Promise<EarningsResult[]> {
+    const result = await this.mcp.executeTool('get_earnings_results', {
+      args: { symbol },
+    });
+    if (!result.success) {
+      throw new RobinhoodMcpError(result.error, 'get_earnings_results', result.category);
+    }
+    if (result.toolError) {
+      throw new RobinhoodMcpError(result.toolError, 'get_earnings_results', ToolExecutionErrorCategory.MCP);
+    }
+
+    const data = this.extractNested(result.parsed, 'data');
+    const raw = Array.isArray(data['results']) ? (data['results'] as Record<string, unknown>[]) : [];
+    const results: EarningsResult[] = [];
+    for (const r of raw) {
+      const eps = (r['eps'] ?? {}) as Record<string, unknown>;
+      const report = (r['report'] ?? {}) as Record<string, unknown>;
+      const date = typeof report['date'] === 'string' ? report['date'] : '';
+      const timing = report['timing'];
+      if (!date || (timing !== 'am' && timing !== 'pm')) {
+        // Skip malformed rows rather than fabricating placement data —
+        // but never silently (normalizeOrders precedent): a marker needs
+        // a real date and a known timing; an unrecognized timing would
+        // otherwise land the marker on the wrong bar.
+        console.warn(
+          `Skipped malformed earnings row for ${symbol}: ` +
+            (!date ? 'missing report.date' : `unrecognized report.timing '${String(timing)}'`),
+        );
+        continue;
+      }
+      results.push({
+        symbol: String(r['symbol'] ?? symbol),
+        year: this.toNumber(r['year']),
+        quarter: this.toNumber(r['quarter']),
+        eps: {
+          estimate: this.toNumber(eps['estimate']),
+          actual: this.toNumber(eps['actual']),
+        },
+        report: {
+          date,
+          timing,
+          verified: report['verified'] === true,
+        },
+      });
+    }
+    return results;
   }
 
   // ---------------------------------------------------------------------------

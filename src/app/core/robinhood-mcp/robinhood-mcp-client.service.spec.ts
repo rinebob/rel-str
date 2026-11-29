@@ -2650,4 +2650,127 @@ describe('RobinhoodMcpClient', () => {
       ).rejects.toThrow(RobinhoodMcpError);
     });
   });
+
+  // ===========================================================================
+  // getEarningsResults (#1797 — IV metrics UI earnings markers)
+  // ===========================================================================
+
+  describe('getEarningsResults (#1797)', () => {
+    it('calls get_earnings_results with {symbol} and maps the results array', async () => {
+      mockResolve({
+        success: true,
+        parsed: {
+          data: {
+            results: [
+              {
+                symbol: 'NFLX',
+                year: 2025,
+                quarter: 1,
+                eps: { estimate: '0.572000', actual: '0.661000' },
+                report: { date: '2025-04-17', timing: 'pm', verified: true },
+              },
+              {
+                symbol: 'NFLX',
+                year: 2025,
+                quarter: 4,
+                eps: { estimate: '0.900000', actual: null },
+                report: { date: '2025-10-16', timing: 'am', verified: false },
+              },
+            ],
+          },
+        },
+        redacted: {},
+        tool: 'get_earnings_results',
+      });
+
+      const rows = await client.getEarningsResults('NFLX');
+
+      expect(mcp.executeTool).toHaveBeenCalledWith('get_earnings_results', {
+        args: { symbol: 'NFLX' },
+      });
+      expect(rows).toEqual([
+        {
+          symbol: 'NFLX',
+          year: 2025,
+          quarter: 1,
+          eps: { estimate: 0.572, actual: 0.661 },
+          report: { date: '2025-04-17', timing: 'pm', verified: true },
+        },
+        {
+          symbol: 'NFLX',
+          year: 2025,
+          quarter: 4,
+          eps: { estimate: 0.9, actual: null },
+          report: { date: '2025-10-16', timing: 'am', verified: false },
+        },
+      ]);
+    });
+
+    it('returns [] when data.results is absent — a symbol with no earnings is not an error', async () => {
+      mockResolve({ success: true, parsed: { data: {} }, redacted: {}, tool: 'get_earnings_results' });
+
+      await expect(client.getEarningsResults('ZZZT')).resolves.toEqual([]);
+    });
+
+    it('throws RobinhoodMcpError on transport failure', async () => {
+      mockFailure('upstream down');
+
+      await expect(client.getEarningsResults('NFLX')).rejects.toThrow('upstream down');
+    });
+
+    it('throws RobinhoodMcpError on an MCP envelope toolError', async () => {
+      mockResolve({
+        success: true,
+        toolError: 'symbol not found',
+        parsed: {},
+        redacted: {},
+        tool: 'get_earnings_results',
+      });
+
+      await expect(client.getEarningsResults('NFLX')).rejects.toThrow('symbol not found');
+    });
+
+    it('skips malformed rows with a warn — a marker needs a real date and known timing', async () => {
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      mockResolve({
+        success: true,
+        parsed: {
+          data: {
+            results: [
+              // Missing report.date — cannot place the marker.
+              { symbol: 'NFLX', year: 2025, quarter: 2, report: { timing: 'pm' } },
+              // Unrecognized timing — placement would land on the wrong bar.
+              {
+                symbol: 'NFLX', year: 2025, quarter: 3,
+                report: { date: '2025-07-17', timing: 'midday' },
+              },
+              // Missing year/quarter stay null — label data, not fabricated 0.
+              {
+                symbol: 'NFLX',
+                report: { date: '2025-10-16', timing: 'am', verified: false },
+              },
+            ],
+          },
+        },
+        redacted: {},
+        tool: 'get_earnings_results',
+      });
+
+      const rows = await client.getEarningsResults('NFLX');
+
+      expect(rows).toEqual([
+        {
+          symbol: 'NFLX',
+          year: null,
+          quarter: null,
+          eps: { estimate: null, actual: null },
+          report: { date: '2025-10-16', timing: 'am', verified: false },
+        },
+      ]);
+      expect(warn).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('missing report.date'));
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("unrecognized report.timing 'midday'"));
+      warn.mockRestore();
+    });
+  });
 });

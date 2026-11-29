@@ -277,6 +277,36 @@ export interface PnlTradeHistory {
 }
 
 // ---------------------------------------------------------------------------
+// Earnings results (#1797 — IV metrics UI earnings markers)
+// ---------------------------------------------------------------------------
+
+/** When the report hits the tape relative to that day's session — 'am'
+ *  reports before the open (crush lands on the report bar), 'pm' after
+ *  the close (crush lands on the next bar). */
+export type EarningsTiming = 'am' | 'pm';
+
+/** One quarterly earnings entry from `get_earnings_results`. */
+export interface EarningsResult {
+  symbol: string;
+  /** Wire year/quarter, nullable — absent stays null (no fabricated 0);
+   *  label-only data, the marker places on report.date. */
+  year: number | null;
+  quarter: number | null;
+  /** EPS values arrive as decimal strings on the wire; null actual =
+   *  the quarter hasn't reported yet (upcoming). */
+  eps: {
+    estimate: number | null;
+    actual: number | null;
+  };
+  report: {
+    /** Report date, YYYY-MM-DD. */
+    date: string;
+    timing: EarningsTiming;
+    verified: boolean;
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Error
 // ---------------------------------------------------------------------------
 
