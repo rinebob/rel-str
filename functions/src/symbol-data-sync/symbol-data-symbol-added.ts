@@ -23,26 +23,50 @@ import {
   getRunDatePT,
   getRunIdPT,
 } from '../common/pt-date-utils';
-import { syncSymbolToSymbolData } from './symbol-data-backfill';
+import { syncSymbolToSymbolData, type SyncResult } from './symbol-data-backfill';
 import { db, FieldValue } from '../firebase-admin-init';
 import {
   DEFAULT_SYMBOL_LIST_NAME,
   ST_SYMBOLS_ROOT,
   ST_SYMBOL_LISTS_ROOT,
   StSymbol,
+  StSymbolPatch,
 } from '../common/st-collections';
 import { fetchAndWriteSymbolOverview } from '../common/st-overview-helper';
-import { decodeSymbolAddedMessage, normalizeSource } from '../common/st-symbol-added-helpers';
+import {
+  decodeSymbolAddedMessage,
+  normalizeSource,
+  type SymbolAddedPayloadV1,
+} from '../common/st-symbol-added-helpers';
 
 /** Deadline for the single-symbol ST run triggered after onboarding. */
 const RUN_DEADLINE_MINUTES = 30;
 
 /** Add a symbol to the NEW inbox list (triaged by the user, not auto-filed).
- *  Writes st-symbol-lists only (#1008; legacy twin dropped in #1013). */
+ *  Writes st-symbol-lists only (#1008; legacy twin dropped in #1013).
+ *
+ *  The NEW-landing invariant lives HERE (#1779): re-reads the symbol doc
+ *  and skips the write when it carries a `promotion` marker — any status
+ *  means the user already filed the symbol via promoteToTracked. Gating
+ *  at the write leg (not just the consumer's read) closes the
+ *  promote-publish race where the marker lands between the consumer's
+ *  doc read and this call, and covers non-consumer callers
+ *  (replay-missing-symbols). One extra doc read per onboarded symbol —
+ *  publishes are rare enough that the read is cheap insurance. */
 export async function addSymbolToDefaultList(
   symbol: string,
   firestoreDb: Firestore = db,
 ): Promise<void> {
+  const snap = await firestoreDb.collection(ST_SYMBOLS_ROOT).doc(symbol).get();
+  const existing = snap.data() as Partial<StSymbol> | undefined;
+  if (existing?.promotion != null) {
+    logger.info('symbol_data_symbol_added_new_landing_skipped', {
+      symbol,
+      priorStatus: existing.promotion.status,
+      leg: 'list-write',
+    });
+    return;
+  }
   const payload = {
     name: DEFAULT_SYMBOL_LIST_NAME,
     symbols: FieldValue.arrayUnion(symbol),
@@ -72,13 +96,172 @@ async function triggerSymbolAddedRun(symbol: string): Promise<void> {
   logger.info('symbol_data_symbol_added_agent_run_enqueued', { symbol, runId, marketDate });
 }
 
+/** Outcome of processing one symbol from a partner-symbol-added publish. */
+export interface AddedSymbolResult {
+  symbol: string;
+  ok: boolean;
+  error?: string;
+}
+
+/** Dep seams for the per-symbol path — Firestore read/write, the history
+ *  backfill, and the three best-effort follow-ups (#1779 test seam). */
+export interface AddedSymbolDeps {
+  readSymbol: (symbol: string) => Promise<Partial<StSymbol> | undefined>;
+  writeSymbol: (symbol: string, doc: StSymbolPatch) => Promise<void>;
+  syncSymbol: (symbol: string, force: boolean) => Promise<Omit<SyncResult, 'symbol'>>;
+  addToNewList: (symbol: string) => Promise<void>;
+  writeOverview: (symbol: string) => Promise<void>;
+  triggerRun: (symbol: string) => Promise<void>;
+}
+
+/** Production wiring — real Firestore + real follow-ups. Exported so the
+ *  verify script can exercise the seam against prod. */
+export function prodAddedSymbolDeps(firestoreDb: Firestore = db): AddedSymbolDeps {
+  return {
+    readSymbol: async (symbol) => {
+      const snap = await firestoreDb.collection(ST_SYMBOLS_ROOT).doc(symbol).get();
+      return snap.data() as Partial<StSymbol> | undefined;
+    },
+    writeSymbol: (symbol, doc) =>
+      firestoreDb.collection(ST_SYMBOLS_ROOT).doc(symbol)
+        .set(doc, { merge: true }).then(() => undefined),
+    syncSymbol: (symbol, force) => syncSymbolToSymbolData(symbol, force),
+    addToNewList: (symbol) => addSymbolToDefaultList(symbol, firestoreDb),
+    writeOverview: (symbol) => fetchAndWriteSymbolOverview(symbol).then(() => undefined),
+    triggerRun: (symbol) => triggerSymbolAddedRun(symbol),
+  };
+}
+
+/**
+ * Process one symbol from a partner-symbol-added publish.
+ *
+ *   1. Runs a full backfill into symbol-data.
+ *   2. Enables the symbol for ST scanning.
+ *   3. Adds the symbol to the NEW inbox list — UNLESS its st-symbols doc
+ *      carries a `promotion` marker (#1779): any promotion.status means
+ *      the user already filed the symbol via promoteToTracked, so NEW
+ *      landing would create a dual exclusive-list membership. The gate
+ *      keys on our own doc marker, not the publish's `source` —
+ *      `normalizeSource` maps missing/unknown sources to MANUAL_ADD, so
+ *      source alone can't distinguish an SA-initiated add.
+ *   4. Stamps `promotion.status:'enrolled'` on the upgrade when a marker
+ *      is present (requestedAt carried for audit; stale rejectReason
+ *      dropped — SA published, the rejection is moot).
+ *   5. Fetches company overview + triggers a single-symbol ST run.
+ */
+export async function handleAddedSymbol(
+  symbol: string,
+  body: SymbolAddedPayloadV1,
+  deps: AddedSymbolDeps,
+): Promise<AddedSymbolResult> {
+  try {
+    const result = await deps.syncSymbol(symbol, true);
+    logger.info('symbol_data_symbol_added_processed', {
+      symbol,
+      status: result.status,
+      dailyCount: result.dailyCount,
+      weeklyCount: result.weeklyCount,
+      monthlyCount: result.monthlyCount,
+      error: result.error,
+    });
+
+    if (result.status !== 'ok') {
+      return { symbol, ok: false, error: result.error ?? 'backfill not ok' };
+    }
+
+    // Create/enable the symbol with the same doc shape as the seed path.
+    // Preserve an existing createdAt so a redelivery cannot reset it.
+    // Non-transactional read-then-write (accepted, same as the promote
+    // callable's dedupe): a promoteToTracked write landing between this
+    // read and the NEW-list leg is absorbed by the marker-aware gate
+    // inside addSymbolToDefaultList — the worst outcome is an un-stamped
+    // 'pending' marker, self-healed by the 15-min lease on re-promote.
+    const existingData = await deps.readSymbol(symbol);
+    const normalized = normalizeSource(body.source);
+    if (body.source && normalized !== body.source) {
+      logger.warn('symbol_data_symbol_added_source_normalized', {
+        symbol,
+        original: body.source,
+        source: normalized,
+      });
+    }
+
+    const symbolDoc: StSymbolPatch = {
+      symbol,
+      enabled: true,
+      // Preserve the doc's provenance — a promotion doc's 'manual-add'
+      // must not be rewritten by the publish's (possibly absent) source.
+      source: existingData?.source ?? normalized,
+    };
+    if (!existingData?.createdAt) {
+      symbolDoc.createdAt = body.addedAtUTC || new Date().toISOString();
+    }
+
+    // NEW-landing gate (#1779): a promotion marker means the user already
+    // filed the symbol into PRIMARY/SECONDARY — skip the NEW list write
+    // and stamp enrolled so the marker stops gating future publishes.
+    const promotion = existingData?.promotion;
+    const gate = promotion != null;
+    if (gate) {
+      symbolDoc.promotion = {
+        // Fallback: a malformed marker without requestedAt keeps a real
+        // audit timestamp (ignoreUndefinedProperties would silently drop
+        // the key, leaving an enrolled stamp with no provenance).
+        requestedAt: promotion.requestedAt ?? body.addedAtUTC,
+        status: 'enrolled',
+        // merge:true deep-merges the promotion map — the delete sentinel
+        // is the only way to drop a stale rejectReason.
+        rejectReason: FieldValue.delete(),
+      };
+      logger.info('symbol_data_symbol_added_new_landing_skipped', {
+        symbol,
+        priorStatus: promotion.status,
+      });
+    }
+    await deps.writeSymbol(symbol, symbolDoc);
+
+    // Best-effort follow-up steps: list add, overview fetch, and run trigger
+    // can run in parallel once the symbol doc exists.
+    const followUps: Array<Promise<void>> = [];
+    if (!gate) {
+      followUps.push(
+        deps.addToNewList(symbol)
+          .then(() => {
+            logger.info('symbol_data_symbol_added_new_landed', { symbol });
+          })
+          .catch((err) => {
+            logger.warn('symbol_data_symbol_added_list_failed', { symbol, error: err?.message });
+          }),
+      );
+    }
+    followUps.push(
+      deps.writeOverview(symbol).catch((err) => {
+        logger.warn('symbol_data_symbol_added_overview_failed', { symbol, error: err?.message });
+      }),
+      deps.triggerRun(symbol).catch((err) => {
+        logger.warn('symbol_data_symbol_added_run_failed', { symbol, error: err?.message });
+      }),
+    );
+    await Promise.all(followUps);
+
+    return { symbol, ok: true };
+  } catch (err: any) {
+    logger.error('symbol_data_symbol_added_error', {
+      symbol,
+      error: err?.message,
+    });
+    return { symbol, ok: false, error: err?.message };
+  }
+}
+
 /**
  * Pub/Sub consumer for partner-symbol-added messages.
  *
  * For each symbol in the payload:
  *   1. Runs a full backfill into symbol-data.
  *   2. Enables the symbol for ST scanning.
- *   3. Adds the symbol to the NEW inbox list.
+ *   3. Adds the symbol to the NEW inbox list (skipped when the doc carries
+ *      a promotion marker — the user already filed it).
  *   4. Fetches company overview so the symbol is reviewable right away.
  *   5. Creates a one-symbol ST run and enqueues the worker task so the
  *      symbol is immediately reviewable.
@@ -115,70 +298,9 @@ export const processSymbolAdded = onMessagePublished(
       attributes,
     });
 
+    const deps = prodAddedSymbolDeps();
     const results = await Promise.all(
-      symbols.map(async (symbol) => {
-        try {
-          const result = await syncSymbolToSymbolData(symbol, true);
-          logger.info('symbol_data_symbol_added_processed', {
-            symbol,
-            status: result.status,
-            dailyCount: result.dailyCount,
-            weeklyCount: result.weeklyCount,
-            monthlyCount: result.monthlyCount,
-            error: result.error,
-          });
-
-          if (result.status !== 'ok') {
-            return { symbol, ok: false, error: result.error ?? 'backfill not ok' };
-          }
-
-          // Create/enable the symbol with the same doc shape as the seed path.
-          // Preserve an existing createdAt so a redelivery cannot reset it.
-          const symbolDocRef = db.collection(ST_SYMBOLS_ROOT).doc(symbol);
-          const existingSnap = await symbolDocRef.get();
-          const existingData = existingSnap.data() as Partial<StSymbol> | undefined;
-          const source = normalizeSource(body.source);
-          if (body.source && source !== body.source) {
-            logger.warn('symbol_data_symbol_added_source_normalized', {
-              symbol,
-              original: body.source,
-              source,
-            });
-          }
-
-          const symbolDoc: Partial<StSymbol> = {
-            symbol,
-            enabled: true,
-            source,
-          };
-          if (!existingData?.createdAt) {
-            symbolDoc.createdAt = body.addedAtUTC || new Date().toISOString();
-          }
-          await symbolDocRef.set(symbolDoc, { merge: true });
-
-          // Best-effort follow-up steps: list add, overview fetch, and run trigger
-          // can run in parallel once the symbol doc exists.
-          await Promise.all([
-            addSymbolToDefaultList(symbol).catch((err) => {
-              logger.warn('symbol_data_symbol_added_list_failed', { symbol, error: err?.message });
-            }),
-            fetchAndWriteSymbolOverview(symbol).catch((err) => {
-              logger.warn('symbol_data_symbol_added_overview_failed', { symbol, error: err?.message });
-            }),
-            triggerSymbolAddedRun(symbol).catch((err) => {
-              logger.warn('symbol_data_symbol_added_run_failed', { symbol, error: err?.message });
-            }),
-          ]);
-
-          return { symbol, ok: true };
-        } catch (err: any) {
-          logger.error('symbol_data_symbol_added_error', {
-            symbol,
-            error: err?.message,
-          });
-          return { symbol, ok: false, error: err?.message };
-        }
-      }),
+      symbols.map((symbol) => handleAddedSymbol(symbol, body, deps)),
     );
 
     const okCount = results.filter((r) => r.ok).length;
