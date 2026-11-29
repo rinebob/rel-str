@@ -23,6 +23,12 @@
     background: var(--mat-sys-primary-container);
     color: var(--mat-sys-on-primary-container);
   }
+
+  // #1761 — the chart cursor snapped onto this row's bar. Inset accent
+  // ring rather than a background so it doesn't fight the checked fill.
+  &.bar-hit {
+    box-shadow: inset 0 0 0 1.5px var(--ds-accent);
+  }
 }
 
 .occ-check {

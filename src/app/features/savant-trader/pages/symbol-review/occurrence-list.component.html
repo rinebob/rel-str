@@ -3,7 +3,7 @@
     @if (dividerIndex() > 0 && i === dividerIndex()) {
       <li class="visit-divider"><span>new since last visit</span></li>
     }
-    <li class="occ-row" [class.checked]="occ.checked">
+    <li class="occ-row" [class.checked]="occ.checked" [class.bar-hit]="highlightedIds().has(occ.occurrenceId)">
       <label class="occ-check" [class.pending]="isPending(occ)" [class.non-mintable]="!occ.mintable">
         @if (occ.mintable) {
           <input

@@ -6,7 +6,7 @@ import { SignalDetailComponent } from './signal-detail.component';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { ChartToolbarComponent } from '../chart-toolbar/chart-toolbar.component';
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
-import type { FlexChartConfig, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, ChartRange, FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
@@ -47,6 +47,8 @@ class MockFlexChartComponent {
   crosshairPriceChange = output<number | null>();
   height = input<string>('400px');
   dotHover = input<boolean>(false);
+  snapToBar = input<boolean>(false);
+  barSnap = output<FlexChartBarSnap | null>();
 }
 
 @Component({
@@ -200,6 +202,24 @@ describe('SignalDetailComponent — log scale toggle', () => {
     fixture.detectChanges();
     charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
     expect(charts.map((c) => c.componentInstance.dotHover())).toEqual([true]);
+  });
+
+  // #1761 — snap mode + snapped-bar identity pass through to every chart
+  // so the host pane sees bar-snaps regardless of layout.
+  it('forwards snapToBar + barSnap to every chart instance (#1761)', () => {
+    fixture.componentRef.setInput('snapToBar', true);
+    fixture.detectChanges();
+    const charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
+    expect(charts.map((c) => c.componentInstance.snapToBar())).toEqual([true, true, true]);
+
+    const emitted: unknown[] = [];
+    component.barSnap.subscribe((v: unknown) => emitted.push(v));
+    const snap: FlexChartBarSnap = { index: 3, date: '2026-01-04', interval: BarsInterval.DAILY };
+    charts[0].componentInstance.barSnap.emit(snap);
+    expect(emitted).toEqual([snap]);
+
+    charts[0].componentInstance.barSnap.emit(null);
+    expect(emitted[1]).toBeNull();
   });
 
   // Per-chart range state (#1622): each chart owns its ChartRange; setRange

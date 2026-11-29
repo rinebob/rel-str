@@ -23,6 +23,8 @@ import type {
 } from '@paper-trading/contracts';
 import type { DotMarker, SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
 import type { SignalReviewCandidate } from '../../stores/signal-review.store';
+import type { FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
+import { BarsInterval } from '../../../../core/models/partner.types';
 
 /** Decorator-based mock (AGENTS.md — signal input()/output() breaks
  *  jest-preset-angular mock hoisting). Declares the inputs the page
@@ -35,6 +37,8 @@ class MockSignalDetailComponent {
   @Input() symbolCount = 0;
   @Input() showToolbar = true;
   @Input() dotHover = false;
+  @Input() snapToBar = false;
+  @Output() barSnap = new EventEmitter<FlexChartBarSnap | null>();
 }
 
 /** Mock for the page-level toolbar strip (#1751 QA) — the page binds the
@@ -368,6 +372,49 @@ describe('SymbolReviewComponent', () => {
     // embedded stack's own toolbar stays suppressed (chart-view pattern).
     expect(d!.showToolbar).toBe(false);
     expect(d!.dotHover).toBe(true);
+    expect(d!.snapToBar).toBe(true);
+  });
+
+  // #1761 — the detail's barSnap feed maps the snapped bar's date onto
+  // occurrence rows; every occurrence on the bar flags .bar-hit.
+  it('flags occurrence rows on the snapped bar and clears on null', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([
+      occ({ occurrenceId: 'o-0', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o-1', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o-2', signalBarDate: '2026-11-10' }),
+    ]);
+    dividerIndex.set(3);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.barSnap.emit({ index: 5, date: '2026-11-14', interval: BarsInterval.DAILY });
+    fixture.detectChanges();
+
+    const hits = fixture.debugElement.queryAll(By.css('.occ-row.bar-hit'));
+    expect(hits).toHaveLength(2);
+    expect(fixture.debugElement.queryAll(By.css('.occ-row'))[2]
+      .nativeElement.classList.contains('bar-hit')).toBe(false);
+
+    detail()!.barSnap.emit(null);
+    fixture.detectChanges();
+    expect(fixture.debugElement.queryAll(By.css('.occ-row.bar-hit'))).toHaveLength(0);
+  });
+
+  it('ignores non-daily snaps — the list is daily-grain', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ({ signalBarDate: '2026-11-14' })]);
+    dividerIndex.set(1);
+    await setup();
+    fixture.detectChanges();
+
+    // A weekly bar's anchor date coinciding with a signal date must not
+    // flag a row the cursor isn't meaningfully on.
+    detail()!.barSnap.emit({ index: 5, date: '2026-11-14', interval: BarsInterval.WEEKLY });
+    fixture.detectChanges();
+    expect(fixture.debugElement.queryAll(By.css('.occ-row.bar-hit'))).toHaveLength(0);
   });
 
   it('renders the page-level toolbar strip bound to the page toolbar state', async () => {

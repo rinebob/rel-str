@@ -46,6 +46,10 @@ import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
 import { computedOccurrences } from './computed-occurrences';
 import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
+import type { FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
+import { BarsInterval } from '../../../../core/models/partner.types';
+
+const EMPTY_OCC_SET: ReadonlySet<string> = new Set<string>();
 
 @Component({
   selector: 'app-symbol-review',
@@ -65,6 +69,23 @@ export class SymbolReviewComponent implements OnInit {
   /** The suppressed-set opt-in (#1759) — emitted candidates list by
    *  default; IBS-filtered candidates appear flagged when enabled. */
   readonly showSuppressed = signal(false);
+
+  /** The bar the chart cursor snapped to (#1761) — YYYY-MM-DD from
+   *  `barSnap`, null when the pointer leaves the charts. */
+  readonly snappedBarDate = signal<string | null>(null);
+
+  /** Occurrence rows on the snapped bar — every signal sharing the bar
+   *  highlights (#1761 AC4). Emits a fresh Set so the list's
+   *  scroll-into-view effect re-fires on each new bar. */
+  readonly highlightedOccurrenceIds = computed<ReadonlySet<string>>(() => {
+    const d = this.snappedBarDate();
+    if (!d) return EMPTY_OCC_SET;
+    return new Set(
+      this.store.occurrences()
+        .filter((o) => o.signalBarDate === d)
+        .map((o) => o.occurrenceId),
+    );
+  });
 
   /** The selected symbol's indicator response — the same cache key the
    *  embedded signal-detail reads (shared fetch via chartStore.loadCharts,
@@ -132,5 +153,15 @@ export class SymbolReviewComponent implements OnInit {
 
   onToggle(occ: SignalReviewComputedOccurrence): void {
     void this.store.toggle(occ.occurrenceId);
+  }
+
+  /** Chart snap feed (#1761) — the bar's own date string or null when
+   *  the pointer leaves; `highlightedOccurrenceIds` maps it to rows.
+   *  Daily-grain only: the list's occurrences are daily dotMarker dates,
+   *  so a W/M bar's anchor date would join coincidentally at best. */
+  onBarSnap(snap: FlexChartBarSnap | null): void {
+    this.snappedBarDate.set(
+      snap?.interval === BarsInterval.DAILY ? snap.date : null,
+    );
   }
 }

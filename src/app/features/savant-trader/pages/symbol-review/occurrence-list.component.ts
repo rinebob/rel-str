@@ -21,11 +21,16 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  afterRenderEffect,
+  inject,
   input,
   output,
 } from '@angular/core';
 
 import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
+
+const EMPTY_SET: ReadonlySet<string> = new Set<string>();
 
 @Component({
   selector: 'app-occurrence-list',
@@ -35,8 +40,13 @@ import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
   styleUrl: './occurrence-list.component.scss',
 })
 export class OccurrenceListComponent {
+  private readonly el = inject(ElementRef);
+
   /** Newest-first joined computed rows from the store. */
   readonly occurrences = input.required<SignalReviewComputedOccurrence[]>();
+  /** Occurrence ids on the bar the chart cursor snapped to — matching
+   *  rows flag `.bar-hit` and the first scrolls into view (#1761). */
+  readonly highlightedIds = input<ReadonlySet<string>>(EMPTY_SET);
   /** Count of "new" rows — the divider sits before this index. */
   readonly dividerIndex = input.required<number>();
   /** Per-row in-flight toggles, keyed by occurrenceId. */
@@ -45,6 +55,18 @@ export class OccurrenceListComponent {
   readonly rowErrors = input<Record<string, string>>({});
   /** Emits the tapped row — the page forwards its id to the store. */
   readonly toggle = output<SignalReviewComputedOccurrence>();
+
+  constructor() {
+    // Scroll the first flagged row into view when the highlight set
+    // lands — the `.bar-hit` class is the single source of truth, so
+    // the only dep is the set itself (occurrence-list rebuilds don't
+    // re-scroll). `block:'nearest'` is a no-op when already visible.
+    afterRenderEffect(() => {
+      this.highlightedIds();
+      const row = this.el.nativeElement.querySelector('.occ-row.bar-hit');
+      (row as HTMLElement | null)?.scrollIntoView?.({ block: 'nearest' });
+    });
+  }
 
   /** Confirmed toggles own the checkbox: a native click flips the DOM
    *  immediately, but the store only patches `checked` on the server's

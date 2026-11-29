@@ -25,7 +25,7 @@ import type { ChartDataset } from '../../../heatmap-chart/heatmap-chart.types';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
-import type { FlexChartConfig, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, FlexChartBarSnap, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
 import {
@@ -192,12 +192,19 @@ export class SignalDetailComponent {
    *  pointer cursor + marker emphasis while the pointer is over a dot
    *  (symbol-review pane, #1751). Off elsewhere. */
   dotHover = input(false);
+  /** Enables snap-to-bar cursor mode on the hosted charts — the vertical
+   *  crosshair locks to the nearest bar and `barSnap` carries the snapped
+   *  bar's identity (symbol-review pane, #1761). Off elsewhere. */
+  snapToBar = input(false);
   /** Emits when the user toggles the active symbol's list membership. */
   toggleList = output<{ symbol: string; listKey: string }>();
   /** Emits when the user clicks the previous-symbol nav button. */
   prevSymbol = output<void>();
   /** Emits when the user clicks the next-symbol nav button. */
   nextSymbol = output<void>();
+  /** Snapped-bar identity from whichever chart the pointer is over —
+   *  `{index, date, interval}` or `null` when the pointer leaves. */
+  barSnap = output<FlexChartBarSnap | null>();
 
   // ==========================================================================
   // UI state signals

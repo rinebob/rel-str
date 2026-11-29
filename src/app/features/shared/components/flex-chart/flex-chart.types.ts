@@ -27,6 +27,15 @@ export interface FlexChartDataset {
   bars: PriceBar[];
 }
 
+/** Snapped-bar identity emitted by `barSnap` when `snapToBar` is on —
+ *  the bar the cursor resolved to. `date` is the bar's own
+ *  YYYY-MM-DD string (PriceBar.date), the key hosts match rows on. */
+export interface FlexChartBarSnap {
+  index: number;
+  date: string;
+  interval: BarsInterval;
+}
+
 /** ST indicator type enum — single source of truth for all ST indicator type strings */
 export enum StIndicator {
   TREND_BANDS      = 'st-trend-bands',

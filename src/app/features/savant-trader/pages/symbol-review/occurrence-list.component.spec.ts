@@ -151,4 +151,40 @@ describe('OccurrenceListComponent', () => {
     setup([occ({ occurrenceId: 'o1' })]);
     expect(rowEl(0).querySelector('.occ-error')).toBeNull();
   });
+
+  // #1761 — the page passes occurrenceIds whose bar the cursor snapped
+  // to; every matching row flags (multiple signals share a bar).
+  it('marks rows in highlightedIds with .bar-hit — every match highlights', () => {
+    setup([
+      occ({ occurrenceId: 'o1', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o2', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o3', signalBarDate: '2026-11-10' }),
+    ], { dividerIndex: 3 });
+    fixture.componentRef.setInput('highlightedIds', new Set(['o1', 'o2']));
+    fixture.detectChanges();
+
+    expect(rowEl(0).classList.contains('bar-hit')).toBe(true);
+    expect(rowEl(1).classList.contains('bar-hit')).toBe(true);
+    expect(rowEl(2).classList.contains('bar-hit')).toBe(false);
+
+    fixture.componentRef.setInput('highlightedIds', new Set<string>());
+    fixture.detectChanges();
+    expect(fixture.debugElement.queryAll(By.css('.occ-row.bar-hit'))).toHaveLength(0);
+  });
+
+  it('scrolls the first highlighted row into view when the set changes', () => {
+    setup([
+      occ({ occurrenceId: 'o1' }),
+      occ({ occurrenceId: 'o2' }),
+      occ({ occurrenceId: 'o3' }),
+    ]);
+    const spy = jest.fn();
+    // jsdom lacks scrollIntoView — stub it on the target row.
+    rowEl(1).scrollIntoView = spy;
+
+    fixture.componentRef.setInput('highlightedIds', new Set(['o2']));
+    fixture.detectChanges();
+
+    expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+  });
 });

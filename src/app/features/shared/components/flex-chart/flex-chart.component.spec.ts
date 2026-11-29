@@ -276,7 +276,7 @@ describe('FlexChartComponent crosshair clamping', () => {
       close: 1.5,
       volume: 1,
     }));
-    fixture.componentRef.setInput('chartData', { bars, interval: '1d' } as any);
+    fixture.componentRef.setInput('chartData', { bars, interval: 'DAILY' } as any);
     fixture.componentRef.setInput('config', { indicators: [] });
     fixture.detectChanges();
 
@@ -418,7 +418,7 @@ describe('FlexChartComponent dot-hover affordance (#1751)', () => {
   function mount(dotHover: boolean): void {
     fixture = TestBed.createComponent(FlexChartComponent);
     component = fixture.componentRef.instance;
-    fixture.componentRef.setInput('chartData', { bars, interval: '1d' } as any);
+    fixture.componentRef.setInput('chartData', { bars, interval: 'DAILY' } as any);
     fixture.componentRef.setInput('config', { indicators: [] });
     fixture.componentRef.setInput('dotHover', dotHover);
     fixture.detectChanges();
@@ -536,4 +536,144 @@ describe('FlexChartComponent dot-hover affordance (#1751)', () => {
 
     expect(dot.classList.contains('flex-dot-hovered')).toBe(true);
   });
+});
+
+// =============================================================================
+// Snap-to-bar cursor mode — Topic #553 / Task #1761
+//
+// Opt-in (`snapToBar`): the vertical crosshair snaps to the nearest bar center
+// and `barSnap` emits the snapped bar's identity ({index, date, interval}) so
+// hosts can link cursor position to bar-grain entities — symbol-review's
+// occurrence rows. Off by default; free crosshair elsewhere.
+// =============================================================================
+
+describe('FlexChartComponent snap-to-bar (#1761)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  const bars = Array.from({ length: 5 }, (_, i) => ({
+    date: `2026-01-0${i + 1}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 1,
+  }));
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+  });
+
+  function mount(snapToBar: boolean): void {
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.componentRef.setInput('snapToBar', snapToBar);
+    fixture.detectChanges();
+
+    const facade = (component as any)['lifecycleFacade'];
+    facade['chartStateSignal'].set({
+      xAxis: { rect: { x: 0, y: 0, width: 100, height: 0 }, visibleRange: { min: 0, max: 4, delta: 4 } },
+      yAxis: { rect: { x: 0, y: 0, width: 100, height: 100 }, visibleRange: { min: 0, max: 2, delta: 2 } },
+    });
+  }
+
+  it('emits the snapped bar identity ({index, date, interval}) as the pointer crosses bars', () => {
+    mount(true);
+    const emitted: unknown[] = [];
+    component.barSnap.subscribe((v) => emitted.push(v));
+
+    // x=62 → raw idx round(62/100*4)=round(2.48)=2 → bar '2026-01-03'.
+    component.onChartMouseMove({ x: 62, y: 10 } as any);
+    expect(emitted).toEqual([{ index: 2, date: '2026-01-03', interval: 'DAILY' }]);
+
+    // Moving within the same bar's catchment re-snaps silently (dedupe).
+    component.onChartMouseMove({ x: 55, y: 10 } as any);
+    expect(emitted.length).toBe(1);
+
+    // x=78 → idx 3 → new emission.
+    component.onChartMouseMove({ x: 78, y: 10 } as any);
+    expect(emitted[1]).toEqual({ index: 3, date: '2026-01-04', interval: 'DAILY' });
+  });
+
+  it('emits null when the pointer leaves the chart', () => {
+    mount(true);
+    const emitted: unknown[] = [];
+    component.barSnap.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseMove({ x: 62, y: 10 } as any);
+    expect(emitted.length).toBe(1);
+
+    component.onChartMouseLeave();
+    expect(emitted[1]).toBeNull();
+  });
+
+  it('emits nothing when snapToBar is off', () => {
+    mount(false);
+    const emitted: unknown[] = [];
+    component.barSnap.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseMove({ x: 62, y: 10 } as any);
+    component.onChartMouseMove({ x: 78, y: 10 } as any);
+
+    expect(emitted).toEqual([]);
+  });
+
+  it('positions the vertical crosshair at the snapped bar, not the raw pointer X', async () => {
+    mount(true);
+    const vLine = document.createElement('div');
+    vLine.className = 'crosshair-line-v';
+    const hLine = document.createElement('div');
+    hLine.className = 'crosshair-line-h';
+    fixture.nativeElement.appendChild(vLine);
+    fixture.nativeElement.appendChild(hLine);
+    // afterNextRender already ran in mount() — re-prime the cached refs.
+    (component as any)['hoverVLineEl'] = vLine;
+    (component as any)['hoverHLineEl'] = hLine;
+
+    // x=62 inside bar 2's catchment — snapped X is the catchment center
+    // (2 - 0) / 4 * 100 = 50, not 62.
+    component.onChartMouseMove({ x: 62, y: 10 } as any);
+    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+
+    expect(vLine.style.left).toBe('50px');
+  });
+
+  it('emits null when the pointer exits the X plot bounds mid-snap', () => {
+    mount(true);
+    const emitted: unknown[] = [];
+    component.barSnap.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseMove({ x: 62, y: 10 } as any);
+    expect(emitted.length).toBe(1);
+
+    // Still over the chart element, but past the 100px plot width —
+    // the snap identity clears without a leave.
+    component.onChartMouseMove({ x: 140, y: 10 } as any);
+    expect(emitted[1]).toBeNull();
+  });
+
+  // The dataset-swap null emit (chartData reset effect → clearBarSnap)
+  // is intentionally unspecced: a second detectChanges/tick re-enters
+  // the mounted ejs-chart's ngAfterContentChecked → dataBind, which
+  // jsdom cannot survive. The path shares clearBarSnap() with the
+  // leave path covered above — mechanically identical.
 });

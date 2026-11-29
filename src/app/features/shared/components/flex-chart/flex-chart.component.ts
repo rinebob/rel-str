@@ -43,6 +43,7 @@ import {
 import type {
   FlexChartDataset,
   FlexChartConfig,
+  FlexChartBarSnap,
 } from './flex-chart.types';
 import { StIndicator, MAIN_PANE_PERCENT_DEFAULT } from './flex-chart.types';
 import { DEV_INDICATOR_TYPES } from './indicators/indicator-registry';
@@ -130,6 +131,8 @@ export class FlexChartComponent implements OnDestroy {
   private lastCrosshairPriceRounded: number | null = null;
   /** Scatter marker currently carrying `.flex-dot-hovered` (dotHover input). */
   private hoveredDotEl: Element | null = null;
+  /** Last bar index emitted through `barSnap` (snapToBar input); -1 = none. */
+  private lastSnappedIdx = -1;
 
   // Inputs
   chartData = input.required<FlexChartDataset | null>();
@@ -171,10 +174,17 @@ export class FlexChartComponent implements OnDestroy {
   /** Opt-in scatter-dot hover affordance — pointer cursor + `.flex-dot-hovered`
    *  emphasis on the marker under the pointer (symbol-review pane, #1751). */
   dotHover = input(false);
+  /** Opt-in snap-to-bar cursor mode — the vertical crosshair locks to the
+   *  nearest bar instead of tracking the pointer freely, and `barSnap`
+   *  emits the snapped bar's identity (symbol-review pane, #1761). */
+  snapToBar = input(false);
 
   // Outputs
   crosshairDateChange = output<Date | null>();
   crosshairPriceChange = output<number | null>();
+  /** Snapped-bar identity while snapToBar is on — emits on every bar
+   *  change, `null` when the pointer leaves the chart or no bar resolves. */
+  barSnap = output<FlexChartBarSnap | null>();
   /** Debug/testing seam — emits whenever the computed viewport or captured
    *  axis state changes, so host pages can inspect axis extents. */
   debugStateChange = output<ChartDebugSnapshot>();
@@ -309,6 +319,9 @@ export class FlexChartComponent implements OnDestroy {
         this.viewport.resetViewport();
         this.lastCrosshairIdx = -1;
         this.lastCrosshairPriceRounded = null;
+        // A new dataset invalidates any snapped identity — tell the host
+        // to clear rather than carry a stale bar's highlight.
+        this.clearBarSnap();
         this.clearDotHover();
       }
     });
@@ -399,7 +412,17 @@ export class FlexChartComponent implements OnDestroy {
       // The price label only follows when the cursor is inside the primary Y-axis.
       const insideX = pixelX >= 0 && pixelX <= xAxis.rect.width;
       if (insideX) {
-        this.positionHoverCrosshair(event.x, event.y);
+        // Snap mode (#1761): the V-line locks to the snapped bar's position —
+        // the inverse of the index mapping above, so the line sits at the
+        // center of the round-catchment that produced crosshairIdx. The
+        // delta>0 guard keeps a single-bar view from dividing by zero.
+        const lineX =
+          this.snapToBar() && xAxis.visibleRange.delta > 0
+            ? xAxis.rect.x +
+              ((crosshairIdx - xAxis.visibleRange.min) / xAxis.visibleRange.delta) *
+                xAxis.rect.width
+            : event.x;
+        this.positionHoverCrosshair(lineX, event.y);
         if (insidePrimaryY) {
           this.positionPriceLabel(event.y);
         } else {
@@ -416,7 +439,12 @@ export class FlexChartComponent implements OnDestroy {
         crosshairIdx !== -1 &&
         (crosshairIdx !== this.lastCrosshairIdx || priceRounded !== this.lastCrosshairPriceRounded);
 
-      if (crosshairChanged || !this.viewport.hovered()) {
+      // Snap emission (#1761): the resolved bar index while snapToBar is on;
+      // -1 (→ null emit) when the pointer is outside the X plot bounds.
+      const snappedIdx = this.snapToBar() && insideX ? crosshairIdx : -1;
+      const snapChanged = snappedIdx !== this.lastSnappedIdx;
+
+      if (crosshairChanged || !this.viewport.hovered() || snapChanged) {
         this.zone.run(() => {
           if (!this.viewport.hovered()) {
             this.viewport.setHovered(true);
@@ -428,6 +456,18 @@ export class FlexChartComponent implements OnDestroy {
             if (crosshairDate) this.viewport.setCrosshairDate(crosshairDate);
             if (crosshairPrice !== null) this.viewport.setCrosshairPrice(crosshairPrice);
             this.broadcastCrosshair(crosshairDate, crosshairPrice);
+          }
+          if (snapChanged) {
+            this.lastSnappedIdx = snappedIdx;
+            this.barSnap.emit(
+              snappedIdx === -1
+                ? null
+                : {
+                    index: snappedIdx,
+                    date: data.bars[snappedIdx].date,
+                    interval: data.interval,
+                  },
+            );
           }
         });
       }
@@ -478,7 +518,17 @@ export class FlexChartComponent implements OnDestroy {
     this.viewport.setHoveredPriceTop(null);
     this.lastCrosshairIdx = -1;
     this.lastCrosshairPriceRounded = null;
+    this.clearBarSnap();
     this.broadcastCrosshair(null, null);
+  }
+
+  /** Emit the null-snap once when a snap is active — unguarded by the
+   *  snapToBar input so a flip-off or leave can't strand a stale
+   *  highlight on the host. */
+  private clearBarSnap(): void {
+    if (this.lastSnappedIdx === -1) return;
+    this.lastSnappedIdx = -1;
+    this.barSnap.emit(null);
   }
 
   private positionHoverCrosshair(x: number, y: number): void {

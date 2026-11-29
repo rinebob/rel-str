@@ -129,6 +129,7 @@
                 </div>
                 <app-occurrence-list
                   [occurrences]="store.occurrences()"
+                  [highlightedIds]="highlightedOccurrenceIds()"
                   [dividerIndex]="store.dividerIndex()"
                   [togglePending]="store.togglePending()"
                   [rowErrors]="store.rowErrors()"
@@ -152,13 +153,17 @@
            loads run in parallel with the open fetch; the list's rows
            derive from the same dotMarkers payload the chart draws.
            showToolbar=false — the pane toolbar above drives it.
-           dotHover opts the charts into scatter-dot hover affordance. -->
+           dotHover opts the charts into scatter-dot hover affordance;
+           snapToBar feeds the snapped bar's date to the list's
+           highlight rows (#1761). -->
       <app-signal-detail
         class="chart-pane"
         [manualSymbol]="store.selectedSymbol()"
         [listCatalog]="[]"
         [showToolbar]="false"
-        [dotHover]="true">
+        [dotHover]="true"
+        [snapToBar]="true"
+        (barSnap)="onBarSnap($event)">
       </app-signal-detail>
     </section>
   </div>
