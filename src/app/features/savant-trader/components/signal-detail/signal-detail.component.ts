@@ -25,7 +25,7 @@ import type { ChartDataset } from '../../../heatmap-chart/heatmap-chart.types';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
-import type { FlexChartConfig, FlexChartBarSnap, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, FlexChartBarSnap, FlexChartDotClick, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
 import {
@@ -205,6 +205,9 @@ export class SignalDetailComponent {
   /** Snapped-bar identity from whichever chart the pointer is over —
    *  `{index, date, interval}` or `null` when the pointer leaves. */
   barSnap = output<FlexChartBarSnap | null>();
+  /** Scatter-dot click passthrough from whichever chart it lands on —
+   *  `{seriesIndex, pointIndex, datum}` (#1802 dot→occurrence toggle). */
+  dotClick = output<FlexChartDotClick>();
 
   // ==========================================================================
   // UI state signals

@@ -73,6 +73,10 @@ export function convertZoneDotMarkers(
     y: m.y,
     color: m.direction === 'long' ? longColor : shortColor,
     index: m.index,
+    // #1802 — the marker's own identity rides on the point so a click
+    // resolves `stSignalOccurrenceId(symbol, d, signalType)` directly.
+    d: m.d,
+    signalType: m.signalType,
   }));
 }
 

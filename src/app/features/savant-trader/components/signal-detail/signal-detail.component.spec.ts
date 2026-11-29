@@ -6,7 +6,7 @@ import { SignalDetailComponent } from './signal-detail.component';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { ChartToolbarComponent } from '../chart-toolbar/chart-toolbar.component';
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
-import type { FlexChartConfig, ChartRange, FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
@@ -49,6 +49,7 @@ class MockFlexChartComponent {
   dotHover = input<boolean>(false);
   snapToBar = input<boolean>(false);
   barSnap = output<FlexChartBarSnap | null>();
+  dotClick = output<FlexChartDotClick>();
 }
 
 @Component({
@@ -220,6 +221,21 @@ describe('SignalDetailComponent — log scale toggle', () => {
 
     charts[0].componentInstance.barSnap.emit(null);
     expect(emitted[1]).toBeNull();
+  });
+
+  // #1802 — dot clicks pass through from whichever chart they land on so
+  // the page can resolve the clicked dot to an occurrence and toggle it.
+  it('forwards dotClick from whichever chart emits it (#1802)', () => {
+    const charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
+    const emitted: unknown[] = [];
+    component.dotClick.subscribe((v: unknown) => emitted.push(v));
+
+    const click: FlexChartDotClick = { seriesIndex: 2, pointIndex: 5, datum: { d: '2026-01-04' }, interval: BarsInterval.DAILY };
+    charts[2].componentInstance.dotClick.emit(click); // daily cell
+    expect(emitted).toEqual([click]);
+
+    charts[0].componentInstance.dotClick.emit(click); // weekly cell
+    expect(emitted).toEqual([click, click]);
   });
 
   // Per-chart range state (#1622): each chart owns its ChartRange; setRange

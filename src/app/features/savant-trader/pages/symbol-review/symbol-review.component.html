@@ -155,7 +155,9 @@
            showToolbar=false — the pane toolbar above drives it.
            dotHover opts the charts into scatter-dot hover affordance;
            snapToBar feeds the snapped bar's date to the list's
-           highlight rows (#1761). -->
+           highlight rows (#1761); dotClick resolves a clicked dot to its
+           occurrence and toggles it; pager floats the paging controls
+           over the chart area (#1802). -->
       <app-signal-detail
         class="chart-pane"
         [manualSymbol]="store.selectedSymbol()"
@@ -163,7 +165,8 @@
         [showToolbar]="false"
         [dotHover]="true"
         [snapToBar]="true"
-        (barSnap)="onBarSnap($event)">
+        (barSnap)="onBarSnap($event)"
+        (dotClick)="onDotClick($event)">
       </app-signal-detail>
     </section>
   </div>

@@ -44,6 +44,7 @@ import type {
   FlexChartDataset,
   FlexChartConfig,
   FlexChartBarSnap,
+  FlexChartDotClick,
 } from './flex-chart.types';
 import { StIndicator, MAIN_PANE_PERCENT_DEFAULT } from './flex-chart.types';
 import { DEV_INDICATOR_TYPES } from './indicators/indicator-registry';
@@ -187,6 +188,11 @@ export class FlexChartComponent implements OnDestroy {
   /** Snapped-bar identity while snapToBar is on — emits on every bar
    *  change, `null` when the pointer leaves the chart or no bar resolves. */
   barSnap = output<FlexChartBarSnap | null>();
+  /** Scatter-marker click — `{seriesIndex, pointIndex, datum}` parsed off
+   *  the same `_Series_{N}_Point_{M}` marker id the hover path uses
+   *  (symbol-review dot→occurrence clicks, #1802). Non-dot clicks emit
+   *  nothing — always live; hosts that don't consume it ignore it. */
+  dotClick = output<FlexChartDotClick>();
   /** Debug/testing seam — emits whenever the computed viewport or captured
    *  axis state changes, so host pages can inspect axis extents. */
   debugStateChange = output<ChartDebugSnapshot>();
@@ -482,32 +488,57 @@ export class FlexChartComponent implements OnDestroy {
     });
   }
 
-  /** Scatter-dot hit-test: `event.target` is the DOM id Syncfusion stamps on
-   *  the element under the pointer — `{chartId}_Series_{s}_Point_{p}` for
-   *  scatter markers (scatter-series.js). `chart.series` is sorted in place
-   *  by zOrder before `series.index` is assigned (chart.js calculateVisibleSeries),
-   *  so the id's series index addresses `chart.series` directly. Internal-but-
-   *  stable format — version-pinned to this Syncfusion release; an upgrade
-   *  should smoke-test hover. Same idiom as options-contract-chart.
-   *  Only Scatter-typed series get the emphasis + pointer cursor; line/band/
-   *  price hits are ignored. The pointer precedes the click action —
-   *  row↔dot selection lands in #1761. */
+  /** Scatter-marker hit resolve: `event.target` is the DOM id Syncfusion
+   *  stamps on the element under the pointer — `{chartId}_Series_{s}_Point_{p}`
+   *  for scatter markers (scatter-series.js). `chart.series` is sorted in
+   *  place by zOrder before `series.index` is assigned (chart.js
+   *  calculateVisibleSeries), so the id's series index addresses
+   *  `chart.series` directly. Internal-but-stable format — version-pinned
+   *  to this Syncfusion release; an upgrade should smoke-test hover.
+   *  Same idiom as options-contract-chart. Line/band/price hits and
+   *  non-marker targets resolve null. */
+  private scatterHit(target: string): { seriesIndex: number; pointIndex: number } | null {
+    const m = /_Series_(\d+)_Point_(\d+)/.exec(target ?? '');
+    if (!m) return null;
+    const seriesIndex = Number(m[1]);
+    if (this.typedChart()?.series?.[seriesIndex]?.type !== 'Scatter') return null;
+    return { seriesIndex, pointIndex: Number(m[2]) };
+  }
+
   private updateDotHover(event: IMouseEventArgs): void {
     if (!this.dotHover()) {
       this.clearDotHover();
       return;
     }
     const target = event.target ?? '';
-    const m = /_Series_(\d+)_Point_\d+/.exec(target);
-    let el: Element | null = null;
-    if (m && this.typedChart()?.series?.[Number(m[1])]?.type === 'Scatter') {
-      el = this.el.nativeElement.querySelector(`[id="${target}"]`);
-    }
+    const el = this.scatterHit(target)
+      ? this.el.nativeElement.querySelector(`[id="${target}"]`)
+      : null;
     if (el === this.hoveredDotEl) return;
     this.hoveredDotEl?.classList.remove('flex-dot-hovered');
     this.hoveredDotEl = el;
     el?.classList.add('flex-dot-hovered');
     this.el.nativeElement.style.cursor = el ? 'pointer' : '';
+  }
+
+  /** Scatter-dot click resolution (#1802): the same marker-id parse as
+   *  the hover path (`scatterHit`), re-verified against
+   *  `series[s].type === 'Scatter'` before emitting. The bound datum
+   *  rides along so hosts resolve identity without re-indexing the
+   *  series config (`series.dataSource[p]` is the scatter point in draw
+   *  order — Syncfusion renders scatter unaggregated, so the marker's
+   *  Point index addresses dataSource directly). Emission is gated on a
+   *  live dataset so `interval` stays non-optional on the payload. */
+  onChartMouseClick(event: IMouseEventArgs): void {
+    const hit = this.scatterHit(event.target ?? '');
+    const data = this.chartData();
+    if (!hit || !data) return;
+    this.dotClick.emit({
+      seriesIndex: hit.seriesIndex,
+      pointIndex: hit.pointIndex,
+      datum: this.typedChart()?.series?.[hit.seriesIndex]?.dataSource?.[hit.pointIndex],
+      interval: data.interval,
+    });
   }
 
   private clearDotHover(): void {

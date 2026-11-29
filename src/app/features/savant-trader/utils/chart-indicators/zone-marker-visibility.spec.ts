@@ -64,6 +64,15 @@ describe('convertZoneDotMarkers — suppressed set (#1680)', () => {
     expect(convertZoneDotMarkers(undefined, true, 'suppressed')).toHaveLength(0);
     expect(convertZoneDotMarkers(data(undefined), false, 'suppressed')).toHaveLength(0);
   });
+
+  it('carries the marker identity (d + signalType) on every point — click resolution (#1802)', () => {
+    const d = data({
+      emitted: [{ ...marker('2026-01-04'), signalType: 'D_ST_TR_ZONE_V1_UPTICK' }],
+      suppressed: [{ ...marker('2026-01-05'), signalType: 'D_ST_TR_ZC_V1_UPTICK' }],
+    });
+    expect(convertZoneDotMarkers(d, true)[0]).toMatchObject({ d: '2026-01-04', signalType: 'D_ST_TR_ZONE_V1_UPTICK' });
+    expect(convertZoneDotMarkers(d, true, 'suppressed')[0]).toMatchObject({ d: '2026-01-05', signalType: 'D_ST_TR_ZC_V1_UPTICK' });
+  });
 });
 
 describe('zoneMarkerSets (#1680)', () => {

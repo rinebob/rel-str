@@ -36,6 +36,22 @@ export interface FlexChartBarSnap {
   interval: BarsInterval;
 }
 
+/** Scatter-dot click emitted by `dotClick` — the Syncfusion rendered-series
+ *  index + the point index into its `dataSource`, plus the bound datum.
+ *  `datum` is untyped by design: whatever the indicator attached rides
+ *  through (zone dots carry `d` + `signalType`, #1802), and the host
+ *  decides which scatter families are clickable. */
+export interface FlexChartDotClick {
+  seriesIndex: number;
+  pointIndex: number;
+  datum: unknown;
+  /** The emitting chart's data interval — hosts whose click targets are
+   *  daily-grain (occurrence rows) gate on `BarsInterval.DAILY` since a
+   *  W/M dot's bar date can't join a daily row. Emission is gated on a
+   *  live dataset, so this is always the real interval. */
+  interval: BarsInterval;
+}
+
 /** ST indicator type enum — single source of truth for all ST indicator type strings */
 export enum StIndicator {
   TREND_BANDS      = 'st-trend-bands',

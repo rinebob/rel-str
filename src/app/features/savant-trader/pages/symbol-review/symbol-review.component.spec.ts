@@ -23,7 +23,8 @@ import type {
 } from '@paper-trading/contracts';
 import type { DotMarker, SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
 import type { SignalReviewCandidate } from '../../stores/signal-review.store';
-import type { FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
+import { stSignalOccurrenceId } from '@st/ids';
 import { BarsInterval } from '../../../../core/models/partner.types';
 
 /** Decorator-based mock (AGENTS.md — signal input()/output() breaks
@@ -39,6 +40,7 @@ class MockSignalDetailComponent {
   @Input() dotHover = false;
   @Input() snapToBar = false;
   @Output() barSnap = new EventEmitter<FlexChartBarSnap | null>();
+  @Output() dotClick = new EventEmitter<FlexChartDotClick>();
 }
 
 /** Mock for the page-level toolbar strip (#1751 QA) — the page binds the
@@ -415,6 +417,74 @@ describe('SymbolReviewComponent', () => {
     detail()!.barSnap.emit({ index: 5, date: '2026-11-14', interval: BarsInterval.WEEKLY });
     fixture.detectChanges();
     expect(fixture.debugElement.queryAll(By.css('.occ-row.bar-hit'))).toHaveLength(0);
+  });
+
+  // #1802 — a clicked zone dot carries {d, signalType} on its datum; the
+  // page re-derives the occurrence id (stSignalOccurrenceId layout) and
+  // goes through the confirmed store.toggle path. The mintable decision
+  // lives in the store's guard — suppressed/ghost dots resolve to
+  // non-mintable or absent rows and no-op there.
+  it('toggles the occurrence a daily zone-dot click resolves to (#1802)', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.dotClick.emit({
+      seriesIndex: 2,
+      pointIndex: 4,
+      datum: { d: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' },
+      interval: BarsInterval.DAILY,
+    });
+
+    expect(store.toggle).toHaveBeenCalledWith(
+      stSignalOccurrenceId('AAPL', '2026-11-14', 'D_ST_TREND_RIDER_V2_LONG'),
+    );
+  });
+
+  it('no-ops when the clicked dot joins no rendered row — suppressed hidden (#1802)', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]); // emitted row only — the suppressed dot's row isn't listed
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.dotClick.emit({
+      seriesIndex: 2,
+      pointIndex: 9,
+      datum: { d: '2026-11-10', signalType: 'D_ST_TREND_RIDER_V1_SHORT' },
+      interval: BarsInterval.DAILY,
+    });
+    expect(store.toggle).not.toHaveBeenCalled();
+  });
+
+  it('ignores non-daily dot clicks — the list is daily-grain (#1802)', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.dotClick.emit({
+      seriesIndex: 2,
+      pointIndex: 4,
+      datum: { d: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' },
+      interval: BarsInterval.WEEKLY,
+    });
+    expect(store.toggle).not.toHaveBeenCalled();
+  });
+
+  it('ignores dots without occurrence identity — trigger bands, HTF windows (#1802)', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: { x: new Date(), y: 1 }, interval: BarsInterval.DAILY });
+    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: undefined, interval: BarsInterval.DAILY });
+    expect(store.toggle).not.toHaveBeenCalled();
   });
 
   it('renders the page-level toolbar strip bound to the page toolbar state', async () => {

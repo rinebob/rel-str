@@ -607,6 +607,20 @@ describe('SignalReviewStore', () => {
       return rows;
     };
 
+    it('ignores a toggle on a non-mintable row (#1802 — ghost-dot clicks)', async () => {
+      const ghost = cand({
+        occurrenceId: 'AAPL_2026-11-14_T1',
+        signalBarDate: '2026-11-14',
+        mintable: false,
+        suppressed: true,
+      });
+      await seedSymbol('AAPL', [ghost]);
+      await store.toggle(ghost.occurrenceId);
+      expect(service.generatePaperSignalTrades$).not.toHaveBeenCalled();
+      expect(service.deletePaperTrades$).not.toHaveBeenCalled();
+      expect(store.togglePending()[ghost.occurrenceId]).toBeUndefined();
+    });
+
     it('ignores a toggle while the row is already pending', async () => {
       const [a] = await seedTwo();
       void store.toggle(a.occurrenceId);

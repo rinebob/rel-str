@@ -17,7 +17,13 @@ import { ST_ZONE_WINDOW_MONTHLY_INDICATOR, ST_ZONE_WINDOW_WEEKLY_INDICATOR } fro
 import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
 
 /** Single scatter/dot point used for signal dots, uptick dots, and HTF window markers. */
-export type ChartScatterPoint = { x: Date; y: number; color?: string; index?: number };
+export type ChartScatterPoint = { x: Date; y: number; color?: string; index?: number;
+  /** #1802 — source marker identity carried by zone-dot families so a
+   *  dot click resolves its occurrence without re-joining series config:
+   *  `stSignalOccurrenceId(symbol, d, signalType)`. Absent on families
+   *  that aren't tradable candidates (trend-strength, trigger bands,
+   *  HTF windows) — the absence IS the no-op signal. */
+  d?: string; signalType?: string };
 
 export type { ZoneMarkerVisibility };
 export { ZONE_MARKER_VISIBILITIES } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';

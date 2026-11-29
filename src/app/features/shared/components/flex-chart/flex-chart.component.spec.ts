@@ -677,3 +677,97 @@ describe('FlexChartComponent snap-to-bar (#1761)', () => {
   // jsdom cannot survive. The path shares clearBarSnap() with the
   // leave path covered above — mechanically identical.
 });
+
+// =============================================================================
+// Dot-click affordance — Topic #553 / Task #1802
+//
+// `chartMouseClick` reuses the #1751 marker-id parse: a click landing on a
+// Scatter series' `_Series_{N}_Point_{M}` element emits `dotClick` with the
+// indices plus the bound datum (zone dots carry `d` + `signalType` so hosts
+// resolve the occurrence without hit-testing). Non-dot clicks emit nothing.
+// =============================================================================
+
+describe('FlexChartComponent dot-click (#1802)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  const bars = Array.from({ length: 5 }, (_, i) => ({
+    date: `2026-01-0${i + 1}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 1,
+  }));
+
+  const dotDatum = { x: new Date(2026, 0, 3), y: 1.9, index: 2, d: '2026-01-03', signalType: 'D_ST_TR_ZONE_V1_UPTICK' };
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+  });
+
+  function mount(): void {
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.detectChanges();
+
+    // Series 0 = price candle, series 1 = zone-dot scatter carrying the
+    // enriched datum (d + signalType ride along for occurrence resolution).
+    (component as any)['typedChart'] = () => ({
+      series: [
+        { type: 'Candlestick', dataSource: bars },
+        { type: 'Scatter', dataSource: [dotDatum, dotDatum, dotDatum] },
+      ],
+    });
+  }
+
+  it('emits series/point indices plus the bound datum + interval on a scatter-marker click', () => {
+    mount();
+    const emitted: { seriesIndex: number; pointIndex: number; datum: unknown; interval?: string }[] = [];
+    component.dotClick.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseClick({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    expect(emitted).toEqual([{ seriesIndex: 1, pointIndex: 2, datum: dotDatum, interval: 'DAILY' }]);
+  });
+
+  it('emits nothing when the click lands on a non-scatter series point', () => {
+    mount();
+    const emitted: unknown[] = [];
+    component.dotClick.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseClick({ x: 10, y: 10, target: 'chart_Series_0_Point_2' } as any);
+
+    expect(emitted).toEqual([]);
+  });
+
+  it('emits nothing when the click lands off a marker entirely', () => {
+    mount();
+    const emitted: unknown[] = [];
+    component.dotClick.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseClick({ x: 10, y: 10, target: 'chart_axislabel_0' } as any);
+    component.onChartMouseClick({ x: 10, y: 10, target: '' } as any);
+
+    expect(emitted).toEqual([]);
+  });
+});

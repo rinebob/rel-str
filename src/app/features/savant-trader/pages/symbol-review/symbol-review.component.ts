@@ -46,7 +46,8 @@ import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
 import { computedOccurrences } from './computed-occurrences';
 import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
-import type { FlexChartBarSnap } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { ChartScatterPoint } from '../../utils/chart-indicators/base-indicators';
 import { BarsInterval } from '../../../../core/models/partner.types';
 
 const EMPTY_OCC_SET: ReadonlySet<string> = new Set<string>();
@@ -163,5 +164,24 @@ export class SymbolReviewComponent implements OnInit {
     this.snappedBarDate.set(
       snap?.interval === BarsInterval.DAILY ? snap.date : null,
     );
+  }
+
+  /** Dot→occurrence toggle (#1802) — the clicked scatter point's `d` +
+   *  `signalType` joins the rendered row list directly (the same fields
+   *  `computedOccurrences` stamps on rows), then the confirmed
+   *  `store.toggle` path handles mint/unmint. Daily-grain only — the
+   *  list enumerates daily dotMarkers, so a W/M chart's dot can't join
+   *  (same gate as `onBarSnap`). Non-zone dots (trigger bands, HTF
+   *  windows) carry no `d`/`signalType` → no row → no-op; a
+   *  suppressed/ghost dot joins its non-mintable row, which the store's
+   *  toggle already refuses — selection semantics stay mint-safe. */
+  onDotClick(click: FlexChartDotClick): void {
+    if (click.interval !== BarsInterval.DAILY) return;
+    const point = click.datum as ChartScatterPoint | undefined;
+    if (!point?.d || !point.signalType) return;
+    const row = this.store
+      .occurrences()
+      .find((o) => o.signalBarDate === point.d && o.signalType === point.signalType);
+    if (row) void this.store.toggle(row.occurrenceId);
   }
 }

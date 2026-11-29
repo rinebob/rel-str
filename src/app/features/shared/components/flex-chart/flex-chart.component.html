@@ -45,7 +45,8 @@
       (axisLabelRender)="onAxisLabelRender($event)"
       (tooltipRender)="onTooltipRender($event)"
       (chartMouseMove)="onChartMouseMove($event)"
-      (chartMouseLeave)="onChartMouseLeave()">
+      (chartMouseLeave)="onChartMouseLeave()"
+      (chartMouseClick)="onChartMouseClick($event)">
 
       <e-series-collection>
         <!-- Main pane: Price candles.

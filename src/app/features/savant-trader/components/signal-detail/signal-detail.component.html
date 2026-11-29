@@ -53,7 +53,8 @@
                 (crosshairPriceChange)="onCrosshairPriceChange($event)"
                 [dotHover]="dotHover()"
                 [snapToBar]="snapToBar()"
-                (barSnap)="barSnap.emit($event)" height="100%">
+                (barSnap)="barSnap.emit($event)"
+                (dotClick)="dotClick.emit($event)" height="100%">
               </app-flex-chart>
             </div>
             <div class="triple-chart-cell" [class.active-chart]="activeChartInterval() === BarsInterval.MONTHLY" (click)="toolbarState.setActiveChart(BarsInterval.MONTHLY)">
@@ -66,7 +67,8 @@
                 (crosshairPriceChange)="onCrosshairPriceChange($event)"
                 [dotHover]="dotHover()"
                 [snapToBar]="snapToBar()"
-                (barSnap)="barSnap.emit($event)" height="100%">
+                (barSnap)="barSnap.emit($event)"
+                (dotClick)="dotClick.emit($event)" height="100%">
               </app-flex-chart>
             </div>
           </div>
@@ -80,7 +82,8 @@
               (crosshairPriceChange)="onCrosshairPriceChange($event)"
               [dotHover]="dotHover()"
               [snapToBar]="snapToBar()"
-              (barSnap)="barSnap.emit($event)" height="100%">
+              (barSnap)="barSnap.emit($event)"
+              (dotClick)="dotClick.emit($event)" height="100%">
             </app-flex-chart>
           </div>
         </div>
@@ -90,7 +93,8 @@
           [config]="chartConfig()"
           [dotHover]="dotHover()"
           [snapToBar]="snapToBar()"
-          (barSnap)="barSnap.emit($event)" height="100%">
+          (barSnap)="barSnap.emit($event)"
+          (dotClick)="dotClick.emit($event)" height="100%">
         </app-flex-chart>
       }
     </div>

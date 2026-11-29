@@ -327,7 +327,10 @@ export const SignalReviewStore = signalStore(
      *  pre-toggle state. */
     async toggle(occurrenceId: string): Promise<void> {
       const row = store.occurrences().find((o) => o.occurrenceId === occurrenceId);
-      if (!row || store.togglePending()[occurrenceId]) return;
+      // Non-mintable rows (suppressed ghosts, non-tradable types) never
+      // dispatch — enforced here so chart-dot clicks can't bypass the
+      // checkbox's disabled affordance (#1802).
+      if (!row || !row.mintable || store.togglePending()[occurrenceId]) return;
 
       const setPending = (on: boolean) =>
         patchState(store, {
