@@ -188,6 +188,10 @@ export class SignalDetailComponent {
    *  its own merged toolbar bound to the same `ChartToolbarStateService`
    *  (chart-view, #1232/#1255). Charts are unaffected. */
   showToolbar = input(true);
+  /** Enables the scatter-dot hover affordance on the hosted charts —
+   *  pointer cursor + marker emphasis while the pointer is over a dot
+   *  (symbol-review pane, #1751). Off elsewhere. */
+  dotHover = input(false);
   /** Emits when the user toggles the active symbol's list membership. */
   toggleList = output<{ symbol: string; listKey: string }>();
   /** Emits when the user clicks the previous-symbol nav button. */

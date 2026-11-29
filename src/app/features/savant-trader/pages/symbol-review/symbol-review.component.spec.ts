@@ -14,6 +14,8 @@ import { SignalReviewStore } from '../../stores/signal-review.store';
 import { ChartStore } from '../../stores/chart.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
+import { ChartToolbarComponent } from '../../components/chart-toolbar/chart-toolbar.component';
+import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import type {
   SignalReviewComputedOccurrence,
@@ -32,6 +34,26 @@ class MockSignalDetailComponent {
   @Input() symbolIndex = -1;
   @Input() symbolCount = 0;
   @Input() showToolbar = true;
+  @Input() dotHover = false;
+}
+
+/** Mock for the page-level toolbar strip (#1751 QA) — the page binds the
+ *  page-scoped ChartToolbarStateService directly; specs assert the
+ *  bindings, not the chrome. */
+@Component({ selector: 'app-chart-toolbar', standalone: true, template: '' })
+class MockChartToolbarComponent {
+  @Input() selectedInterval: unknown;
+  @Input() selectedRange: unknown;
+  @Input() showZoomToolbar = false;
+  @Input() activeChartInterval: unknown;
+  @Input() layout: unknown;
+  @Input() fullscreen = false;
+  @Input() logScale = true;
+  @Input() indicatorOptions: unknown;
+  @Input() selectedIndicatorIds: unknown;
+  @Input() zoneVisibility: unknown;
+  @Input() symbolIndex = -1;
+  @Input() symbolCount = 0;
   @Output() toggleList = new EventEmitter<unknown>();
   @Output() prevSymbol = new EventEmitter<void>();
   @Output() nextSymbol = new EventEmitter<void>();
@@ -96,6 +118,11 @@ describe('SymbolReviewComponent', () => {
   let fixture: ComponentFixture<SymbolReviewComponent>;
   let queueRows: ReturnType<typeof signal<SignalReviewQueueRow[]>>;
   let pickerRows: ReturnType<typeof signal<ReturnType<typeof row>[]>>;
+  let visiblePickerRows: ReturnType<typeof signal<ReturnType<typeof row>[]>>;
+  let pickerCollapsed: ReturnType<typeof signal<boolean>>;
+  let pickerFilter: ReturnType<typeof signal<string>>;
+  let pickerSort: ReturnType<typeof signal<'alpha' | 'newest'>>;
+  let newSignalCount: ReturnType<typeof signal<number>>;
   let selectedSymbol: ReturnType<typeof signal<string | null>>;
   let open: ReturnType<typeof signal<OpenStub | null>>;
   let openLoading: ReturnType<typeof signal<boolean>>;
@@ -115,6 +142,11 @@ describe('SymbolReviewComponent', () => {
     store = {
       queueRows,
       pickerRows,
+      visiblePickerRows,
+      pickerCollapsed,
+      pickerFilter,
+      pickerSort,
+      newSignalCount,
       selectedSymbol,
       open,
       openLoading,
@@ -129,6 +161,9 @@ describe('SymbolReviewComponent', () => {
       selectSymbol: jest.fn(),
       toggle: jest.fn(),
       setCandidates: jest.fn(),
+      togglePickerCollapsed: jest.fn(),
+      setPickerFilter: jest.fn(),
+      setPickerSort: jest.fn(),
     };
     await TestBed.configureTestingModule({
       imports: [SymbolReviewComponent],
@@ -145,8 +180,8 @@ describe('SymbolReviewComponent', () => {
       ],
     })
       .overrideComponent(SymbolReviewComponent, {
-        remove: { imports: [SignalDetailComponent] },
-        add: { imports: [MockSignalDetailComponent] },
+        remove: { imports: [SignalDetailComponent, ChartToolbarComponent] },
+        add: { imports: [MockSignalDetailComponent, MockChartToolbarComponent] },
       })
       .compileComponents();
     fixture = TestBed.createComponent(SymbolReviewComponent);
@@ -155,6 +190,13 @@ describe('SymbolReviewComponent', () => {
   beforeEach(() => {
     queueRows = signal<SignalReviewQueueRow[]>([]);
     pickerRows = signal<ReturnType<typeof row>[]>([]);
+    // Stubbed independently (not a computed mirror) so specs can prove the
+    // template binds visiblePickerRows rather than raw pickerRows.
+    visiblePickerRows = signal<ReturnType<typeof row>[]>([]);
+    pickerCollapsed = signal(false);
+    pickerFilter = signal('');
+    pickerSort = signal<'alpha' | 'newest'>('newest');
+    newSignalCount = signal(0);
     selectedSymbol = signal<string | null>(null);
     open = signal<OpenStub | null>(null);
     openLoading = signal(false);
@@ -192,6 +234,10 @@ describe('SymbolReviewComponent', () => {
       row({ symbol: 'AAPL', hasNewSignal: true }),
       row({ symbol: 'MSFT', hasNewSignal: false }),
     ]);
+    visiblePickerRows.set([
+      row({ symbol: 'AAPL', hasNewSignal: true }),
+      row({ symbol: 'MSFT', hasNewSignal: false }),
+    ]);
     queueRows.set([{ symbol: 'AAPL' }, { symbol: 'MSFT' }]);
     await setup();
     fixture.detectChanges();
@@ -205,6 +251,7 @@ describe('SymbolReviewComponent', () => {
 
   it('calls selectSymbol when a row is clicked', async () => {
     pickerRows.set([row({ symbol: 'MSFT' })]);
+    visiblePickerRows.set([row({ symbol: 'MSFT' })]);
     queueRows.set([{ symbol: 'MSFT' }]);
     await setup();
     fixture.detectChanges();
@@ -300,13 +347,15 @@ describe('SymbolReviewComponent', () => {
   // symbol is selected; the list's rows derive from the same dotMarkers
   // payload the chart draws — pushed into the store per selection.
 
-  it('does not mount the chart stack until a symbol is selected', async () => {
+  it('mounts the chart stack in its empty state when nothing is selected', async () => {
     await setup();
     fixture.detectChanges();
-    expect(detail()).toBeUndefined();
+    // The stack always mounts — signal-detail renders its own
+    // "Enter a symbol" empty state on a null manualSymbol.
+    expect(detail()!.manualSymbol).toBeNull();
   });
 
-  it('mounts the chart stack bound to the selected symbol, toolbar suppressed', async () => {
+  it('mounts the chart stack bound to the selected symbol, inner toolbar off', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
     await setup();
@@ -315,7 +364,25 @@ describe('SymbolReviewComponent', () => {
     const d = detail();
     expect(d).toBeTruthy();
     expect(d!.manualSymbol).toBe('AAPL');
+    // The pane's page-level app-chart-toolbar drives the charts — the
+    // embedded stack's own toolbar stays suppressed (chart-view pattern).
     expect(d!.showToolbar).toBe(false);
+    expect(d!.dotHover).toBe(true);
+  });
+
+  it('renders the page-level toolbar strip bound to the page toolbar state', async () => {
+    await setup();
+    fixture.detectChanges();
+
+    const tb = fixture.debugElement.query(By.directive(MockChartToolbarComponent))
+      ?.componentInstance as MockChartToolbarComponent | undefined;
+    expect(tb).toBeTruthy();
+    // The service instance the page binds is the same one the embedded
+    // signal-detail injects (page-scoped provider).
+    const state = fixture.debugElement.injector.get(ChartToolbarStateService);
+    expect(tb!.selectedInterval).toBe(state.selectedInterval());
+    expect(tb!.logScale).toBe(state.logScale());
+    expect(tb!.zoneVisibility).toBe(state.zoneMarkerVisibility());
   });
 
   it('pushes derived candidates into the store keyed to the selection', async () => {
@@ -380,5 +447,87 @@ describe('SymbolReviewComponent', () => {
     rows = (store.setCandidates as jest.Mock).mock.calls.at(-1)![1] as SignalReviewCandidate[];
     expect(rows).toHaveLength(2);
     expect(rows.filter((r) => r.suppressed)).toHaveLength(1);
+  });
+
+  it('lists visiblePickerRows, not raw pickerRows', async () => {
+    // Divergent seeding proves the binding — the rendered set follows the
+    // filtered view, not the source rows.
+    pickerRows.set([row({ symbol: 'AAPL' }), row({ symbol: 'MSFT' })]);
+    visiblePickerRows.set([row({ symbol: 'AAPL' })]);
+    queueRows.set([{ symbol: 'AAPL' }, { symbol: 'MSFT' }]);
+    await setup();
+    fixture.detectChanges();
+
+    const rows = fixture.debugElement.queryAll(By.css('.symbol-row'));
+    expect(rows).toHaveLength(1);
+    expect(rows[0].nativeElement.textContent).toContain('AAPL');
+  });
+
+  it('shows the no-match placeholder when the filter empties the visible set', async () => {
+    pickerRows.set([row({ symbol: 'AAPL' })]);
+    visiblePickerRows.set([]);
+    queueRows.set([{ symbol: 'AAPL' }]);
+    await setup();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('No symbols match the filter');
+  });
+
+  it('collapse button folds the picker away; expand restores from the pane header', async () => {
+    selectedSymbol.set('AAPL');
+    pickerRows.set([row({ symbol: 'AAPL' })]);
+    visiblePickerRows.set([row({ symbol: 'AAPL' })]);
+    queueRows.set([{ symbol: 'AAPL' }]);
+    await setup();
+    fixture.detectChanges();
+
+    fixture.debugElement.query(By.css('.picker-collapse')).nativeElement.click();
+    expect(store.togglePickerCollapsed).toHaveBeenCalled();
+
+    pickerCollapsed.set(true);
+    fixture.detectChanges();
+
+    // Collapsed: no rail column — the expand control + symbol context move
+    // into a header row at the top of the list pane (#1751 QA).
+    expect(fixture.debugElement.query(By.css('.symbol-list-wrapper'))).toBeNull();
+    const header = fixture.debugElement.query(By.css('.list-pane .list-pane-header'));
+    expect(header).toBeTruthy();
+    expect(header.nativeElement.textContent).toContain('AAPL');
+
+    header.query(By.css('.expand-btn')).nativeElement.click();
+    expect(store.togglePickerCollapsed).toHaveBeenCalledTimes(2);
+  });
+
+  it('rail badge carries the new-signal count; absent at zero', async () => {
+    newSignalCount.set(3);
+    pickerCollapsed.set(true);
+    await setup();
+    fixture.detectChanges();
+
+    const badge = fixture.debugElement.query(By.css('.list-pane-header .rail-badge'));
+    expect(badge).toBeTruthy();
+    expect(badge.nativeElement.textContent.trim()).toBe('3');
+
+    newSignalCount.set(0);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.list-pane-header .rail-badge'))).toBeNull();
+  });
+
+  it('picker tools — filter input and sort select drive the store', async () => {
+    pickerRows.set([row({ symbol: 'AAPL' })]);
+    visiblePickerRows.set([row({ symbol: 'AAPL' })]);
+    queueRows.set([{ symbol: 'AAPL' }]);
+    await setup();
+    fixture.detectChanges();
+
+    const filter = fixture.debugElement.query(By.css('.picker-filter')).nativeElement as HTMLInputElement;
+    filter.value = 'aa';
+    filter.dispatchEvent(new Event('input'));
+    expect(store.setPickerFilter).toHaveBeenCalledWith('aa');
+
+    const sort = fixture.debugElement.query(By.css('.picker-sort')).nativeElement as HTMLSelectElement;
+    sort.value = 'alpha';
+    sort.dispatchEvent(new Event('change'));
+    expect(store.setPickerSort).toHaveBeenCalledWith('alpha');
   });
 });

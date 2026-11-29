@@ -372,3 +372,168 @@ describe('FlexChartComponent dev-mode gate', () => {
     expect(ST_INDICATOR_OPTIONS.some((o) => DEV_INDICATOR_TYPES.has(o.type))).toBe(false);
   });
 });
+
+// =============================================================================
+// Dot-hover affordance — Topic #553 / Task #1751
+//
+// `dotHover` opts a chart into scatter-point hit-testing on chartMouseMove:
+// the hovered marker gets `.flex-dot-hovered` and the container a pointer
+// cursor. Off by default — symbol-review pane opts in for its occurrence dots.
+// =============================================================================
+
+describe('FlexChartComponent dot-hover affordance (#1751)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  const bars = Array.from({ length: 5 }, (_, i) => ({
+    date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 1,
+  }));
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+  });
+
+  function mount(dotHover: boolean): void {
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('chartData', { bars, interval: '1d' } as any);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.componentRef.setInput('dotHover', dotHover);
+    fixture.detectChanges();
+
+    const facade = (component as any)['lifecycleFacade'];
+    facade['chartStateSignal'].set({
+      xAxis: { rect: { x: 0, y: 0, width: 100, height: 0 }, visibleRange: { min: 0, max: 4, delta: 4 } },
+      yAxis: { rect: { x: 0, y: 0, width: 100, height: 100 }, visibleRange: { min: 0, max: 2, delta: 2 } },
+    });
+    // Series 0 = price candle, series 1 = scatter dots.
+    (component as any)['typedChart'] = () => ({
+      series: [{ type: 'Candlestick' }, { type: 'Scatter' }],
+    });
+  }
+
+  function addDot(id: string): SVGCircleElement {
+    // Appended inside the host element — the lookup is component-scoped.
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    el.id = id;
+    fixture.nativeElement.appendChild(el);
+    return el as SVGCircleElement;
+  }
+
+  afterEach(() => {
+    (fixture?.nativeElement.querySelectorAll('.flex-dot-hovered') as NodeListOf<Element>)
+      .forEach((el) => el.classList.remove('flex-dot-hovered'));
+  });
+
+  it('marks a hovered scatter point and shows a pointer cursor', () => {
+    mount(true);
+    const dot = addDot('chart_Series_1_Point_2');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(true);
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('pointer');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_axislabel_0' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(false);
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('');
+  });
+
+  it('ignores points on non-scatter series', () => {
+    mount(true);
+    const dot = addDot('chart_Series_0_Point_0');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_0_Point_0' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(false);
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('');
+  });
+
+  it('does nothing when dotHover is off', () => {
+    mount(false);
+    const dot = addDot('chart_Series_1_Point_2');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(false);
+  });
+
+  it('chartMouseLeave clears the emphasis and cursor', () => {
+    mount(true);
+    const dot = addDot('chart_Series_1_Point_2');
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(true);
+
+    component.onChartMouseLeave();
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(false);
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('');
+  });
+
+  it('chartMouseLeave with no prior hover is a no-op', () => {
+    mount(true);
+    component.onChartMouseLeave();
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('');
+  });
+
+  it('flipping dotHover off mid-hover clears emphasis and cursor', () => {
+    mount(true);
+    const dot = addDot('chart_Series_1_Point_2');
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(true);
+
+    fixture.componentRef.setInput('dotHover', false);
+    fixture.detectChanges();
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(false);
+    expect((component as any)['el'].nativeElement.style.cursor).toBe('');
+  });
+
+  it('a _Symbol-suffixed line marker id is rejected by the series-type gate', () => {
+    mount(true);
+    // Line-series marker ids carry a _Symbol suffix; the regex matches the
+    // _Series_N_Point_M prefix — the Scatter gate is what rejects it.
+    const marker = addDot('chart_Series_0_Point_0_Symbol');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_0_Point_0_Symbol' } as any);
+
+    expect(marker.classList.contains('flex-dot-hovered')).toBe(false);
+  });
+
+  it('a ghost (suppressed) scatter series dot is emphasised like a solid one', () => {
+    mount(true);
+    // Series 2 = the suppressed-dot family — still Scatter-typed.
+    (component as any)['typedChart'] = () => ({
+      series: [{ type: 'Candlestick' }, { type: 'Scatter' }, { type: 'Scatter' }],
+    });
+    const dot = addDot('chart_Series_2_Point_1');
+
+    component.onChartMouseMove({ x: 10, y: 10, target: 'chart_Series_2_Point_1' } as any);
+
+    expect(dot.classList.contains('flex-dot-hovered')).toBe(true);
+  });
+});

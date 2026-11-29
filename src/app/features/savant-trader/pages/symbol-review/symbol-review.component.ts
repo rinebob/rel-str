@@ -1,7 +1,8 @@
 /**
  * Symbol Review page — the signal-selection pane's shell (#553/#1117,
  * task #1653 shell + picker; #1654 occurrence list + toggles; #1655
- * chart; #1759 computed-source pivot).
+ * chart; #1759 computed-source pivot; #1751 pane UX — picker collapse +
+ * filter/sort + full toolbar + dot hover).
  *
  * Chart-view-style two-pane layout: a left symbol picker bound to the
  * review queue (one row per review-list member; a dot marks
@@ -39,6 +40,8 @@ import { SignalReviewStore } from '../../stores/signal-review.store';
 import { ChartStore } from '../../stores/chart.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
+import { UiStateService } from '../../../../core/services/ui-state.service';
+import { ChartToolbarComponent } from '../../components/chart-toolbar/chart-toolbar.component';
 import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
 import { computedOccurrences } from './computed-occurrences';
@@ -48,12 +51,14 @@ import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
   selector: 'app-symbol-review',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [ChartToolbarStateService],
-  imports: [OccurrenceListComponent, SignalDetailComponent],
+  imports: [OccurrenceListComponent, SignalDetailComponent, ChartToolbarComponent],
   templateUrl: './symbol-review.component.html',
   styleUrl: './symbol-review.component.scss',
 })
 export class SymbolReviewComponent implements OnInit {
   readonly store = inject(SignalReviewStore);
+  readonly toolbarState = inject(ChartToolbarStateService);
+  readonly uiStateService = inject(UiStateService);
   private readonly chartStore = inject(ChartStore);
   private readonly indicatorStore = inject(IndicatorSeriesStore);
 

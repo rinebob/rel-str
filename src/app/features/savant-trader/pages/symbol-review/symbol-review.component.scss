@@ -8,18 +8,30 @@
   overflow: hidden;
 }
 
-.symbol-review-header {
+// Page top band — title block + chart toolbar share one strip (#1751
+// QA F5: the toolbar is page chrome, not a pane inside the chart card).
+.page-top {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.page-title {
+  flex-shrink: 0;
+
   h1 {
     margin: 0;
     font-size: 20px;
     font-weight: 600;
   }
+}
 
-  .subtitle {
-    margin: 4px 0 0;
-    font-size: 13px;
-    opacity: 0.7;
-  }
+// The toolbar fills the rest of the top band — its own .chart-toolbar
+// row supplies surface bg + bottom border. No host border/overflow:
+// overflow:hidden would clip the indicator menu's absolute panel.
+.page-toolbar {
+  flex: 1;
+  min-width: 0;
 }
 
 .master-detail-container {
@@ -32,7 +44,7 @@
 .symbol-list-wrapper {
   width: 220px;
   flex-shrink: 0;
-  overflow-y: auto;
+  overflow: hidden;
   background: var(--mat-sys-surface-container);
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 8px;
@@ -45,6 +57,8 @@
   margin: 0;
   padding: 4px;
   flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .symbol-row {
@@ -95,8 +109,8 @@
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 8px;
   display: flex;
-  flex-direction: row;
   min-width: 0;
+  overflow: hidden;
 }
 
 .list-tools {
@@ -153,4 +167,78 @@
   background: var(--mat-sys-error-container);
   color: var(--mat-sys-on-error-container);
   font-size: 12px;
+}
+
+// Collapsed-picker controls live at the top of the list pane — no dead
+// rail column (#1751 QA F2). Shows expand + unviewed badge + the symbol
+// under review so collapse never hides context.
+.list-pane-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+  flex-shrink: 0;
+}
+
+.collapsed-symbol {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.rail-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--mat-sys-primary);
+  color: var(--mat-sys-on-primary);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.icon-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--mat-sys-surface-container-high);
+  }
+}
+
+// Picker controls — sort select + collapse chevron on the header row;
+// the filter input gets its own row so it spans the full pane width
+// (#1751 QA F1 — sharing the row with the select left it ~110px).
+.picker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px 0;
+
+  .picker-sort {
+    flex: 1;
+    min-width: 0;
+  }
+}
+
+.picker-tools {
+  padding: 6px;
+
+  .picker-filter {
+    width: 100%;
+    box-sizing: border-box;
+  }
 }

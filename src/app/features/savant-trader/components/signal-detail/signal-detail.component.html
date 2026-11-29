@@ -51,7 +51,7 @@
                 [syncCrosshairPrice]="crosshairPrice()"
                 (crosshairDateChange)="onCrosshairChange($event)"
                 (crosshairPriceChange)="onCrosshairPriceChange($event)"
-                height="100%">
+                [dotHover]="dotHover()" height="100%">
               </app-flex-chart>
             </div>
             <div class="triple-chart-cell" [class.active-chart]="activeChartInterval() === BarsInterval.MONTHLY" (click)="toolbarState.setActiveChart(BarsInterval.MONTHLY)">
@@ -62,7 +62,7 @@
                 [syncCrosshairPrice]="crosshairPrice()"
                 (crosshairDateChange)="onCrosshairChange($event)"
                 (crosshairPriceChange)="onCrosshairPriceChange($event)"
-                height="100%">
+                [dotHover]="dotHover()" height="100%">
               </app-flex-chart>
             </div>
           </div>
@@ -74,7 +74,7 @@
               [syncCrosshairPrice]="crosshairPrice()"
               (crosshairDateChange)="onCrosshairChange($event)"
               (crosshairPriceChange)="onCrosshairPriceChange($event)"
-              height="100%">
+              [dotHover]="dotHover()" height="100%">
             </app-flex-chart>
           </div>
         </div>
@@ -82,7 +82,7 @@
         <app-flex-chart 
           [chartData]="activeChartData()" 
           [config]="chartConfig()"
-          height="100%">
+          [dotHover]="dotHover()" height="100%">
         </app-flex-chart>
       }
     </div>

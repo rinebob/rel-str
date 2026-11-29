@@ -1,5 +1,5 @@
 /**
- * @topic #553 — Paper Trading | @task #1653 | @task #1654 | @task #1759
+ * @topic #553 — Paper Trading | @task #1653 | @task #1654 | @task #1759 | @task #1751
  *
  * Signal-review store — the /signals/symbol-review pane's session state.
  * Holds the symbol queue (one row per review-list member, joined with the
@@ -62,6 +62,10 @@ export interface SignalReviewOpen {
 export type SignalReviewCandidate =
   Omit<SignalReviewComputedOccurrence, 'checked' | 'tradeId' | 'tradeStatus'>;
 
+/** Picker sort modes (#1751) — 'newest' mirrors the server's
+ *  lastDailySignalDate-desc order; 'alpha' orders ascending by symbol. */
+export type PickerSort = 'alpha' | 'newest';
+
 interface SignalReviewState {
   /** The symbol queue — sorted by lastDailySignalDate desc server-side. */
   queueRows: SignalReviewQueueRow[];
@@ -103,6 +107,17 @@ interface SignalReviewState {
    *  before an open must not overwrite the openedAt propagation
    *  (the dot would reappear on the just-opened symbol). */
   queueSeq: number;
+
+  /** Picker rail collapsed — the freed width goes to the list + chart.
+   *  Store-level (root store) so it survives in-session navigation (#1751). */
+  pickerCollapsed: boolean;
+  /** Picker text filter (case-insensitive symbol substring). Applied in
+   *  `visiblePickerRows` — transforms the row set rather than replacing
+   *  it, so it survives selection + queue refetch (#1751). */
+  pickerFilter: string;
+  /** Picker sort — 'newest' mirrors the server's lastDailySignalDate-desc
+   *  order (and is the default); 'alpha' orders ascending by symbol. */
+  pickerSort: PickerSort;
 }
 
 const initialState: SignalReviewState = {
@@ -120,6 +135,9 @@ const initialState: SignalReviewState = {
   confirmedPatches: {},
   symbolOpenedAt: {},
   queueSeq: 0,
+  pickerCollapsed: false,
+  pickerFilter: '',
+  pickerSort: 'newest',
 };
 
 const errMessage = (err: unknown): string =>
@@ -178,8 +196,44 @@ export const SignalReviewStore = signalStore(
       const idx = rows.findIndex((r) => r.signalBarDate <= prev);
       return idx === -1 ? rows.length : idx;
     }),
+    /** The rendered picker set — `pickerRows` through the pane's filter +
+     *  sort controls (#1751). The transform is pure: the source rows keep
+     *  the server's order so clearing the controls restores the queue.
+     *  Second withComputed block — same-block computeds can't see
+     *  `pickerRows`. */
+    visiblePickerRows: computed(() => {
+      const q = store.pickerFilter().trim().toLowerCase();
+      let rows = store.pickerRows();
+      if (q) rows = rows.filter((r) => r.symbol.toLowerCase().includes(q));
+      const alpha = (a: SignalReviewQueueRow, b: SignalReviewQueueRow) =>
+        a.symbol.localeCompare(b.symbol);
+      return store.pickerSort() === 'alpha'
+        ? [...rows].sort(alpha)
+        : [...rows].sort((a, b) =>
+            (b.lastDailySignalDate ?? '').localeCompare(a.lastDailySignalDate ?? '')
+            || alpha(a, b));
+    }),
+    /** Flagged-row count for the collapsed rail's badge (#1751) — counts
+     *  the real set, not the filtered view, so a filter can't hide an
+     *  unviewed signal from the rail. */
+    newSignalCount: computed(() =>
+      store.pickerRows().filter((r) => r.hasNewSignal).length),
   })),
   withMethods((store, service = inject(SignalReviewService)) => ({
+    /** Collapse/expand the picker rail (#1751). Store-level so it
+     *  survives in-session navigation. */
+    togglePickerCollapsed(): void {
+      patchState(store, { pickerCollapsed: !store.pickerCollapsed() });
+    },
+    /** Picker filter/sort setters — plain patches; the transform lives
+     *  in `visiblePickerRows` so the row set is never rewritten. */
+    setPickerFilter(q: string): void {
+      patchState(store, { pickerFilter: q });
+    },
+    setPickerSort(s: PickerSort): void {
+      patchState(store, { pickerSort: s });
+    },
+
     /** Fetch the symbol queue. Safe to re-fire on Refresh — it replaces
      *  the row set wholesale. The seq guard keeps a slow earlier fetch
      *  from clobbering a newer one (or a propagated open stamp). */

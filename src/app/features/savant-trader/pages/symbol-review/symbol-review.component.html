@@ -1,11 +1,61 @@
 <div class="symbol-review">
-  <header class="symbol-review-header">
-    <h1>Symbol Review</h1>
-    <p class="subtitle">Curate signals into paper trades — checked rows mint, unchecked delete.</p>
-  </header>
+  <!-- Page top band — title + the chart toolbar share one strip so the
+       toolbar sits fully outside/above the chart container instead of
+       pushing the panes down (#1751 QA F5). -->
+  <div class="page-top">
+    <div class="page-title">
+      <h1>Symbol Review</h1>
+    </div>
+    <app-chart-toolbar
+      class="page-toolbar"
+      [selectedInterval]="toolbarState.selectedInterval()"
+      [selectedRange]="toolbarState.activeRange()"
+      [showZoomToolbar]="toolbarState.showZoomToolbar()"
+      [activeChartInterval]="toolbarState.activeChartInterval()"
+      [layout]="uiStateService.chartLayout()"
+      [fullscreen]="uiStateService.fullscreen()"
+      [logScale]="toolbarState.logScale()"
+      [indicatorOptions]="toolbarState.activeChartIndicatorOptions()"
+      [selectedIndicatorIds]="toolbarState.activeSelectedIndicatorIds()"
+      [zoneVisibility]="toolbarState.zoneMarkerVisibility()"
+      (intervalChange)="toolbarState.setInterval($event)"
+      (rangeChange)="toolbarState.setRange($event)"
+      (zoomToggle)="toolbarState.toggleZoomToolbar()"
+      (layoutToggle)="uiStateService.toggleChartLayout()"
+      (fullscreenToggle)="uiStateService.toggleFullscreen()"
+      (logScaleToggle)="toolbarState.toggleLogScale()"
+      (indicatorToggle)="toolbarState.applyIndicatorToggle($event)"
+      (zoneVisibilityChange)="toolbarState.setZoneMarkerVisibility($event)">
+    </app-chart-toolbar>
+  </div>
 
   <div class="master-detail-container">
+    @if (!store.pickerCollapsed()) {
     <aside class="symbol-list-wrapper">
+      <div class="picker-header">
+        <select
+          class="dse-select compact picker-sort"
+          aria-label="Sort symbols"
+          [value]="store.pickerSort()"
+          (change)="store.setPickerSort($any($event.target).value)">
+          <option value="newest">Newest</option>
+          <option value="alpha">A–Z</option>
+        </select>
+        <button class="icon-btn picker-collapse" (click)="store.togglePickerCollapsed()" title="Collapse symbol list">
+          <span class="dse-icon">chevron_left</span>
+        </button>
+      </div>
+      <div class="picker-tools">
+        <!-- Standard field height (not compact) — the 24px compact chrome
+             read as a disabled control at pane width (#1751 QA F1). -->
+        <input
+          type="search"
+          class="dse-input picker-filter"
+          placeholder="Filter symbols…"
+          aria-label="Filter symbols"
+          [value]="store.pickerFilter()"
+          (input)="store.setPickerFilter($any($event.target).value)" />
+      </div>
       @if (store.queueLoading() && store.queueRows().length === 0) {
         <div class="pane-placeholder"><span class="dse-spinner"></span> Loading symbols…</div>
       } @else if (store.queueRows().length === 0) {
@@ -14,9 +64,11 @@
         } @else {
           <div class="pane-placeholder">No symbols with un-groomed signals.</div>
         }
+      } @else if (store.visiblePickerRows().length === 0) {
+        <div class="pane-placeholder">No symbols match the filter.</div>
       } @else {
         <ul class="symbol-list">
-          @for (row of store.pickerRows(); track row.symbol) {
+          @for (row of store.visiblePickerRows(); track row.symbol) {
             <li>
               <button
                 class="symbol-row"
@@ -39,12 +91,26 @@
         <div class="error-banner">{{ store.queueError() }}</div>
       }
     </aside>
+    }
 
     <section class="detail-wrapper">
-      @if (!store.selectedSymbol()) {
-        <div class="pane-placeholder">Select a symbol to review its signals.</div>
-      } @else {
-        <div class="list-pane">
+      <div class="list-pane">
+        @if (store.pickerCollapsed()) {
+          <div class="list-pane-header">
+            <button class="icon-btn expand-btn" (click)="store.togglePickerCollapsed()" title="Expand symbol list">
+              <span class="dse-icon">chevron_right</span>
+            </button>
+            @if (store.newSignalCount() > 0) {
+              <span class="rail-badge" title="Symbols with new signals">{{ store.newSignalCount() }}</span>
+            }
+            @if (store.selectedSymbol()) {
+              <span class="collapsed-symbol">{{ store.selectedSymbol() }}</span>
+            }
+          </div>
+        }
+        @if (!store.selectedSymbol()) {
+          <div class="pane-placeholder">Select a symbol to review its signals.</div>
+        } @else {
           @if (store.openLoading() || indicatorsLoading()) {
             <div class="pane-placeholder"><span class="dse-spinner"></span> Loading {{ store.selectedSymbol() }}…</div>
           } @else if (store.open(); as open) {
@@ -80,17 +146,20 @@
           @if (store.openError(); as oerr) {
             <div class="error-banner">{{ oerr }}</div>
           }
-        </div>
-        <!-- Chart mounts the moment a symbol is selected — bar/indicator
-             loads run in parallel with the open fetch; the list's rows
-             derive from the same dotMarkers payload the chart draws. -->
-        <app-signal-detail
-          class="chart-pane"
-          [manualSymbol]="store.selectedSymbol()"
-          [listCatalog]="[]"
-          [showToolbar]="false">
-        </app-signal-detail>
-      }
+        }
+      </div>
+      <!-- Chart mounts the moment a symbol is selected — bar/indicator
+           loads run in parallel with the open fetch; the list's rows
+           derive from the same dotMarkers payload the chart draws.
+           showToolbar=false — the pane toolbar above drives it.
+           dotHover opts the charts into scatter-dot hover affordance. -->
+      <app-signal-detail
+        class="chart-pane"
+        [manualSymbol]="store.selectedSymbol()"
+        [listCatalog]="[]"
+        [showToolbar]="false"
+        [dotHover]="true">
+      </app-signal-detail>
     </section>
   </div>
 </div>

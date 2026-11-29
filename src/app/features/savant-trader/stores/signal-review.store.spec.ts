@@ -171,6 +171,107 @@ describe('SignalReviewStore', () => {
     });
   });
 
+  describe('picker controls (#1751 — collapse + filter + sort)', () => {
+    /** Queue rows deliberately out of alpha + newest order so the sort
+     *  computeds prove their own ordering, not the server's. */
+    const seedPicker = async (): Promise<void> => {
+      const p = store.loadQueue();
+      queue$.next({
+        rows: [
+          row({ symbol: 'MSFT', lastDailySignalDate: '2026-11-12' }),
+          row({ symbol: 'AAPL', lastDailySignalDate: '2026-11-14' }),
+          row({ symbol: 'AMD', lastDailySignalDate: '2026-11-10', lastOpenedAt: '2026-11-13' }),
+          row({ symbol: 'QQQ', lastDailySignalDate: '2026-11-13' }),
+        ],
+      });
+      queue$.complete();
+      await p;
+    };
+
+    it('pickerCollapsed defaults expanded; toggle collapses + restores', () => {
+      expect(store.pickerCollapsed()).toBe(false);
+      store.togglePickerCollapsed();
+      expect(store.pickerCollapsed()).toBe(true);
+      store.togglePickerCollapsed();
+      expect(store.pickerCollapsed()).toBe(false);
+    });
+
+    it('default view is newest-sorted over the full row set (filter off, sort=newest)', async () => {
+      await seedPicker();
+      expect(store.visiblePickerRows().map((r) => r.symbol))
+        .toEqual(['AAPL', 'QQQ', 'MSFT', 'AMD']);
+    });
+
+    it('filter matches symbol substring case-insensitively; clearing restores', async () => {
+      await seedPicker();
+      store.setPickerFilter('a');
+      expect(store.visiblePickerRows().map((r) => r.symbol))
+        .toEqual(['AAPL', 'AMD']); // QQQ + MSFT drop — no 'a'
+      store.setPickerFilter('AA');
+      expect(store.visiblePickerRows().map((r) => r.symbol)).toEqual(['AAPL']);
+      store.setPickerFilter('');
+      expect(store.visiblePickerRows()).toHaveLength(4);
+      store.setPickerFilter('   ');
+      expect(store.visiblePickerRows()).toHaveLength(4); // whitespace-only clears
+    });
+
+    it('sort alpha orders ascending; newest orders by lastDailySignalDate desc', async () => {
+      await seedPicker();
+      store.setPickerSort('alpha');
+      expect(store.visiblePickerRows().map((r) => r.symbol))
+        .toEqual(['AAPL', 'AMD', 'MSFT', 'QQQ']);
+      store.setPickerSort('newest');
+      expect(store.visiblePickerRows().map((r) => r.symbol))
+        .toEqual(['AAPL', 'QQQ', 'MSFT', 'AMD']);
+    });
+
+    it('filter + sort compose — filtered set sorts by the active mode', async () => {
+      await seedPicker();
+      store.setPickerFilter('a');
+      store.setPickerSort('alpha');
+      expect(store.visiblePickerRows().map((r) => r.symbol))
+        .toEqual(['AAPL', 'AMD']);
+    });
+
+    it('hasNewSignal rides through filter + sort — unviewed stays discoverable', async () => {
+      await seedPicker();
+      // AMD: lastDailySignalDate 2026-11-10 < lastOpenedAt 2026-11-13 → old.
+      // AAPL/MSFT/QQQ have no lastOpenedAt → all flag.
+      store.setPickerSort('alpha');
+      const flagged = store.visiblePickerRows().filter((r) => r.hasNewSignal).map((r) => r.symbol);
+      expect(flagged).toEqual(['AAPL', 'MSFT', 'QQQ']);
+      store.setPickerFilter('am');
+      expect(store.visiblePickerRows().map((r) => r.symbol)).toEqual(['AMD']);
+      expect(store.visiblePickerRows()[0].hasNewSignal).toBe(false);
+    });
+
+    it('newSignalCount counts flagged rows — the collapsed rail badge source', async () => {
+      await seedPicker();
+      expect(store.newSignalCount()).toBe(3); // AAPL + MSFT + QQQ flag; AMD does not
+      // The badge counts the real set, not the filtered view — a filter
+      // that hides flagged rows must not shrink the rail badge.
+      store.setPickerFilter('zzz');
+      expect(store.newSignalCount()).toBe(3);
+    });
+
+    it('filter + sort survive symbol selection and queue refetch', async () => {
+      await seedPicker();
+      store.setPickerFilter('a');
+      store.setPickerSort('alpha');
+      await seedSymbol('AAPL', [cand()]);
+      expect(store.pickerFilter()).toBe('a');
+      expect(store.pickerSort()).toBe('alpha');
+      // Refetch with a new arrival — the transform applies to the fresh
+      // set. Fresh Subject: the first queue$ already completed.
+      queue$ = new Subject<GetSignalReviewQueueResponse>();
+      const p = store.loadQueue();
+      queue$.next({ rows: [row({ symbol: 'AMD', lastDailySignalDate: '2026-11-15' }), row({ symbol: 'ZZZ', lastDailySignalDate: '2026-11-16' })] });
+      queue$.complete();
+      await p;
+      expect(store.visiblePickerRows().map((r) => r.symbol)).toEqual(['AMD']);
+    });
+  });
+
   describe('selectSymbol', () => {
     it('stores the open record + stamps + keyed claims on success', async () => {
       const p = store.selectSymbol('AAPL');

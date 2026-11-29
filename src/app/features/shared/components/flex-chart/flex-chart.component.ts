@@ -128,6 +128,8 @@ export class FlexChartComponent implements OnDestroy {
   // Throttle crosshair store/broadcast updates to bar-index or rounded-price changes
   private lastCrosshairIdx = -1;
   private lastCrosshairPriceRounded: number | null = null;
+  /** Scatter marker currently carrying `.flex-dot-hovered` (dotHover input). */
+  private hoveredDotEl: Element | null = null;
 
   // Inputs
   chartData = input.required<FlexChartDataset | null>();
@@ -166,6 +168,9 @@ export class FlexChartComponent implements OnDestroy {
   height = input<string>('400px');
   syncCrosshairDate = input<Date | null>(null);
   syncCrosshairPrice = input<number | null>(null);
+  /** Opt-in scatter-dot hover affordance — pointer cursor + `.flex-dot-hovered`
+   *  emphasis on the marker under the pointer (symbol-review pane, #1751). */
+  dotHover = input(false);
 
   // Outputs
   crosshairDateChange = output<Date | null>();
@@ -304,6 +309,7 @@ export class FlexChartComponent implements OnDestroy {
         this.viewport.resetViewport();
         this.lastCrosshairIdx = -1;
         this.lastCrosshairPriceRounded = null;
+        this.clearDotHover();
       }
     });
 
@@ -338,6 +344,7 @@ export class FlexChartComponent implements OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.clearDotHover();
     if (this.pendingResizeRaf) cancelAnimationFrame(this.pendingResizeRaf);
     this.resizeObserver?.disconnect();
   }
@@ -346,6 +353,7 @@ export class FlexChartComponent implements OnDestroy {
     // Run the fast path outside Angular change detection. Only re-enter the zone
     // when a store value actually changes.
     this.zone.runOutsideAngular(() => {
+      this.updateDotHover(event);
       const data = this.chartData();
       const state = this.lifecycleFacade.chartState();
       if (!data || data.bars.length === 0 || !state) return;
@@ -426,7 +434,42 @@ export class FlexChartComponent implements OnDestroy {
     });
   }
 
+  /** Scatter-dot hit-test: `event.target` is the DOM id Syncfusion stamps on
+   *  the element under the pointer — `{chartId}_Series_{s}_Point_{p}` for
+   *  scatter markers (scatter-series.js). `chart.series` is sorted in place
+   *  by zOrder before `series.index` is assigned (chart.js calculateVisibleSeries),
+   *  so the id's series index addresses `chart.series` directly. Internal-but-
+   *  stable format — version-pinned to this Syncfusion release; an upgrade
+   *  should smoke-test hover. Same idiom as options-contract-chart.
+   *  Only Scatter-typed series get the emphasis + pointer cursor; line/band/
+   *  price hits are ignored. The pointer precedes the click action —
+   *  row↔dot selection lands in #1761. */
+  private updateDotHover(event: IMouseEventArgs): void {
+    if (!this.dotHover()) {
+      this.clearDotHover();
+      return;
+    }
+    const target = event.target ?? '';
+    const m = /_Series_(\d+)_Point_\d+/.exec(target);
+    let el: Element | null = null;
+    if (m && this.typedChart()?.series?.[Number(m[1])]?.type === 'Scatter') {
+      el = this.el.nativeElement.querySelector(`[id="${target}"]`);
+    }
+    if (el === this.hoveredDotEl) return;
+    this.hoveredDotEl?.classList.remove('flex-dot-hovered');
+    this.hoveredDotEl = el;
+    el?.classList.add('flex-dot-hovered');
+    this.el.nativeElement.style.cursor = el ? 'pointer' : '';
+  }
+
+  private clearDotHover(): void {
+    this.hoveredDotEl?.classList.remove('flex-dot-hovered');
+    this.hoveredDotEl = null;
+    this.el.nativeElement.style.cursor = '';
+  }
+
   onChartMouseLeave(): void {
+    this.clearDotHover();
     this.cancelPriceLabelRaf();
     this.cancelHoverCrosshairRaf();
     this.hideHoverCrosshair();

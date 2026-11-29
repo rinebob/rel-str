@@ -84,3 +84,15 @@
   height: 1px;
 }
 
+
+// Dot-hover affordance (#1751) — markers live inside the ejs-chart SVG and
+// carry no _ngcontent attribute, so the class hook needs ::ng-deep. The
+// scale boost uses fill-box so circle and glyph (Plus/Diamond) markers both
+// enlarge around their own center.
+:host ::ng-deep .flex-dot-hovered {
+  transform: scale(1.7);
+  transform-box: fill-box;
+  transform-origin: center;
+  stroke: var(--fc-axis-text);
+  stroke-width: 2px;
+}

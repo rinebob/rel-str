@@ -50,6 +50,7 @@ export interface SfChartAxisLike {
 }
 
 export interface SfChartSeriesLike {
+  type?: string;
   dataSource?: Array<{ date?: Date | string; x?: Date | string }>;
 }
 

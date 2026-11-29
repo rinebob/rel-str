@@ -46,6 +46,7 @@ class MockFlexChartComponent {
   crosshairDateChange = output<Date | null>();
   crosshairPriceChange = output<number | null>();
   height = input<string>('400px');
+  dotHover = input<boolean>(false);
 }
 
 @Component({
@@ -187,6 +188,18 @@ describe('SignalDetailComponent — log scale toggle', () => {
     toolbar().logScaleToggle.emit();
     fixture.detectChanges();
     expect(chartConfigs().map((c) => c.logScale)).toEqual([false]);
+  });
+
+  it('forwards dotHover to every chart instance in triple and single', () => {
+    fixture.componentRef.setInput('dotHover', true);
+    fixture.detectChanges();
+    let charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
+    expect(charts.map((c) => c.componentInstance.dotHover())).toEqual([true, true, true]);
+
+    mockUiState.chartLayout.set(ChartLayout.SINGLE);
+    fixture.detectChanges();
+    charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
+    expect(charts.map((c) => c.componentInstance.dotHover())).toEqual([true]);
   });
 
   // Per-chart range state (#1622): each chart owns its ChartRange; setRange
