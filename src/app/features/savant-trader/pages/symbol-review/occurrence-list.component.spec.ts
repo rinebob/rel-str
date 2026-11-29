@@ -51,16 +51,40 @@ describe('OccurrenceListComponent', () => {
     TestBed.configureTestingModule({ imports: [OccurrenceListComponent] });
   });
 
-  it('renders a row per occurrence with date, type, direction, and family chip', () => {
+  it('renders a row per occurrence with date, direction, and family chip — no type cell (#1802)', () => {
     setup([
       occ({ occurrenceId: 'o1', signalBarDate: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG', version: 'V2' }),
       occ({ occurrenceId: 'o2', signalBarDate: '2026-11-13', signalType: 'D_ST_TREND_RIDER_V1_SHORT', direction: 'short', version: 'V1' }),
     ]);
     expect(rows()).toHaveLength(2);
     expect(rowEl(0).textContent).toContain('2026-11-14');
-    expect(rowEl(0).textContent).toContain('D_ST_TREND_RIDER_V2_LONG');
+    // The signal-type name cell is gone — direction + version chip carry
+    // the identity at this density.
+    expect(rowEl(0).querySelector('.occ-type')).toBeNull();
     expect(rowEl(0).querySelector('.occ-chip.family')!.textContent).toContain('V2');
     expect(rowEl(1).querySelector('.occ-dir')!.textContent).toContain('short');
+  });
+
+  it('bands alternate per signalBarDate month — same-month rows share the band (#1802)', () => {
+    setup([
+      occ({ occurrenceId: 'o1', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o2', signalBarDate: '2026-11-13' }),
+      occ({ occurrenceId: 'o3', signalBarDate: '2026-10-30' }),
+      occ({ occurrenceId: 'o4', signalBarDate: '2026-10-02' }),
+      occ({ occurrenceId: 'o5', signalBarDate: '2026-09-15' }),
+    ]);
+    const band = (i: number) => rowEl(i).classList.contains('month-band');
+    expect([0, 1, 2, 3, 4].map(band)).toEqual([false, false, true, true, false]);
+  });
+
+  it('year boundaries band by YYYY-MM, not bare month', () => {
+    setup([
+      occ({ occurrenceId: 'o1', signalBarDate: '2026-01-14' }),
+      occ({ occurrenceId: 'o2', signalBarDate: '2025-12-31' }),
+      occ({ occurrenceId: 'o3', signalBarDate: '2025-01-20' }),
+    ]);
+    const band = (i: number) => rowEl(i).classList.contains('month-band');
+    expect([0, 1, 2].map(band)).toEqual([false, true, false]);
   });
 
   it('suppressed rows carry a flagged chip; emitted rows do not', () => {

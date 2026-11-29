@@ -12,12 +12,20 @@
 
 .occ-row {
   display: grid;
-  grid-template-columns: auto 96px 1fr auto auto auto;
+  grid-template-columns: auto 96px auto auto auto;
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
   font-size: 12px;
+
+  // #1802 — alternate month shading. Declared before .checked so a
+  // minted row's primary-container fill still wins when both apply.
+  // -high (not -low): the lowest ramp steps read as indistinguishable
+  // next to the base surface (#1802 QA F1).
+  &.month-band {
+    background: var(--mat-sys-surface-container-high);
+  }
 
   &.checked {
     background: var(--mat-sys-primary-container);
@@ -63,12 +71,6 @@
 .occ-date {
   font-variant-numeric: tabular-nums;
   color: var(--mat-sys-on-surface-variant);
-}
-
-.occ-type {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .occ-dir {

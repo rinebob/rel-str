@@ -129,7 +129,10 @@
 }
 
 .list-pane {
-  width: 420px;
+  // ~320px of row content (check/date/dir/version/suppressed chips) +
+  // scrollbar — the 420px width dated from the dropped name cell; the
+  // recovered space goes to the charts (#1802 QA F2).
+  width: 340px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;

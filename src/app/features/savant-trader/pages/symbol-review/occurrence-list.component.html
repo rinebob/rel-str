@@ -3,7 +3,7 @@
     @if (dividerIndex() > 0 && i === dividerIndex()) {
       <li class="visit-divider"><span>new since last visit</span></li>
     }
-    <li class="occ-row" [class.checked]="occ.checked" [class.bar-hit]="highlightedIds().has(occ.occurrenceId)">
+    <li class="occ-row" [class.checked]="occ.checked" [class.bar-hit]="highlightedIds().has(occ.occurrenceId)" [class.month-band]="monthBands()[i]">
       <label class="occ-check" [class.pending]="isPending(occ)" [class.non-mintable]="!occ.mintable">
         @if (occ.mintable) {
           <input
@@ -22,7 +22,6 @@
         }
       </label>
       <span class="occ-date">{{ occ.signalBarDate }}</span>
-      <span class="occ-type" [title]="occ.signalType">{{ occ.signalType }}</span>
       <span class="occ-dir" [class.long]="occ.direction === 'long'" [class.short]="occ.direction === 'short'">{{ occ.direction }}</span>
       <span class="occ-chip family">{{ occ.version }}</span>
       @if (occ.suppressed) {

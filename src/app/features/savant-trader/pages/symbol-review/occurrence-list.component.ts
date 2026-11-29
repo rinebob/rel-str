@@ -23,6 +23,7 @@ import {
   Component,
   ElementRef,
   afterRenderEffect,
+  computed,
   inject,
   input,
   output,
@@ -55,6 +56,21 @@ export class OccurrenceListComponent {
   readonly rowErrors = input<Record<string, string>>({});
   /** Emits the tapped row — the page forwards its id to the store. */
   readonly toggle = output<SignalReviewComputedOccurrence>();
+
+  /** #1802 — alternating month bands, one flag per row: flips each time
+   *  the `signalBarDate` YYYY-MM changes down the (newest-first) list, so
+   *  same-month runs share a shade and month groups alternate. Rows are
+   *  date-sorted upstream, so bands are contiguous by construction. */
+  readonly monthBands = computed<boolean[]>(() => {
+    let band = false;
+    let prevMonth: string | null = null;
+    return this.occurrences().map((o) => {
+      const month = o.signalBarDate.slice(0, 7);
+      if (prevMonth !== null && month !== prevMonth) band = !band;
+      prevMonth = month;
+      return band;
+    });
+  });
 
   constructor() {
     // Scroll the first flagged row into view when the highlight set
