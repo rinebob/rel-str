@@ -16,6 +16,7 @@ jest.mock('@angular/fire/firestore', () => ({
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { signal, ɵresolveComponentResources } from '@angular/core';
+import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { of } from 'rxjs';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -111,6 +112,10 @@ describe('StrategyManageComponent', () => {
         provideNoopAnimations(),
         { provide: StrategyManageStore, useValue: mockStore },
         { provide: DsDialogService, useValue: mockDialog },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+        },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(StrategyManageComponent);
@@ -500,5 +505,162 @@ describe('StrategyManageComponent', () => {
 
     btn.click();
     expect(mockStore.clearError).toHaveBeenCalled();
+  });
+
+  // ── Credential canary banner ───────────────────────────────────────────
+
+});
+
+// ── #1717 — canonical variant name + ?instance= deep link ────────────────────
+
+describe('#1717 — variantDisplayName binding + instance deep link', () => {
+  let fixture: ComponentFixture<StrategyManageComponent>;
+  let mockStore: ReturnType<typeof createMockStore>;
+
+  async function setup(
+    overrides: Record<string, any> = {},
+    queryParams: Record<string, string> = {},
+  ) {
+    mockStore = createMockStore(overrides);
+    const mockDialog = { open: jest.fn().mockReturnValue({ afterClosed: () => of() }) };
+    await TestBed.configureTestingModule({
+      imports: [StrategyManageComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: StrategyManageStore, useValue: mockStore },
+        { provide: DsDialogService, useValue: mockDialog },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap(queryParams) } },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(StrategyManageComponent);
+    fixture.detectChanges();
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('variant cell renders the canonical name — a stale-convention stored name is corrected', async () => {
+    const stale: ManageInstance = makeInstance({
+      variant: { ...MANAGE_VARIANTS[0], name: 'call debit spread 50-40 30' },
+    });
+    await setup({ paperInstances: [stale], instances: [stale] });
+    const row = (fixture.nativeElement as HTMLElement).querySelector<HTMLTableRowElement>(
+      '.instances-table tbody tr',
+    )!;
+    expect(row.cells[2].textContent?.trim()).toBe('call debit spread 30 50-40');
+    expect(row.cells[2].textContent).not.toContain('50-40 30');
+  });
+
+  it('?instance= deep link seeds the filter — the table shows just that instance', async () => {
+    const a = makeInstance({ id: 'QQQ-CDS-30-50-40-ALL' });
+    const b = makeInstance({ id: 'SPY-PDS-30-50-40-ALL' });
+    await setup(
+      { paperInstances: [a, b], instances: [a, b] },
+      { instance: 'QQQ-CDS-30-50-40-ALL' },
+    );
+    const rows = (fixture.nativeElement as HTMLElement).querySelectorAll(
+      '.instances-table tbody tr',
+    );
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('QQQ-CDS-30-50-40-ALL');
+    // The seed is visible in the filter input — honest state, not a hidden scope.
+    const input = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('.filter-input')!;
+    expect(input.value).toBe('QQQ-CDS-30-50-40-ALL');
+  });
+});
+
+describe('#1717 — canonical name in filter + sort (review M1)', () => {
+  let fixture: ComponentFixture<StrategyManageComponent>;
+
+  async function setup(overrides: Record<string, any> = {}) {
+    const mockStore = createMockStore(overrides);
+    const mockDialog = { open: jest.fn().mockReturnValue({ afterClosed: () => of() }) };
+    await TestBed.configureTestingModule({
+      imports: [StrategyManageComponent],
+      providers: [
+        provideNoopAnimations(),
+        { provide: StrategyManageStore, useValue: mockStore },
+        { provide: DsDialogService, useValue: mockDialog },
+        {
+          provide: ActivatedRoute,
+          useValue: { snapshot: { queryParamMap: convertToParamMap({}) } },
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(StrategyManageComponent);
+    fixture.detectChanges();
+  }
+
+  const staleB = (): ManageInstance => makeInstance({
+    id: 'B',
+    variant: { ...MANAGE_VARIANTS[0], name: 'call debit spread 50-40 30' },
+  });
+  // dte-60 variant whose STORED name sorts before B but whose CANONICAL
+  // name ('60 …') sorts after B's ('30 …') — discriminates the sort key.
+  const staleA = (): ManageInstance => makeInstance({
+    id: 'A',
+    variant: {
+      ...MANAGE_VARIANTS[0],
+      id: 'cds-60-30-40',
+      name: 'call debit spread 30-40 60',
+      dte: 60,
+      legs: MANAGE_VARIANTS[0].legs.map((l, i) =>
+        ({ ...l, targetDelta: i === 0 ? 0.3 : 0.4, dte: 60 })),
+    },
+  });
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('the text filter matches the displayed canonical name — typing the visible fragment hits', async () => {
+    const b = staleB();
+    const other = makeInstance({ id: 'OTHER', symbol: 'ZZZ', variant: MANAGE_VARIANTS[1] });
+    await setup({ paperInstances: [b, other], instances: [b, other] });
+
+    const input = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLInputElement>('.filter-input')!;
+    input.value = 'call debit spread 30';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    const rows = (fixture.nativeElement as HTMLElement)
+      .querySelectorAll('.instances-table tbody tr');
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('call debit spread 30 50-40');
+    // The stored fragment is NOT a match path — the column behaves as displayed.
+    input.value = '50-40 30';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement)
+      .querySelectorAll('.instances-table tbody tr').length).toBe(0);
+  });
+
+  it('Variant sort orders by the canonical name — not the stored string', async () => {
+    const a = staleA(); // stored '…30-40 60' < B's stored '…50-40 30'
+    const b = staleB(); // canon '…30 50-40' < A's canon '…60 30-40'
+    await setup({ paperInstances: [a, b], instances: [a, b] });
+
+    const variantTh = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('.instances-table th'),
+    ).find((h) => h.textContent?.includes('Variant'))!;
+    variantTh.click();
+    fixture.detectChanges();
+
+    const ids = Array.from(
+      (fixture.nativeElement as HTMLElement).querySelectorAll('.instances-table tbody tr td:first-child'),
+    ).map((c) => c.textContent?.trim());
+    expect(ids).toEqual(['B', 'A']); // canonical order — stored order would be A,B
+  });
+
+  it('a malformed embedded variant falls back to its authored name — table still renders', async () => {
+    const broken = makeInstance({
+      id: 'BROKEN',
+      variant: { ...MANAGE_VARIANTS[0], name: 'authored name', legs: 'garbage' } as unknown as ManageInstance['variant'],
+    });
+    await setup({ paperInstances: [broken], instances: [broken] });
+    const row = (fixture.nativeElement as HTMLElement)
+      .querySelector<HTMLTableRowElement>('.instances-table tbody tr')!;
+    expect(row.cells[2].textContent?.trim()).toBe('authored name');
   });
 });

@@ -14,6 +14,7 @@
 import { Component, ChangeDetectionStrategy, computed, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
+import { ActivatedRoute } from '@angular/router';
 import { DsDialogService } from '../../../../shared/ds/ds-dialog';
 import { ManageCreateInstanceComponent } from './manage-create-instance.component';
 import { ManageCreateStrategyComponent } from './manage-create-strategy.component';
@@ -25,6 +26,7 @@ import {
   type InstanceRunState,
   type ManageInstance,
 } from '@manage/instance-contracts';
+import { variantDisplayName } from '@manage/variant-display';
 import {
   OPTIONS_POSITION_STATUS_LABELS,
   type OptionsPositionStatus,
@@ -50,6 +52,7 @@ type PositionFilter = 'ALL' | 'open' | 'waiting' | 'flat';
 export class StrategyManageComponent implements OnInit {
   readonly store = inject(StrategyManageStore);
   private readonly dialog = inject(DsDialogService);
+  private readonly route = inject(ActivatedRoute);
 
   /** Active Paper | Real tab. */
   protected readonly activeTab = signal<InstanceMode>('paper');
@@ -101,7 +104,7 @@ export class StrategyManageComponent implements OnInit {
 
     const filtered = base.filter((i) => {
       if (text) {
-        const hay = `${i.id} ${i.symbol} ${i.variant.name}`.toLowerCase();
+        const hay = `${i.id} ${i.symbol} ${this.variantName(i.variant)}`.toLowerCase();
         if (!hay.includes(text)) return false;
       }
       if (runState !== 'ALL' && i.runState !== runState) return false;
@@ -126,6 +129,23 @@ export class StrategyManageComponent implements OnInit {
 
   ngOnInit(): void {
     this.store.load();
+    // #1717 — ?instance=<id> deep link from the dashboard seeds the text
+    // filter so the table lands scoped to that row's instance.
+    const instance = this.route.snapshot.queryParamMap.get('instance');
+    if (instance) this.filterText.set(instance);
+  }
+
+  /** Canonical variant display name — derives from structure so stale
+   *  stored conventions render correctly (#1711/#1717). Cell, filter
+   *  haystack, and sort key all read through here so they can't diverge;
+   *  a malformed embedded variant falls back to its authored name rather
+   *  than crashing the table render. */
+  protected variantName(v: ManageInstance['variant']): string {
+    try {
+      return variantDisplayName(v);
+    } catch {
+      return v?.name ?? '';
+    }
   }
 
   /** F3 — variant × symbols × mode/trigger/stop create flow. */
@@ -254,7 +274,7 @@ export class StrategyManageComponent implements OnInit {
     switch (key) {
       case 'id': return i.id;
       case 'symbol': return i.symbol;
-      case 'variant': return i.variant.name;
+      case 'variant': return this.variantName(i.variant);
       case 'stopType': return i.stopType;
       case 'trigger': return i.trigger;
       case 'runState': return i.runState;

@@ -131,7 +131,7 @@
                   </thead>
                   <tbody>
                     @for (item of openRowsWithShade(); track item.pos.id) {
-                      <tr [class.group-shade]="item.shade === 1">
+                      <tr [class.group-shade]="item.shade === 1" [class.expanded]="isExpanded(item.pos)">
                         @let pos = item.pos;
                         <td>{{ formatDate(pos.openDate) }}</td>
                         <td>{{ pos.symbol }}</td>
@@ -156,8 +156,46 @@
                         </td>
                         <td>{{ tradingDaysRemaining(primaryLeg(pos)?.expiration) ?? '—' }}</td>
                         <td class="instance-cell">{{ pos.instanceId }}</td>
-                        <td class="actions-cell"></td>
+                        <td class="actions-cell">
+                          @if (pos.legs?.length) {
+                            <button type="button" class="expand-btn" data-testid="expand-btn"
+                                    [attr.aria-expanded]="isExpanded(pos)"
+                                    [attr.aria-label]="isExpanded(pos) ? 'Hide leg detail' : 'Show leg detail'"
+                                    [title]="isExpanded(pos) ? 'Hide leg detail' : 'Show leg detail'"
+                                    (click)="toggleExpand(pos)"><span aria-hidden="true">{{ isExpanded(pos) ? '▾' : '▸' }}</span></button>
+                          }
+                          @if (pos.instanceId) {
+                            <a class="row-link" data-testid="manage-link" target="_blank" rel="noopener"
+                               [href]="manageLink(pos)" title="Manage instance">manage</a>
+                            <a class="row-link" data-testid="analysis-link" target="_blank" rel="noopener"
+                               [href]="analysisLink(pos)" title="Analysis page">analysis</a>
+                          }
+                        </td>
                       </tr>
+                      @if (isExpanded(pos)) {
+                        <tr class="leg-detail-row">
+                          <td colspan="14">
+                            <div class="leg-detail">
+                              @for (leg of pos.legs ?? []; track $index) {
+                                <div class="leg-row">
+                                  <span class="leg-side">{{ leg.side }}</span>
+                                  @if (leg.strike) {
+                                    <span class="leg-type">{{ leg.type }}</span>
+                                    <span class="leg-strike">{{ leg.strike }}</span>
+                                    @if (leg.quantity) {<span class="leg-qty">×{{ leg.quantity }}</span>}
+                                    <span class="leg-exp">exp {{ formatDate(leg.expiration) }}</span>
+                                  } @else {
+                                    <span class="leg-type">stock</span>
+                                    @if (leg.quantity) {<span class="leg-qty">×{{ leg.quantity }}</span>}
+                                  }
+                                  <span class="leg-open">open {{ formatDate(leg.openDate) }}</span>
+                                  <span class="leg-prem">{{ currency(leg.premium) }}</span>
+                                </div>
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>
@@ -224,7 +262,7 @@
                   </thead>
                   <tbody>
                     @for (item of closedRowsWithShade(); track item.pos.id) {
-                      <tr [class.group-shade]="item.shade === 1">
+                      <tr [class.group-shade]="item.shade === 1" [class.expanded]="isExpanded(item.pos)">
                         @let pos = item.pos;
                         <td>{{ pos.symbol }}</td>
                         <td>{{ currency(symbolClose(pos)) }}</td>
@@ -245,8 +283,46 @@
                           {{ currency(pos.unrealizedPnl) }}
                         </td>
                         <td class="instance-cell">{{ pos.instanceId }}</td>
-                        <td class="actions-cell"></td>
+                        <td class="actions-cell">
+                          @if (pos.legs?.length) {
+                            <button type="button" class="expand-btn" data-testid="expand-btn"
+                                    [attr.aria-expanded]="isExpanded(pos)"
+                                    [attr.aria-label]="isExpanded(pos) ? 'Hide leg detail' : 'Show leg detail'"
+                                    [title]="isExpanded(pos) ? 'Hide leg detail' : 'Show leg detail'"
+                                    (click)="toggleExpand(pos)"><span aria-hidden="true">{{ isExpanded(pos) ? '▾' : '▸' }}</span></button>
+                          }
+                          @if (pos.instanceId) {
+                            <a class="row-link" data-testid="manage-link" target="_blank" rel="noopener"
+                               [href]="manageLink(pos)" title="Manage instance">manage</a>
+                            <a class="row-link" data-testid="analysis-link" target="_blank" rel="noopener"
+                               [href]="analysisLink(pos)" title="Analysis page">analysis</a>
+                          }
+                        </td>
                       </tr>
+                      @if (isExpanded(pos)) {
+                        <tr class="leg-detail-row">
+                          <td colspan="10">
+                            <div class="leg-detail">
+                              @for (leg of pos.legs ?? []; track $index) {
+                                <div class="leg-row">
+                                  <span class="leg-side">{{ leg.side }}</span>
+                                  @if (leg.strike) {
+                                    <span class="leg-type">{{ leg.type }}</span>
+                                    <span class="leg-strike">{{ leg.strike }}</span>
+                                    @if (leg.quantity) {<span class="leg-qty">×{{ leg.quantity }}</span>}
+                                    <span class="leg-exp">exp {{ formatDate(leg.expiration) }}</span>
+                                  } @else {
+                                    <span class="leg-type">stock</span>
+                                    @if (leg.quantity) {<span class="leg-qty">×{{ leg.quantity }}</span>}
+                                  }
+                                  <span class="leg-open">open {{ formatDate(leg.openDate) }}</span>
+                                  <span class="leg-prem">{{ currency(leg.premium) }}</span>
+                                </div>
+                              }
+                            </div>
+                          </td>
+                        </tr>
+                      }
                     }
                   </tbody>
                 </table>

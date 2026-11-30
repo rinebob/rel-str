@@ -25,6 +25,7 @@ import type {
   ManageVariant,
   VariantLeg,
 } from '@manage/variant-contracts';
+import { variantDisplayName } from '@manage/variant-display';
 import { OptionType } from '@options/common';
 import { TradeSide } from '@common';
 
@@ -192,20 +193,37 @@ export class ManageCreateStrategyComponent {
     this.parsedLegs().filter((p) => p !== null),
   );
 
+  /** VariantLeg[] mapped from the live inputs — shared by suggestedName
+   *  and draftVariant so the two construction paths can't drift (#1717). */
+  private readonly legsFromInputs = computed<VariantLeg[]>(() =>
+    this.selectedTemplate().legs.map((slot, i) =>
+      slot.kind === 'option'
+        ? {
+            kind: 'option' as const,
+            type: slot.type,
+            side: slot.side,
+            targetDelta: Number(this.legInputs()[i]?.delta),
+            dte: Number(this.legInputs()[i]?.dte),
+          }
+        : { kind: 'stock' as const, side: slot.side },
+    ),
+  );
+
+  /** Suggested name = the canonical display name of a lite variant built
+   *  from the live inputs (#1717). NOT draftVariant(): name() seeds from
+   *  this signal and draftVariant() reads name(), so that path cycles.
+   *  Non-conforming inputs fall back to the authored name — the template
+   *  label — which is also variantDisplayName's fallback. */
   readonly suggestedName = computed(() => {
     const tpl = this.selectedTemplate();
-    const parsed = this.parsedOptionLegs();
-    const allValid =
-      parsed.length > 0 &&
-      parsed.every(
-        (p) =>
-          this.isDelta(p.delta) && Number.isInteger(p.dte) && p.dte > 0,
-      );
-    const dtes = new Set(parsed.map((p) => p.dte));
-    if (!allValid || dtes.size !== 1) return tpl.name.toLowerCase();
-    const deltas = parsed.map((p) => Math.round(Math.abs(p.delta) * 100));
-    // Same segment order as the ids (dte, then Δs): 'call debit spread 30 50-40'.
-    return `${tpl.name.toLowerCase()} ${parsed[0].dte} ${deltas.join('-')}`;
+    const lite: ManageVariant = {
+      id: '',
+      name: tpl.name.toLowerCase(),
+      templateId: tpl.id,
+      dte: Number(this.legInputs().find((_, i) => tpl.legs[i]?.kind === 'option')?.dte) || 0,
+      legs: this.legsFromInputs(),
+    };
+    return variantDisplayName(lite);
   });
 
   /** The variant the current inputs mint — unconditional: undefined
@@ -227,17 +245,7 @@ export class ManageCreateStrategyComponent {
     if (dtes.size !== 1) return undefined;
     const dte = parsed[0].dte;
     const deltas = parsed.map((p) => Math.round(Math.abs(p.delta) * 100));
-    const legs: VariantLeg[] = tpl.legs.map((slot, i) =>
-      slot.kind === 'option'
-        ? {
-            kind: 'option',
-            type: slot.type,
-            side: slot.side,
-            targetDelta: Number(this.legInputs()[i]?.delta),
-            dte: Number(this.legInputs()[i]?.dte),
-          }
-        : { kind: 'stock', side: slot.side },
-    );
+    const legs = this.legsFromInputs();
     return {
       id: `${tpl.id}-${dte}-${deltas.join('-')}`,
       name: this.name().trim(),

@@ -416,7 +416,9 @@ describe('#1716 — signed Current + staleness + netCost', () => {
     expect(cells[6].textContent?.trim()).toBe('L 560p · S 580p'); // Legs
     expect(cells[11].textContent?.trim()).toBe('0');          // Trading Days — 2026-02-20 is past
     expect(cells[12].textContent).toContain('QQQM-WHEEL');    // Instance
-    expect(cells[13].textContent?.trim()).toBe('');           // Actions — placeholder
+    expect(cells[13].querySelector('[data-testid="expand-btn"]')).toBeTruthy(); // Actions — expander + links
+    expect(cells[13].querySelector('[data-testid="manage-link"]')).toBeTruthy();
+    expect(cells[13].querySelector('[data-testid="analysis-link"]')).toBeTruthy();
   });
 
   it('legSummary covers every strategy shape — NS shorts, IC four-leg, CSP single, share leg', async () => {
@@ -731,5 +733,191 @@ describe('#1716 — multi-column sort, filters, Close column', () => {
     const rows = openRows();
     expect(rows.length).toBe(2);
     expect(rows.every((r) => r.cells[3].textContent?.includes('PDS'))).toBe(true);
+  });
+});
+
+// ── #1717 — multi-leg expand + row links ────────────────────────────────────
+
+describe('#1717 — multi-leg expand + row links', () => {
+  let fixture: ComponentFixture<OptionsStrategyDashboardComponent>;
+
+  const icPos: Position = {
+    ...openPos,
+    id: 'ic1',
+    instanceId: 'QQQ-IC-30-10-10-20-ALL',
+    strategy: 'IC',
+    legs: [
+      { id: 'a', type: 'put', side: 'long', strike: 540, expiration: '2026-02-20', openDate: '2026-01-01', premium: 1.2 },
+      { id: 'b', type: 'put', side: 'short', strike: 580, expiration: '2026-02-20', openDate: '2026-01-01', premium: 3.4 },
+      { id: 'c', type: 'call', side: 'short', strike: 682, expiration: '2026-02-20', openDate: '2026-01-01', premium: 2.1 },
+      { id: 'd', type: 'call', side: 'long', strike: 701, expiration: '2026-02-20', openDate: '2026-01-01', premium: 0.9 },
+    ],
+  };
+
+  async function withPositions(positions: Position[], overrides: Record<string, any> = {}) {
+    await TestBed.configureTestingModule({
+      imports: [OptionsStrategyDashboardComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        {
+          provide: OptionsStrategyDashboardStore,
+          useValue: createMockStore({ isEmpty: false, openPositions: positions, closedPositions: [], ...overrides }),
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OptionsStrategyDashboardComponent);
+    fixture.detectChanges();
+  }
+
+  function posRows(): HTMLTableRowElement[] {
+    return Array.from(fixture.nativeElement.querySelectorAll(
+      '.positions-table tbody tr:not(.leg-detail-row)',
+    ) as NodeListOf<HTMLTableRowElement>);
+  }
+  function detailRows(): HTMLElement[] {
+    return Array.from(fixture.nativeElement.querySelectorAll('.leg-detail-row') as NodeListOf<HTMLElement>);
+  }
+
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('the expander opens a leg-detail row listing every leg — 4-leg IC shows all four', async () => {
+    await withPositions([icPos]);
+    expect(detailRows()).toHaveLength(0);
+
+    (posRows()[0].querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+
+    expect(detailRows()).toHaveLength(1);
+    const legRows = detailRows()[0].querySelectorAll('.leg-row');
+    expect(legRows).toHaveLength(4);
+    const text = detailRows()[0].textContent!;
+    expect(text).toContain('long');
+    expect(text).toContain('short');
+    expect(text).toContain('540');
+    expect(text).toContain('580');
+    expect(text).toContain('682');
+    expect(text).toContain('701');
+    expect(text).toContain('02/20/26');
+    // And the position row count is unchanged — detail row isn't a data row.
+    expect(posRows()).toHaveLength(1);
+  });
+
+  it('the expander collapses on second click; expansion is per-row', async () => {
+    const other: Position = { ...openPos, id: 'o2', instanceId: 'O-PDS-30-50-40-ALL' };
+    await withPositions([icPos, other]);
+
+    (posRows()[0].querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+    (posRows()[0].querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(detailRows()).toHaveLength(0);
+
+    // Second row expands independently.
+    (posRows()[1].querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(detailRows()).toHaveLength(1);
+    expect(detailRows()[0].textContent).toContain('560');
+  });
+
+  it('row links — manage instance + analysis — land on the right routes in a new tab', async () => {
+    await withPositions([icPos]);
+    const cell = posRows()[0].querySelector('.actions-cell')!;
+
+    const manage = cell.querySelector<HTMLAnchorElement>('[data-testid="manage-link"]')!;
+    expect(manage.getAttribute('href')).toBe(
+      '/options/strategy/manage?instance=QQQ-IC-30-10-10-20-ALL',
+    );
+    expect(manage.getAttribute('target')).toBe('_blank');
+    expect(manage.getAttribute('rel')).toContain('noopener');
+
+    const analysis = cell.querySelector<HTMLAnchorElement>('[data-testid="analysis-link"]')!;
+    expect(analysis.getAttribute('href')).toBe(
+      '/options/strategy/backtest/analysis/QQQ-IC-30-10-10-20-ALL',
+    );
+    expect(analysis.getAttribute('target')).toBe('_blank');
+  });
+
+  it('a row with no instanceId renders no links — no dead ends', async () => {
+    const eq: Position = { ...openPos, id: 'eq1', symbol: 'ESYM', strategy: 'EQ', instanceId: '' };
+    await withPositions([eq]);
+    const cell = posRows()[0].querySelector('.actions-cell')!;
+    expect(cell.querySelector('[data-testid="manage-link"]')).toBeNull();
+    expect(cell.querySelector('[data-testid="analysis-link"]')).toBeNull();
+    // Expander still works — legs exist without an instance.
+    (cell.querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+    expect(detailRows()).toHaveLength(1);
+  });
+});
+
+describe('#1717 — closed table row affordances', () => {
+  let fixture: ComponentFixture<OptionsStrategyDashboardComponent>;
+
+  it('closed rows carry the same expander + links — analysis matters most post-close', async () => {
+    await TestBed.configureTestingModule({
+      imports: [OptionsStrategyDashboardComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        {
+          provide: OptionsStrategyDashboardStore,
+          useValue: createMockStore({
+            isEmpty: false,
+            openPositions: [],
+            closedPositions: [closedPos],
+            closedCount: 1,
+          }),
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OptionsStrategyDashboardComponent);
+    fixture.detectChanges();
+
+    fixture.nativeElement
+      .querySelector('#pos-tab-closed')
+      .dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    fixture.detectChanges();
+
+    const row = fixture.nativeElement.querySelector(
+      '.positions-table tbody tr:not(.leg-detail-row)',
+    )! as Element;
+    const cell = row.querySelector('.actions-cell')!;
+    expect(cell.querySelector<HTMLAnchorElement>('[data-testid="manage-link"]')!.getAttribute('href'))
+      .toBe('/options/strategy/manage?instance=QQQM-WHEEL');
+    expect(cell.querySelector<HTMLAnchorElement>('[data-testid="analysis-link"]')!.getAttribute('href'))
+      .toBe('/options/strategy/backtest/analysis/QQQM-WHEEL');
+
+    (cell.querySelector('[data-testid="expand-btn"]') as HTMLElement).click();
+    fixture.detectChanges();
+    const detail = fixture.nativeElement.querySelector('.leg-detail-row');
+    expect(detail).toBeTruthy();
+    expect(detail.textContent).toContain('45');
+    expect(detail.textContent).toContain('short');
+  });
+});
+
+describe('#1717 — legless rows', () => {
+  let fixture: ComponentFixture<OptionsStrategyDashboardComponent>;
+
+  it('a position with no legs renders no expander — no empty detail, no crash', async () => {
+    const legless: Position = { ...openPos, id: 'nl1', legs: undefined };
+    await TestBed.configureTestingModule({
+      imports: [OptionsStrategyDashboardComponent],
+      providers: [
+        provideNoopAnimations(),
+        provideRouter([]),
+        {
+          provide: OptionsStrategyDashboardStore,
+          useValue: createMockStore({ isEmpty: false, openPositions: [legless], closedPositions: [] }),
+        },
+      ],
+    }).compileComponents();
+    fixture = TestBed.createComponent(OptionsStrategyDashboardComponent);
+    fixture.detectChanges();
+
+    const row = fixture.nativeElement.querySelector('.positions-table tbody tr')!;
+    expect(row.querySelector('[data-testid="expand-btn"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.leg-detail-row')).toBeNull();
   });
 });

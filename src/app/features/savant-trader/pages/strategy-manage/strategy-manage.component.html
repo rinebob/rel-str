@@ -85,7 +85,7 @@
           <tr [class.real-row]="instance.mode === 'real'">
             <td>{{ instance.id }}</td>
             <td>{{ instance.symbol }}</td>
-            <td>{{ instance.variant.name }}</td>
+            <td>{{ variantName(instance.variant) }}</td>
             <td>{{ instance.stopType }}</td>
             <td>{{ instance.trigger }}</td>
             <td>{{ instance.runState }}</td>

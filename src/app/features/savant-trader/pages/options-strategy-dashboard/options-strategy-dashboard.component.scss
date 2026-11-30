@@ -198,3 +198,67 @@
   color: var(--mat-sys-on-surface-variant);
   font-size: 11px;
 }
+
+// #1717 — Actions cell: leg-detail expander + row links; the detail row
+// lists every leg under its position row.
+.actions-cell {
+  white-space: nowrap;
+}
+
+.expand-btn {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  cursor: pointer;
+  color: var(--mat-sys-on-surface-variant);
+  font-size: 12px;
+  line-height: 1;
+
+  &:hover {
+    color: var(--mat-sys-on-surface);
+  }
+}
+
+.row-link {
+  margin-left: 8px;
+  font-size: 11px;
+  color: var(--mat-sys-primary);
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+
+tr.expanded {
+  background: var(--mat-sys-surface-container-high);
+}
+
+.leg-detail-row > td {
+  padding: 0 12px 8px 32px;
+  border-bottom: 1px solid var(--mat-sys-outline-variant);
+}
+
+.leg-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 0;
+}
+
+.leg-row {
+  display: flex;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--mat-sys-on-surface-variant);
+
+  .leg-side,
+  .leg-type {
+    text-transform: capitalize;
+  }
+
+  .leg-strike,
+  .leg-prem {
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -375,4 +375,33 @@ export class OptionsStrategyDashboardComponent implements OnInit {
   realizedPnl(pos: Position): number {
     return pos.realizedPnl ?? pos.premiumCollected;
   }
+
+  /** Per-row leg-detail expansion — a Set so multiple rows stay open
+   *  independently. */
+  readonly expandedPosIds = signal<ReadonlySet<string>>(new Set());
+
+  toggleExpand(pos: Position): void {
+    const next = new Set(this.expandedPosIds());
+    if (next.has(pos.id)) next.delete(pos.id);
+    else next.add(pos.id);
+    this.expandedPosIds.set(next);
+  }
+
+  isExpanded(pos: Position): boolean {
+    return this.expandedPosIds().has(pos.id);
+  }
+
+  /** Manage page deep link — ?instance= seeds the manage filter to this
+   *  row's instance. */
+  manageLink(pos: Position): string {
+    return `/${AppRoutes.STRATEGY_MANAGE}?instance=${encodeURIComponent(pos.instanceId)}`;
+  }
+
+  /** Analysis page deep link — instanceId IS the listDocId. */
+  analysisLink(pos: Position): string {
+    return '/' + AppRoutes.STRATEGY_BACKTEST_ANALYSIS.replace(
+      ':listDocId',
+      encodeURIComponent(pos.instanceId),
+    );
+  }
 }

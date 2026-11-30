@@ -28,6 +28,7 @@ import { StrategyManageStore } from '../../stores/strategy-manage.store';
 import { DsDialogRef, DsDialogService } from '../../../../shared/ds/ds-dialog';
 import { MANAGE_VARIANTS } from '@manage/variant-catalog';
 import type { ManageVariant } from '@manage/variant-contracts';
+import { variantDisplayName } from '@manage/variant-display';
 import { OptionType } from '@options/common';
 import { TradeSide } from '@common';
 
@@ -323,5 +324,23 @@ describe('ManageCreateStrategyComponent', () => {
     fixture.detectChanges();
     const btn = el('export-btn') as HTMLButtonElement;
     expect(btn.disabled).toBe(true);
+  });
+
+  // #1717 — suggestedName delegates to the canonical generator
+
+  it('#1717 — the suggestion equals the canonical name of the minted variant — one convention', () => {
+    create();
+    fillLegs('0.5', '30', '0.4', '30');
+    const draft = component.draftVariant();
+    expect(draft).toBeDefined();
+    expect(component.suggestedName()).toBe(variantDisplayName(draft!));
+    expect(component.suggestedName()).toBe('call debit spread 30 50-40');
+  });
+
+  it('#1717 — different legs suggest their own canonical name — not a fixed string', () => {
+    create();
+    fillLegs('0.55', '45', '0.35', '45');
+    expect(component.suggestedName()).toBe('call debit spread 45 55-35');
+    expect(component.suggestedName()).toBe(variantDisplayName(component.draftVariant()!));
   });
 });
