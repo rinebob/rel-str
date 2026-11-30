@@ -50,6 +50,8 @@ export enum AppRoutes {
 	PORTFOLIO_GALLERY_V2 = 'portfolio-v2',
 	OPTION_CHAIN_PCT_CHANGE = 'options/pct-change',
 	OPTION_CHAIN = 'options/chain',
+	/** IV-rank snapshot table — SA daily getIvRank scoped to PRIMARY∪SECONDARY (#1737/#1798). */
+	IV_RANK = 'options/iv-rank',
 	SWING_ANALYSIS = 'analysis/swings',
 	FLEX_CHART_SANDBOX = 'dev/flex-chart',
 	/** Gallery View dev surface — canonical route is trading/gallery (#762/#743). */

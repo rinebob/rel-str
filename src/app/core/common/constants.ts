@@ -44,6 +44,7 @@ export const NAV_SECTIONS: NavSection[] = [
             { name: 'options-strategy-dashboard', text: 'Strategy Dashboard', href: 'options/strategy-dashboard' },
             { name: 'strategy-manage', text: 'Manage', href: 'options/strategy/manage' },
             { name: 'strategy-backtest', text: 'Backtest', href: 'options/strategy/backtest' },
+            { name: 'iv-rank', text: 'IV Rank', href: 'options/iv-rank' },
         ],
     },
     {
@@ -151,6 +152,7 @@ export const PAGE_INFO: Record<AppRoutes, PageInfo> = {
     [AppRoutes.PORTFOLIO_GALLERY_V2]:         { title: 'Portfolio (v2)',             icon: 'dashboard' },
     [AppRoutes.OPTION_CHAIN_PCT_CHANGE]:      { title: 'Option Chain % Change',      icon: 'percent' },
     [AppRoutes.OPTION_CHAIN]:                 { title: 'Option Chain',               icon: 'link' },
+    [AppRoutes.IV_RANK]:                      { title: 'IV Rank',                    icon: 'stacked_bar_chart' },
     [AppRoutes.SWING_ANALYSIS]:               { title: 'Swing Analysis',             icon: 'query_stats' },
     [AppRoutes.FLEX_CHART_SANDBOX]:           { title: 'Flex Chart Sandbox',         icon: 'lab_profile' },
     [AppRoutes.DEV_GALLERY]:                  { title: 'Gallery (Dev)',              icon: 'photo_library' },

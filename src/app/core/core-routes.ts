@@ -254,6 +254,12 @@ import { authGuard } from './auth/auth.guard';
                 .then(mod => mod.OptionChainComponent),
                 canActivate: [authGuard],
             },
+            {path: AppRoutes.IV_RANK,
+                title: PAGE_INFO[AppRoutes.IV_RANK].title,
+                loadComponent: () => import('../features/savant-trader/pages/iv-rank/iv-rank.component')
+                .then(mod => mod.IvRankComponent),
+                canActivate: [authGuard],
+            },
             {path: AppRoutes.SWING_ANALYSIS,
                 title: PAGE_INFO[AppRoutes.SWING_ANALYSIS].title,
                 loadComponent: () => import('../features/savant-trader/swing-analysis/swing-analysis-page.component')

@@ -1,0 +1,68 @@
+<!-- @topic #1737 — SA IV Data | @task #1798 -->
+<div class="iv-rank-page">
+  <header class="iv-rank-header">
+    <h2 class="page-title">IV Rank
+      @if (store.asOfDate(); as asOf) {
+        <span class="as-of">as of {{ asOf }}</span>
+      }
+      @if (store.listMembers().length) {
+        <span class="as-of coverage">{{ store.displayRows().length }} of {{ store.listMembers().length }} list members ranked</span>
+      }
+    </h2>
+    <div class="header-controls">
+      <label class="dse-field filter-field">
+        <span class="field-label">Symbol</span>
+        <input class="dse-input" type="text" data-testid="symbol-filter"
+               [value]="store.filter()" (input)="onFilterInput($event)" />
+      </label>
+    </div>
+  </header>
+
+  @if (store.error(); as err) {
+    <div class="error-banner" role="alert">
+      <span class="dse-icon" aria-hidden="true">error</span>
+      <span class="error-text">{{ err }}</span>
+    </div>
+  }
+
+  @if (store.loading()) {
+    <div class="loading-container">
+      <span class="dse-spinner" style="--spinner-size: 40px" role="progressbar" aria-label="Loading"></span>
+    </div>
+  } @else if (store.isEmpty()) {
+    <div class="empty-state">
+      <p>No IV-rank snapshot yet — SA materializes the table daily.</p>
+    </div>
+  } @else {
+    <div class="table-wrap">
+      @if (store.visibleRows().length === 0) {
+        <!-- Covers both zero-match refinement and a failed reload whose
+             error banner sits above — never a bare 13-column header. -->
+        <p class="empty-table-message">{{ store.filter() ? 'No members match the current filter.' : 'No list members have IV-rank data in this snapshot.' }}</p>
+      } @else {
+      <table class="iv-rank-table">
+        <thead>
+          <tr>
+            @for (col of columns; track col.field) {
+              <th scope="col" class="clickable" (click)="onSort(col.field)"
+                  [attr.aria-sort]="store.sortField() === col.field ? (store.sortDir() === 'asc' ? 'ascending' : 'descending') : null">
+                {{ col.label }}<span class="sort-indicator">{{ sortIndicator(col.field) }}</span>
+              </th>
+            }
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of store.visibleRows(); track row.symbol) {
+            <tr class="iv-row" (click)="onRowClick(row)"
+                [attr.data-symbol]="row.symbol">
+              @for (col of columns; track col.field) {
+                <td [class.symbol-cell]="col.field === 'symbol'">{{ cellText(row, col) }}</td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table>
+      }
+    </div>
+  }
+</div>

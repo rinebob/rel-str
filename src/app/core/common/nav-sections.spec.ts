@@ -42,7 +42,7 @@ describe('NAV_SECTIONS — grouped nav model (#700)', () => {
     ['Trading', ['Gallery', 'Live', 'Paper', 'Analysis', 'Scanner']],
     [
       'Options',
-      ['Chain', '% Change', 'Chart', 'Spread Chart', 'Strategy Dashboard', 'Manage', 'Backtest'],
+      ['Chain', '% Change', 'Chart', 'Spread Chart', 'Strategy Dashboard', 'Manage', 'Backtest', 'IV Rank'],
     ],
     ['Analysis', ['Swing Analysis']],
     ['Tools', ['Account Inquiry', 'Topic Viewer', 'Dev']],
@@ -85,6 +85,7 @@ describe('NAV_SECTIONS — grouped nav model (#700)', () => {
     'options/strategy-dashboard',
     'options/strategy/manage',
     'options/strategy/backtest',
+    'options/iv-rank',
     'analysis/swings',
     'tools/account',
     'tools/topic-viewer',
