@@ -17,12 +17,13 @@
  *
  * CHART RENDERING
  * ---------------
- * - Lower pane (lower-1): line series of raw width values, shared with ST-TrendStrength
+ * - Lower pane (lower-4): line series of raw width values, shared with ST-TrendStrength
  *   so you can see if band expansion correlates with DI histogram spikes
  *   Color: green (#4caf50) when validSetup=true, grey (#666666) when false
  * - Price pane (main): scatter dots at bars where validSetup=true
  */
 
+import { computeStTrendBands } from '@st/trend-bands';
 import type { IndicatorOption, IndicatorCalculator, PriceBar } from '../flex-chart.types';
 import { StIndicator } from '../flex-chart.types';
 
@@ -47,76 +48,9 @@ export const ST_TREND_BAND_WIDTH_INDICATOR: IndicatorOption = {
 };
 
 // =============================================================================
-// 2. INLINE BAND + WIDTH COMPUTATION (no external imports — follows ST indicator pattern)
+// 2. WIDTH COMPUTATION (band stage delegates to the shared engine — #1731;
+//    the %-of-close width formula is FE-specific and stays local)
 // =============================================================================
-
-const HTF_MULTIPLIER = 3;
-
-function emaSeries(prices: number[], period: number): number[] {
-  const len = prices.length;
-  const result = new Array<number>(len).fill(NaN);
-  if (len < period || period < 1) return result;
-  const k = 2 / (period + 1);
-  let start = 0;
-  while (start < len && isNaN(prices[start])) start++;
-  if (start + period > len) return result;
-  let sum = 0;
-  for (let i = start; i < start + period; i++) sum += prices[i];
-  let val = sum / period;
-  result[start + period - 1] = val;
-  for (let i = start + period; i < len; i++) {
-    val = (isNaN(prices[i]) ? val : prices[i]) * k + val * (1 - k);
-    result[i] = val;
-  }
-  return result;
-}
-
-function computeBandHL(bars: PriceBar[], smoothLen: number, afterLen: number, mult: number): { h: number[]; l: number[] } {
-  const len = bars.length;
-  const beforeLength = smoothLen * mult;
-  const afterLength  = afterLen  * mult;
-  const lookback     = mult;
-
-  const sO = emaSeries(bars.map(b => b.open),  beforeLength);
-  const sH = emaSeries(bars.map(b => b.high),  beforeLength);
-  const sL = emaSeries(bars.map(b => b.low),   beforeLength);
-  const sC = emaSeries(bars.map(b => b.close), beforeLength);
-
-  const haClose = new Array<number>(len).fill(NaN);
-  const haOpen  = new Array<number>(len).fill(NaN);
-
-  for (let i = 0; i < len; i++) {
-    if (isNaN(sO[i]) || isNaN(sH[i]) || isNaN(sL[i]) || isNaN(sC[i])) continue;
-    haClose[i] = (sO[i] + sH[i] + sL[i] + sC[i]) / 4;
-    haOpen[i]  = (i < lookback || isNaN(haOpen[i - lookback]))
-      ? (sO[i] + sC[i]) / 2
-      : (haOpen[i - lookback] + haClose[i - lookback]) / 2;
-  }
-
-  const postO = emaSeries(haOpen,  afterLength);
-  const postC = emaSeries(haClose, afterLength);
-
-  const bandH = new Array<number>(len).fill(NaN);
-  const bandL = new Array<number>(len).fill(NaN);
-
-  for (let i = 0; i < len; i++) {
-    if (isNaN(postO[i]) || isNaN(postC[i])) continue;
-    bandH[i] = Math.max(postO[i], postC[i]);
-    bandL[i] = Math.min(postO[i], postC[i]);
-  }
-
-  if (mult > 1) {
-    for (let i = 0; i < len; i++) {
-      const isHtfClose = (i % mult) === (mult - 1);
-      if (!isHtfClose && i > 0) {
-        bandH[i] = bandH[i - 1];
-        bandL[i] = bandL[i - 1];
-      }
-    }
-  }
-
-  return { h: bandH, l: bandL };
-}
 
 interface BandWidthSeries {
   width:      number[];
@@ -129,17 +63,14 @@ function computeBandWidthSeries(bars: PriceBar[], params: Record<string, number>
   const retainThreshold    = params['retainThreshold']    ?? 1.10;
   const maxPullbackBars    = params['maxPullbackBars']    ?? 10;
 
-  const b1 = computeBandHL(bars, 5,  5,  1);
-  const b2 = computeBandHL(bars, 10, 10, 1);
-  const b3 = computeBandHL(bars, 5,  5,  HTF_MULTIPLIER);
-  const b4 = computeBandHL(bars, 10, 10, HTF_MULTIPLIER);
+  const { band1, band2, band3, band4 } = computeStTrendBands(bars);
 
   const len   = bars.length;
   const width = new Array<number>(len).fill(NaN);
 
   for (let i = 0; i < len; i++) {
-    const maxH = Math.max(b1.h[i], b2.h[i], b3.h[i], b4.h[i]);
-    const minL = Math.min(b1.l[i], b2.l[i], b3.l[i], b4.l[i]);
+    const maxH = Math.max(band1.h[i], band2.h[i], band3.h[i], band4.h[i]);
+    const minL = Math.min(band1.l[i], band2.l[i], band3.l[i], band4.l[i]);
     const close = bars[i].close;
     if (isFinite(maxH) && isFinite(minL) && close > 0) width[i] = (maxH - minL) / close * 100;
   }

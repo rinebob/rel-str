@@ -24,17 +24,17 @@
  * 5. Trend: up = C > O, dn = O > C
  * 6. Cross triggers: crossover(rawClose, bandHigh), crossunder(rawClose, bandLow)
  *
- * HTF bands multiply smoothing lengths by htfMultiplier (e.g., 5 for daily→weekly)
+ * HTF bands multiply smoothing lengths by htfMultiplier (3, e.g. daily→3-day)
  * and use a deeper lookback for the recursive seed.
  *
  * PARAMETERS
  * ----------
- * - ctfFastLength (default: 5) — pre-smooth length for CTF fast band
- * - ctfSlowLength (default: 10) — pre-smooth length for CTF slow band
- * - htfFastLength (default: 5) — pre-smooth length for HTF fast band (before multiplier)
- * - htfSlowLength (default: 10) — pre-smooth length for HTF slow band (before multiplier)
- * - afterLength (default: same as pre-smooth) — post-smooth EMA length
- * - htfMultiplier (default: 5) — timeframe scaling factor (daily→weekly = 5)
+ * Lengths and htfMultiplier are fixed inside the shared engine
+ * (shared/st-trend-bands.ts — CTF 5/10, HTF ×3). The picker exposes
+ * ctfFastLength/ctfSlowLength knobs but they are currently inert — wiring
+ * them requires a shared-engine signature change (see #1731 review notes).
+ * - ctfFastLength (default: 5) — pre-smooth length for CTF fast band (inert)
+ * - ctfSlowLength (default: 10) — pre-smooth length for CTF slow band (inert)
  *
  * USAGE NOTES
  * -----------
@@ -51,6 +51,7 @@
  */
 
 import { ST_TREND_BAND_COLORS } from '@flex-chart/indicator-visuals';
+import { computeStTrendBands } from '@st/trend-bands';
 import type { IndicatorOption, IndicatorCalculator, PriceBar } from '../flex-chart.types';
 import { StIndicator } from '../flex-chart.types';
 
@@ -74,118 +75,13 @@ export const ST_TREND_BANDS_INDICATOR: IndicatorOption = {
 };
 
 // =============================================================================
-// 2. CALCULATION (inline for frontend visual verification)
+// 2. CALCULATION (delegates the band stage to the shared engine — #1731)
 // =============================================================================
-
-const HTF_MULTIPLIER = 3;
-
-function emaSeries(prices: number[], period: number): number[] {
-  const len = prices.length;
-  const result = new Array<number>(len).fill(NaN);
-  if (len < period || period < 1) return result;
-  const k = 2 / (period + 1);
-
-  // Find first non-NaN index
-  let start = 0;
-  while (start < len && isNaN(prices[start])) start++;
-  if (start + period > len) return result;
-
-  // SMA seed from first `period` valid values
-  let sum = 0;
-  for (let i = start; i < start + period; i++) sum += prices[i];
-  let val = sum / period;
-  result[start + period - 1] = val;
-  for (let i = start + period; i < len; i++) {
-    val = (isNaN(prices[i]) ? val : prices[i]) * k + val * (1 - k);
-    result[i] = val;
-  }
-  return result;
-}
-
-function computeBand(bars: PriceBar[], smoothLen: number, afterLen: number, mult: number) {
-  const len = bars.length;
-  const beforeLength = smoothLen * mult;
-  const afterLength = afterLen * mult;
-  const lookback = mult;
-
-  const rawO = bars.map(b => b.open);
-  const rawH = bars.map(b => b.high);
-  const rawL = bars.map(b => b.low);
-  const rawC = bars.map(b => b.close);
-
-  const sO = emaSeries(rawO, beforeLength);
-  const sH = emaSeries(rawH, beforeLength);
-  const sL = emaSeries(rawL, beforeLength);
-  const sC = emaSeries(rawC, beforeLength);
-
-  const haClose = new Array<number>(len).fill(NaN);
-  const haOpen = new Array<number>(len).fill(NaN);
-  const haHigh = new Array<number>(len).fill(NaN);
-  const haLow = new Array<number>(len).fill(NaN);
-
-  for (let i = 0; i < len; i++) {
-    if (isNaN(sO[i]) || isNaN(sH[i]) || isNaN(sL[i]) || isNaN(sC[i])) continue;
-    haClose[i] = (sO[i] + sH[i] + sL[i] + sC[i]) / 4;
-    if (i < lookback || isNaN(haOpen[i - lookback])) {
-      haOpen[i] = (sO[i] + sC[i]) / 2;
-    } else {
-      haOpen[i] = (haOpen[i - lookback] + haClose[i - lookback]) / 2;
-    }
-    haHigh[i] = Math.max(sH[i], haOpen[i], haClose[i]);
-    haLow[i] = Math.min(sL[i], haOpen[i], haClose[i]);
-  }
-
-  const postO = emaSeries(haOpen, afterLength);
-  const postC = emaSeries(haClose, afterLength);
-
-  const bandO = new Array<number>(len).fill(NaN);
-  const bandH = new Array<number>(len).fill(NaN);
-  const bandL = new Array<number>(len).fill(NaN);
-  const bandC = new Array<number>(len).fill(NaN);
-  const bandM = new Array<number>(len).fill(NaN);
-  const up = new Array<boolean>(len).fill(false);
-
-  for (let i = 0; i < len; i++) {
-    if (isNaN(postO[i]) || isNaN(postC[i])) continue;
-    bandO[i] = postO[i];
-    bandC[i] = postC[i];
-    bandH[i] = Math.max(postO[i], postC[i]);
-    bandL[i] = Math.min(postO[i], postC[i]);
-    bandM[i] = bandL[i] + Math.abs(bandH[i] - bandL[i]) / 2;
-    up[i] = bandC[i] > bandO[i];
-  }
-
-  // Jagged stepping for HTF (mult > 1)
-  if (mult > 1) {
-    for (let i = 0; i < len; i++) {
-      const isHtfClose = (i % mult) === (mult - 1);
-      if (!isHtfClose && i > 0) {
-        bandO[i] = bandO[i - 1];
-        bandH[i] = bandH[i - 1];
-        bandL[i] = bandL[i - 1];
-        bandC[i] = bandC[i - 1];
-        bandM[i] = bandM[i - 1];
-        up[i] = up[i - 1];
-      }
-    }
-    for (let i = 0; i < len; i++) {
-      if (!isNaN(bandO[i]) && !isNaN(bandC[i])) {
-        bandH[i] = Math.max(bandO[i], bandC[i]);
-        bandL[i] = Math.min(bandO[i], bandC[i]);
-      }
-    }
-  }
-
-  return { o: bandO, h: bandH, l: bandL, c: bandC, m: bandM, up };
-}
 
 export const calculateStTrendBands: IndicatorCalculator = (bars, params) => {
   if (bars.length < 30) return [];
 
-  const band1 = computeBand(bars, 5, 5, 1);               // CTF fast
-  const band2 = computeBand(bars, 10, 10, 1);             // CTF slow
-  const band3 = computeBand(bars, 5, 5, HTF_MULTIPLIER);  // HTF fast
-  const band4 = computeBand(bars, 10, 10, HTF_MULTIPLIER); // HTF slow
+  const { band1, band3 } = computeStTrendBands(bars);
 
   // Return band high/low for rendering as filled ranges
   // y = band1 high, y2 = band1 low, bandHigh/bandLow used for additional bands
@@ -207,11 +103,7 @@ export const calculateStTrendBands: IndicatorCalculator = (bars, params) => {
 export function computeAllBands(bars: PriceBar[]): BandSeriesData[] {
   if (bars.length < 30) return [];
 
-  const band1 = computeBand(bars, 5, 5, 1);
-  const band2 = computeBand(bars, 10, 10, 1);
-  const band3 = computeBand(bars, 5, 5, HTF_MULTIPLIER);
-  const band4 = computeBand(bars, 10, 10, HTF_MULTIPLIER);
-
+  const { band1, band2, band3, band4 } = computeStTrendBands(bars);
   const bands = [band1, band2, band3, band4];
 
   return bands.map((band, bandIdx) => ({
