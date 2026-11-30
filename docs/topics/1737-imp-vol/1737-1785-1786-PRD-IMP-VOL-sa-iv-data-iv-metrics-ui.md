@@ -25,7 +25,7 @@ Thread #1738 shipped the plumbing — shared `@iv-metrics/contracts` types, part
 Two surfaces, each thin over the existing callables:
 
 1. **IV overlay on chart-view** — a chart-view indicator toggle draws the `iv30` series on the **main price pane bound to a second (opposed) y-axis** (flex-chart's `chartAxes` already supports it — no separate pane). The full available series is fetched once per symbol (the callable caps at 10y) and windowed client-side to whatever range the user views — no refetch on pan/zoom. **Earnings markers** render as small marks along the bottom edge of the chart at each report date, honoring `report.timing`: `am` reports mark their own bar, `pm` reports mark the next trading bar (where the crush lands). Earnings come from RH `get_earnings_results` through the existing `RobinhoodMcpClientService` → `rhApi` path — informational markers only, not an earnings module.
-2. **IV-rank table at `/options/iv-rank`** — a dedicated page rendering SA's daily snapshot **filtered to symbols in the PRIMARY and SECONDARY lists**. Columns: symbol · `iv30` · `ivRank{30,60,180,360}` · `ivPct{30,60,180,360}` · `ivN{30,60,180,360}` (`ivN` = the sample count inside each lookback window — the data-quality companion; `ivRank` requires `ivN ≥ 2`, `ivPct` requires `ivN > 0`, absent keys render as `—`, never 0). Chrome: symbol text filter, client-side sort on every numeric column, a `minN` floor control **defaulting to 30**, and row click → chart-view for that symbol with the IV overlay enabled.
+2. **IV-rank table at `/options/iv-rank`** — a dedicated page rendering SA's daily snapshot **filtered to symbols in the PRIMARY and SECONDARY lists**. Columns: symbol · `ivRank{30,60,180,360}` · `ivPct{30,60,180,360}` · `ivN{30,60,180,360}` — 13 columns (`ivN` = the sample count inside each lookback window — the data-quality companion; `ivRank` requires `ivN ≥ 2`, `ivPct` requires `ivN > 0`, absent keys render as `—`, never 0). Chrome: symbol text filter, client-side sort on every numeric column, and row click → chart-view for that symbol with the IV overlay enabled.
 
 ## System Context
 
@@ -85,9 +85,9 @@ As a trader, I want a page showing today's IV rank for symbols in my PRIMARY and
 
 **Acceptance criteria:**
 
-- `/options/iv-rank` renders one row per symbol that is BOTH a member of PRIMARY or SECONDARY AND present in SA's snapshot. A list member missing from the snapshot renders with `—` rank cells (not hidden).
-- Columns: symbol · `iv30` · `ivRank30/60/180/360` · `ivPct30/60/180/360` · `ivN30/60/180/360`. Absent keys render `—`.
-- Rows whose `ivN360 < 30` are hidden by default; a control adjusts the floor (including 0 = show all).
+- `/options/iv-rank` renders one row per symbol that is BOTH a member of PRIMARY or SECONDARY AND present in SA's snapshot. Members with no snapshot row are not rendered — SA's IV universe (~130 symbols) is far smaller than a typical list, so `—` rows would dominate the table; coverage rides a header stat ("N of M list members ranked") instead. (`—` rows were spec'd originally, removed in QA #1806 F2.)
+- Columns: symbol · `ivRank30/60/180/360` · `ivPct30/60/180/360` · `ivN30/60/180/360` — 13 columns; `iv30` isn't on the rank wire (SA emits it on the per-symbol series endpoint only). Absent keys render `—`.
+- All member rows render regardless of `ivN` — a `minN` row-hide control was spec'd originally but removed in QA (#1806 F1): a fixed floor is unsatisfiable on short windows (`ivN30` maxes ~21), and per-cell `—` gating already surfaces thin data. Thin rows show `—` in their gated cells, never a misleading number.
 
 ### US-4 — Filter and sort the table
 
@@ -118,7 +118,7 @@ As a trader, I want to click a table row and land on that symbol's chart with th
 
 ## Testing Decisions
 
-- Jest specs pin: the opposed-axis series config, absent→gap rendering, am/pm marker placement, list∩snapshot intersection (incl. missing-symbol `—` rows), minN floor semantics, sort/filter, and row→route navigation state.
+- Jest specs pin: the opposed-axis series config, absent→gap rendering, am/pm marker placement, list∩snapshot intersection (incl. missing-symbol `—` rows), sort/filter, and row→route navigation state.
 - The `scripts/verify/` pattern gets an `iv-metrics-ui` script: dry leg pins contract shapes through the FE seams; `--live` calls both callables + `get_earnings_results` for a real symbol and asserts row/column presence.
 - UAT doc drives a manual pass: toggle IV on a real symbol chart, verify earnings markers against known report dates, open `/options/iv-rank`, filter/sort/click through to the chart.
 
@@ -136,7 +136,7 @@ As a trader, I want to click a table row and land on that symbol's chart with th
 - `getIvMetrics` request: `{symbol, from, to, metrics?[]}` — validation rejects before any SA call (ticker shape, real dates, ≤10y span, metrics whitelist).
 - `getIvRank` request: `{sort?, dir?, minN?}` — `sort`/`dir`/`minN` are server-side; the page additionally sorts/filters client-side.
 - `IV_RANK_WINDOWS = [30, 60, 180, 360]` — no 90-day column.
-- `ivN{W}` = sample count in the lookback window: `ivRank{W}` requires `ivN{W} ≥ 2`; `ivPct{W}` requires `ivN{W} > 0`. New IPOs will show small `ivN` values and may fall below the default `minN=30` floor.
+- `ivN{W}` = sample count in the lookback window: `ivRank{W}` requires `ivN{W} ≥ 2`; `ivPct{W}` requires `ivN{W} > 0`. New IPOs will show small `ivN` values — their rank cells gate to `—` while `ivN` stays visible as the trust signal.
 - Live-verified 2026-11-28 (#1750): QQQ metrics returned 32 rows over ~90d (`iv30=0.197` latest); rank returned 130 rows at `minN=20` — SA's population is the options-enabled tracked universe (~80% of tracked symbols).
 - `get_earnings_results` captures in `docs/topics/657-rh-mcp/captures/ro-earn-res-01.json` — shape `{symbol, year, quarter, eps:{estimate,actual}, report:{date, timing:'am'|'pm', verified}}`; quarterly history plus upcoming quarters (`actual:null`).
 

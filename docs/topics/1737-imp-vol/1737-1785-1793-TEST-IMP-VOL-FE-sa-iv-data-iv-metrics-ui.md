@@ -27,8 +27,8 @@ FE implementation of `iv-metrics-ui` (Thread #1785): `IvMetricsService` callable
 
 ## Integration Tests
 
-- `IvRankStore` + `IvMetricsService` (mocked service): load → intersect with PRIMARY/SECONDARY → `displayRows` union incl. missing-member `—` rows; `minN` filter drops low-`ivN360` rows; sort field/dir reorders.
-- `iv-rank.component` + store: chrome bindings (filter input → store, header click → sort, minN control), row click → router navigate args `{symbol, iv: 1}`.
+- `IvRankStore` + `IvMetricsService` (mocked service): load → intersect with PRIMARY/SECONDARY → `displayRows` intersect (no-data members absent); sort field/dir reorders.
+- `iv-rank.component` + store: chrome bindings (filter input → store, header click → sort), row click → router navigate args `{symbol, iv: 1}`.
 - `chart-view.component` + `IvSeriesStore` (mocked): `?iv=1` arrival applies the indicator toggle; indicator toggle → store fetch once per symbol (dedupe on re-toggle).
 - `IvMetricsService` + `httpsCallable` (mock Functions): request/response shape pins — `{symbol, from, to, metrics?}` out, `IvMetricsResponse`/`IvRankResponse` in.
 - `RobinhoodMcpClientService.getEarningsResults` + `executeTool` spy: correct tool name/args, response mapping.
@@ -51,7 +51,7 @@ FE implementation of `iv-metrics-ui` (Thread #1785): `IvMetricsService` callable
 
 - Live-verified shapes from #1750 (2026-11-28): QQQ metrics — 32 daily rows over ~90d, `iv30=0.197` latest; rank — 130 rows at `minN=20`. Fixtures mirror `shared/iv-metrics-contracts.ts` field names exactly (`ivRank30/60/180/360`, `ivPct…`, `ivN…`, `iv30`, `iv30Method`, `iv30Contracts`).
 - Earnings fixture from `docs/topics/657-rh-mcp/captures/ro-earn-res-01.json` — `{year, quarter, eps:{estimate,actual}, report:{date, timing, verified}}`.
-- List membership: stub `SymbolListStore` listCatalog with PRIMARY/SECONDARY members incl. one symbol NOT in the snapshot (the `—` row case) and one snapshot symbol NOT in lists (excluded).
+- List membership: stub `SymbolListStore` listCatalog with PRIMARY/SECONDARY members incl. one symbol NOT in the snapshot (absent from displayRows — coverage is a header stat) and one snapshot symbol NOT in lists (excluded).
 
 ## Existing Test Coverage
 

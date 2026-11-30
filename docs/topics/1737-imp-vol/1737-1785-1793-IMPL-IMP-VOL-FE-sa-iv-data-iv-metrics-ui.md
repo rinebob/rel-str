@@ -43,10 +43,10 @@ src/app/features/savant-trader/services/iv-metrics.service.spec.ts  — NEW: spe
 src/app/core/robinhood-mcp/robinhood-mcp-client.service.ts          — modified: +getEarningsResults typed method
 src/app/core/robinhood-mcp/types/robinhood-mcp.types.ts             — modified: +EarningsResult type(s)
 src/app/features/savant-trader/pages/iv-rank/iv-rank.component.ts   — NEW: page (dumb view)
-src/app/features/savant-trader/pages/iv-rank/iv-rank.component.html — NEW: table + filter/sort/minN chrome
+src/app/features/savant-trader/pages/iv-rank/iv-rank.component.html — NEW: table + filter/sort chrome
 src/app/features/savant-trader/pages/iv-rank/iv-rank.component.scss — NEW: bounded page + scroll-contained table
 src/app/features/savant-trader/pages/iv-rank/iv-rank.component.spec.ts — NEW: spec
-src/app/features/savant-trader/stores/iv-rank.store.ts              — NEW: fetch/intersect/filter/sort/minN state
+src/app/features/savant-trader/stores/iv-rank.store.ts              — NEW: fetch/intersect/filter/sort state
 src/app/features/savant-trader/stores/iv-rank.store.spec.ts         — NEW: spec
 src/app/features/savant-trader/stores/iv-series.store.ts            — NEW: per-symbol full-series cache + earnings
 src/app/features/savant-trader/stores/iv-series.store.spec.ts       — NEW: spec
@@ -75,11 +75,11 @@ Typed method over `this.mcp.executeTool('get_earnings_results', { args: { symbol
 
 ### 3. `stores/iv-rank.store.ts` — `IvRankStore` (new)
 
-withSignals store: `rows` (fetched `IvRankRow[]`), `listMembers` (PRIMARY ∪ SECONDARY symbols from `SymbolListStore`), `displayRows` (intersect ∪ missing-members as `—` rows), `filter`/`sortField`/`sortDir`/`minN` (default 30) + derived `visibleRows`. `load()` calls `getIvRank$` once; all sorting/filtering is client-side on the snapshot.
+withSignals store: `rows` (fetched `IvRankRow[]`), `listMembers` (PRIMARY ∪ SECONDARY symbols from `SymbolListStore`), `displayRows` (intersect only — no-data members dropped; coverage rides a header stat), `filter`/`sortField`/`sortDir` + derived `visibleRows`. `load()` calls `getIvRank$` once; all sorting/filtering is client-side on the snapshot.
 
 ### 4. `pages/iv-rank/iv-rank.component.*` — page (new)
 
-Dumb view over the store: symbol text input, clickable numeric column headers (rank/pct/N/iv30), `minN` control, row-click `router.navigate` to `chart-view` with `{symbol, iv: 1}` query params. Bounded-page + `.table-wrap` scroll containment — the `vl.bounded-tab-group`/`dense-table` conventions from options-strategy-dashboard.
+Dumb view over the store: symbol text input, clickable numeric column headers (rank/pct/N), row-click `router.navigate` to `chart-view` with `{symbol, iv: 1}` query params. Bounded-page + `.table-wrap` scroll containment — the `vl.bounded-tab-group`/`dense-table` conventions from options-strategy-dashboard.
 
 ### 5. `stores/iv-series.store.ts` — `IvSeriesStore` (new)
 
@@ -105,7 +105,7 @@ No new wire contracts — the callables and `@iv-metrics/contracts` are shipped 
 
 - **Dedicated `IvMetricsService`** over adding to `RelStrDbV2Service` — the god-service is already 766 lines; IV is a self-contained domain (Dr. Reed challenge: don't compound it).
 - **Dedicated `IvRankStore`/`IvSeriesStore`** over component-local signals — the feature-state convention (fetch→refine→render never lives in the component).
-- **`ivN` columns rendered as data, not hidden** — the count is the trust signal; `minN` filters on it rather than the UI deciding per-cell.
+- **`ivN` columns rendered as data, not hidden** — the count is the trust signal; thin rows keep their `ivN` visible while gated rank/pct cells render `—`. (A `minN` row-hide was spec'd but removed in QA #1806 F1 — a fixed floor is unsatisfiable on short windows.)
 - **Missing list members render `—` rows** — an empty rank cell is more truthful than absence; the user knows the symbol exists in their list.
 - **Overlay task takes the `iv` deep-link consumer** — the table emits the contract from day one; the consumer lands with the surface that honors it.
 - **Earnings rides the existing `rhApi` catalog** — zero BE surface; a typed method only.
@@ -135,7 +135,7 @@ Task B ships standalone value (the table works end-to-end; `iv=1` is inert). Tas
 - `npx jest iv-metrics iv-rank iv-series iv-overlay robinhood-mcp-client chart-view` — touched suites.
 - `npx tsc --noEmit` on touched files.
 - `npx tsx scripts/verify/iv-metrics-ui.ts` (dry: contract-shape asserts through mocked seams) and `--live` (real callable + RH tool calls — rank row count, metrics series presence, earnings shape for a real symbol).
-- Manual: `/options/iv-rank` on `ng serve` — filter/sort/minN/row→chart; chart-view with IV on a real symbol.
+- Manual: `/options/iv-rank` on `ng serve` — filter/sort/row→chart; chart-view with IV on a real symbol.
 
 ## Risks / open seams
 
