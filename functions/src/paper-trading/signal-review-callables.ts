@@ -37,7 +37,10 @@ import {
   ST_SIGNALS_ROOT,
   ST_SYMBOLS_ROOT,
   ST_SYMBOL_LISTS_ROOT,
+  StPaperTradingKind,
   stConfigDocPath,
+  stPaperTradingDocPath,
+  stPaperTradingItemsPath,
   type AutoPaperConfig,
   type StSymbol,
 } from '../common/st-collections';
@@ -49,6 +52,9 @@ import {
   type GetSignalReviewQueueResponse,
   type OpenSignalReviewRequest,
   type OpenSignalReviewResponse,
+  type SetSignalRejectionRequest,
+  type SetSignalRejectionResponse,
+  type SignalRejectionDoc,
   type SignalReviewOccurrence,
   type SignalReviewQueueRow,
   type SignalReviewStateDoc,
@@ -100,6 +106,9 @@ export interface SignalReviewDeps {
   getOwnerUid(): Promise<string | null>;
   /** Merge-write lastOpenedAt[symbol] = at on the review-state doc. */
   stampOpened(symbol: string, at: string): Promise<void>;
+  /** #1805 — signalIds (`signalDedupeKey`) with a persisted
+   *  signal-rejections record for the symbol. */
+  listRejections(symbol: string): Promise<string[]>;
   now(): Date;
 }
 
@@ -178,7 +187,7 @@ export async function handleGetSignalReviewBundle(
  *  the divider stamps + the curation ledger's claims. */
 export type OpenSignalReviewDeps = Pick<
   SignalReviewDeps,
-  'listSignalTrades' | 'getReviewState' | 'stampOpened' | 'now'
+  'listSignalTrades' | 'getReviewState' | 'stampOpened' | 'listRejections' | 'now'
 >;
 
 interface OpenRequestLike {
@@ -192,9 +201,10 @@ export async function handleOpenSignalReview(
 ): Promise<OpenSignalReviewResponse> {
   const symbol = requireSymbol(request);
 
-  const [trades, state] = await Promise.all([
+  const [trades, state, rejections] = await Promise.all([
     deps.listSignalTrades(symbol),
     deps.getReviewState(),
+    deps.listRejections(symbol),
   ]);
   const previousOpenedAt = state.lastOpenedAt?.[symbol] ?? null;
 
@@ -215,7 +225,92 @@ export async function handleOpenSignalReview(
     );
   }
 
-  return { symbol, previousOpenedAt, openedAt, claims };
+  return { symbol, previousOpenedAt, openedAt, claims, rejections };
+}
+
+// ── Rejection handler (#1805) ───────────────────────────────────────────────
+
+/** Slim deps for the rejection write — the doc write itself + the clock.
+ *  signalId is derived handler-side from the three pick fields (same
+ *  `signalDedupeKey` layout the open handler's claims/rejections join
+ *  on) so a caller can't write a rejection its UI couldn't have
+ *  resolved. */
+export interface SetSignalRejectionDeps {
+  /** Upsert the rejection doc — id keyed by its doc id (the dedupe key). */
+  writeRejection(doc: SignalRejectionDoc): Promise<void>;
+  /** Remove the rejection doc (un-reject); absent is a no-op. */
+  deleteRejection(signalId: string): Promise<void>;
+  /** Ledger trades for the symbol — the reject write refuses when a
+   *  trade already claims the dedupe key (a minted occurrence can't be
+   *  rejected; the unmint must land first — review MAJOR-1). */
+  listSignalTrades(
+    symbol: string,
+  ): Promise<Array<Pick<PaperTrade, 'id' | 'signalId' | 'status'>>>;
+  now(): Date;
+}
+
+interface RejectRequestLike {
+  data: SetSignalRejectionRequest;
+  auth?: { uid: string } | null;
+}
+
+const BAR_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export async function handleSetSignalRejection(
+  request: RejectRequestLike,
+  deps: SetSignalRejectionDeps,
+): Promise<SetSignalRejectionResponse> {
+  if (!request.auth?.uid) {
+    throw new HttpsError('unauthenticated', 'Must be signed in to reject a review occurrence');
+  }
+  const symbol = requireSymbol(request);
+
+  const signalType = request.data?.signalType;
+  if (typeof signalType !== 'string' || signalType.trim() === '') {
+    throw new HttpsError('invalid-argument', 'signalType must be a non-empty string');
+  }
+  const barDate = request.data?.signalBarDate;
+  if (typeof barDate !== 'string' || !BAR_DATE_RE.test(barDate)) {
+    throw new HttpsError('invalid-argument', 'signalBarDate must be a YYYY-MM-DD string');
+  }
+  const rejected = request.data?.rejected;
+  if (typeof rejected !== 'boolean') {
+    throw new HttpsError('invalid-argument', 'rejected must be a boolean');
+  }
+
+  // Trim before keying — a stray-space signalType would land on a doc id
+  // the open response's join could never resolve (same normalization the
+  // mint sibling applies).
+  const trimmedType = signalType.trim();
+  const signalId = signalDedupeKey(symbol, trimmedType, barDate);
+  if (rejected) {
+    // Minted occurrences can't be rejected — a PaperTrade claiming the
+    // dedupe key holds the 'accepted' disposition and rejection would
+    // leave claim + ruling coexisting on one occurrence. The FE gates
+    // the same invariant; this is the server-side floor (review MAJOR-1).
+    const trades = await deps.listSignalTrades(symbol);
+    if (trades.some((t) => t.signalId === signalId)) {
+      throw new HttpsError(
+        'failed-precondition',
+        `occurrence ${signalId} is claimed by a paper trade — delete the trade before rejecting`,
+      );
+    }
+    const at = deps.now().toISOString();
+    await deps.writeRejection({
+      kind: 'signal-rejection',
+      id: signalId,
+      symbol,
+      signalType: trimmedType,
+      barDate,
+      rejectedAt: at,
+      rejectedBy: request.auth.uid,
+      createdAt: at,
+      updatedAt: at,
+    });
+  } else {
+    await deps.deleteRejection(signalId);
+  }
+  return { signalId, rejected };
 }
 
 // ── Queue handler ─────────────────────────────────────────────────────────
@@ -320,6 +415,32 @@ export function signalReviewProdDeps(): SignalReviewDeps {
         .doc(stConfigDocPath(SIGNAL_REVIEW_CONFIG_DOC))
         .set({ lastOpenedAt: { [symbol]: at } }, { merge: true });
     },
+    listRejections: async (symbol) => {
+      const snap = await db
+        .collection(stPaperTradingItemsPath(StPaperTradingKind.SIGNAL_REJECTION))
+        .where('symbol', '==', symbol)
+        .get();
+      return snap.docs.map((d) => d.id);
+    },
+    now: () => new Date(),
+  };
+}
+
+export function signalRejectionProdDeps(): SetSignalRejectionDeps {
+  const db = adminDb;
+  return {
+    writeRejection: async (doc) => {
+      await db
+        .doc(stPaperTradingDocPath(StPaperTradingKind.SIGNAL_REJECTION, doc.id))
+        .set(doc);
+    },
+    deleteRejection: async (signalId) => {
+      await db
+        .doc(stPaperTradingDocPath(StPaperTradingKind.SIGNAL_REJECTION, signalId))
+        .delete();
+    },
+    listSignalTrades: (symbol) =>
+      listTrades(db, { symbol, source: PaperTradeSource.SIGNAL }),
     now: () => new Date(),
   };
 }
@@ -346,6 +467,18 @@ export const openSignalReview = onCall<
   { cors: OPTIONS_STRATEGY_ALLOWED_ORIGINS, memory: '256MiB', timeoutSeconds: 60 },
   (request) =>
     handleOpenSignalReview(request, signalReviewProdDeps()).catch((err) => {
+      if (err instanceof HttpsError) throw err;
+      throw new HttpsError('internal', err instanceof Error ? err.message : String(err));
+    }),
+);
+
+export const setSignalRejection = onCall<
+  SetSignalRejectionRequest,
+  Promise<SetSignalRejectionResponse>
+>(
+  { cors: OPTIONS_STRATEGY_ALLOWED_ORIGINS, memory: '256MiB', timeoutSeconds: 60 },
+  (request) =>
+    handleSetSignalRejection(request, signalRejectionProdDeps()).catch((err) => {
       if (err instanceof HttpsError) throw err;
       throw new HttpsError('internal', err instanceof Error ? err.message : String(err));
     }),

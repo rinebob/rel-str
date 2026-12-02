@@ -26,6 +26,8 @@ import {
   type PaperTrade,
   type GetSignalReviewBundleRequest,
   type OpenSignalReviewRequest,
+  type SetSignalRejectionRequest,
+  type SignalRejectionDoc,
   type SignalReviewOccurrence,
 } from '../../../shared/paper-trading-contracts';
 import { signalDedupeKey } from '../../../shared/paper-trading-ids';
@@ -35,7 +37,9 @@ import {
   handleGetSignalReviewBundle,
   handleGetSignalReviewQueue,
   handleOpenSignalReview,
+  handleSetSignalRejection,
   type OpenSignalReviewDeps,
+  type SetSignalRejectionDeps,
   type SignalReviewDeps,
 } from '../../../functions/src/paper-trading/signal-review-callables';
 
@@ -84,6 +88,7 @@ interface DepOverrides {
   reviewState?: { lastOpenedAt: Record<string, string> };
   ownerUid?: string | null;
   stampError?: Error;
+  rejections?: string[];
 }
 
 function makeDeps(overrides: DepOverrides = {}) {
@@ -99,6 +104,7 @@ function makeDeps(overrides: DepOverrides = {}) {
       if (overrides.stampError) throw overrides.stampError;
       calls.stamps.push({ symbol, at });
     },
+    listRejections: async () => overrides.rejections ?? [],
     now: () => NOW,
   };
   return { deps, calls };
@@ -344,6 +350,7 @@ function makeOpenDeps(overrides: {
   trades?: JoinedTrade[];
   reviewState?: { lastOpenedAt: Record<string, string> };
   stampError?: Error;
+  rejections?: string[];
 } = {}) {
   const calls = { stamps: [] as { symbol: string; at: string }[] };
   const deps: OpenSignalReviewDeps = {
@@ -353,6 +360,7 @@ function makeOpenDeps(overrides: {
       if (overrides.stampError) throw overrides.stampError;
       calls.stamps.push({ symbol, at });
     },
+    listRejections: async () => overrides.rejections ?? [],
     now: () => NOW,
   };
   return { deps, calls };
@@ -436,6 +444,160 @@ describe('handleOpenSignalReview — stamp + claims, no st-signals read', () => 
       () => handleOpenSignalReview({ data: { symbol: 'AAPL' } }, deps),
       (err: unknown) => hasCode(err, 'unauthenticated'),
     );
+  });
+
+  it('returns the symbol rejection signalIds alongside claims (#1805)', async () => {
+    const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11');
+    const other = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-06-20');
+    const { deps } = makeOpenDeps({ rejections: [key, other] });
+    const res = await handleOpenSignalReview(openReq('AAPL'), deps);
+    assert.deepEqual(res.rejections, [key, other]);
+  });
+
+  it('no rejections → empty list (not undefined)', async () => {
+    const { deps } = makeOpenDeps();
+    const res = await handleOpenSignalReview(openReq('AAPL'), deps);
+    assert.deepEqual(res.rejections, []);
+  });
+});
+
+// ── handleSetSignalRejection (#1805) ───────────────────────────────────────
+// The reject write seam — set/unset semantics on the signal-rejections
+// kind. Doc id IS the dedupe key; the handler resolves it from the pick
+// fields so the caller can't key a record its UI never joined.
+
+function makeRejectDeps(overrides: {
+  writeError?: Error;
+  deleteError?: Error;
+  trades?: Array<Pick<PaperTrade, 'id' | 'signalId' | 'status'>>;
+} = {}) {
+  const calls = {
+    writes: [] as SignalRejectionDoc[],
+    deletes: [] as string[],
+  };
+  const deps: SetSignalRejectionDeps = {
+    writeRejection: async (doc) => {
+      if (overrides.writeError) throw overrides.writeError;
+      calls.writes.push(doc);
+    },
+    deleteRejection: async (signalId) => {
+      if (overrides.deleteError) throw overrides.deleteError;
+      calls.deletes.push(signalId);
+    },
+    listSignalTrades: async () => overrides.trades ?? [],
+    now: () => NOW,
+  };
+  return { deps, calls };
+}
+
+const rejectReq = (data: unknown) =>
+  ({ ...AUTH, data: data as SetSignalRejectionRequest });
+
+const VALID_PICK = {
+  symbol: 'AAPL',
+  signalType: 'D_ST_TREND_RIDER_V1_LONG',
+  signalBarDate: '2024-03-11',
+  rejected: true,
+};
+
+describe('handleSetSignalRejection — reject/un-reject write (#1805)', () => {
+  it('rejected:true writes the doc keyed by the derived dedupe key', async () => {
+    const { deps, calls } = makeRejectDeps();
+    const res = await handleSetSignalRejection(rejectReq(VALID_PICK), deps);
+    const signalId = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11');
+    assert.equal(res.signalId, signalId);
+    assert.equal(res.rejected, true);
+    assert.equal(calls.writes.length, 1);
+    assert.deepEqual(calls.writes[0], {
+      kind: 'signal-rejection',
+      id: signalId,
+      symbol: 'AAPL',
+      signalType: 'D_ST_TREND_RIDER_V1_LONG',
+      barDate: '2024-03-11',
+      rejectedAt: NOW_ISO,
+      rejectedBy: 'user-1',
+      createdAt: NOW_ISO,
+      updatedAt: NOW_ISO,
+    });
+    assert.equal(calls.deletes.length, 0);
+  });
+
+  it('rejected:false deletes the doc — un-reject restores not-determined', async () => {
+    const { deps, calls } = makeRejectDeps();
+    const res = await handleSetSignalRejection(
+      rejectReq({ ...VALID_PICK, rejected: false }), deps);
+    const signalId = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11');
+    assert.equal(res.signalId, signalId);
+    assert.equal(res.rejected, false);
+    assert.deepEqual(calls.deletes, [signalId]);
+    assert.equal(calls.writes.length, 0);
+  });
+
+  it('symbol normalizes before the key — lowercase input keys identically', async () => {
+    const { deps, calls } = makeRejectDeps();
+    await handleSetSignalRejection(rejectReq({ ...VALID_PICK, symbol: ' aapl ' }), deps);
+    assert.equal(
+      calls.writes[0].id,
+      signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11'));
+  });
+
+  it('signalType trims before the key — padded input lands the same doc', async () => {
+    const { deps, calls } = makeRejectDeps();
+    await handleSetSignalRejection(
+      rejectReq({ ...VALID_PICK, signalType: ' D_ST_TREND_RIDER_V1_LONG ' }), deps);
+    assert.equal(
+      calls.writes[0].id,
+      signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11'));
+    assert.equal(calls.writes[0].signalType, 'D_ST_TREND_RIDER_V1_LONG');
+  });
+
+  it('a claimed occurrence refuses the reject — failed-precondition (MAJOR-1)', async () => {
+    const signalId = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2024-03-11');
+    const { deps, calls } = makeRejectDeps({
+      trades: [{ id: 't-1', signalId, status: PaperTradeStatus.OPEN }],
+    });
+    await assert.rejects(
+      () => handleSetSignalRejection(rejectReq(VALID_PICK), deps),
+      (err: unknown) => hasCode(err, 'failed-precondition'));
+    assert.equal(calls.writes.length, 0);
+  });
+
+  it('an unrelated claim does not block the reject', async () => {
+    const { deps, calls } = makeRejectDeps({
+      trades: [{ id: 't-1', signalId: 'OTHER_KEY', status: PaperTradeStatus.OPEN }],
+    });
+    await handleSetSignalRejection(rejectReq(VALID_PICK), deps);
+    assert.equal(calls.writes.length, 1);
+  });
+
+  it('validation — bad signalType / barDate / rejected → invalid-argument', async () => {
+    const { deps } = makeRejectDeps();
+    for (const bad of [
+      { ...VALID_PICK, signalType: '' },
+      { ...VALID_PICK, signalType: 42 },
+      { ...VALID_PICK, signalBarDate: '03/11/2024' },
+      { ...VALID_PICK, signalBarDate: '2024-3-1' },
+      { ...VALID_PICK, rejected: 'yes' },
+      { ...VALID_PICK, rejected: undefined },
+    ]) {
+      await assert.rejects(
+        () => handleSetSignalRejection(rejectReq(bad), deps),
+        (err: unknown) => hasCode(err, 'invalid-argument'));
+    }
+  });
+
+  it('unauthenticated request → unauthenticated', async () => {
+    const { deps } = makeRejectDeps();
+    await assert.rejects(
+      () => handleSetSignalRejection({ data: VALID_PICK }, deps),
+      (err: unknown) => hasCode(err, 'unauthenticated'));
+  });
+
+  it('a write failure propagates as the dep error (onCall wrapper maps to internal)', async () => {
+    const { deps } = makeRejectDeps({ writeError: new Error('firestore down') });
+    await assert.rejects(
+      () => handleSetSignalRejection(rejectReq(VALID_PICK), deps),
+      (err: unknown) => (err as Error).message === 'firestore down');
   });
 });
 

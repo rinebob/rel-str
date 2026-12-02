@@ -185,6 +185,7 @@ export {
   getSignalReviewQueue,
   getSignalReviewBundle,
   openSignalReview,
+  setSignalRejection,
 } from './paper-trading/signal-review-callables';
 export { expressionFillPassTimer } from './paper-trading/passes/expression-fill-pass';
 
