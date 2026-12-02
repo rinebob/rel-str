@@ -800,7 +800,21 @@ describe('FlexChartComponent dot-click (#1802)', () => {
 
     component.onChartMouseClick({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
 
-    expect(emitted).toEqual([{ seriesIndex: 1, pointIndex: 2, datum: dotDatum, interval: 'DAILY' }]);
+    expect(emitted).toEqual([{ seriesIndex: 1, pointIndex: 2, datum: dotDatum, interval: 'DAILY', shiftKey: false }]);
+  });
+
+  it('carries the mousedown-snapshotted shiftKey for the reject gesture (#1805)', () => {
+    mount();
+    const emitted: { shiftKey: boolean }[] = [];
+    component.dotClick.subscribe((v) => emitted.push(v));
+
+    component.onChartMouseDown({ shiftKey: true } as MouseEvent);
+    component.onChartMouseClick({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    component.onChartMouseDown({ shiftKey: false } as MouseEvent);
+    component.onChartMouseClick({ x: 10, y: 10, target: 'chart_Series_1_Point_2' } as any);
+
+    expect(emitted.map((e) => e.shiftKey)).toEqual([true, false]);
   });
 
   it('emits nothing when the click lands on a non-scatter series point', () => {
@@ -822,6 +836,106 @@ describe('FlexChartComponent dot-click (#1802)', () => {
     component.onChartMouseClick({ x: 10, y: 10, target: '' } as any);
 
     expect(emitted).toEqual([]);
+  });
+});
+
+// =============================================================================
+// Date-focus dot ring — Topic #553 / #1805 QA
+//
+// `highlightDate` rings scatter markers whose bound point carries the bar
+// date — applied as a DOM class by `_Series_{N}_Point_{M}` id lookup, NOT a
+// config sibling: the feed is per-cursor-bar and a rebuild would rebind
+// every series per bar.
+// =============================================================================
+
+describe('FlexChartComponent date-hit highlight (#1805)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  const bars = Array.from({ length: 5 }, (_, i) => ({
+    date: `2026-01-0${i + 1}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1,
+    high: 2,
+    low: 0.5,
+    close: 1.5,
+    volume: 1,
+  }));
+
+  const dots = [
+    { x: new Date(2026, 0, 3), y: 1.9, index: 2, d: '2026-01-03', signalType: 'T1' },
+    { x: new Date(2026, 0, 4), y: 1.9, index: 3, d: '2026-01-04', signalType: 'T1' },
+    { x: new Date(2026, 0, 3), y: 0.9, index: 2, d: '2026-01-03', signalType: 'T2' },
+  ];
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+  });
+
+  function mount(): void {
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    fixture.detectChanges();
+
+    (component as any)['typedChart'] = () => ({
+      series: [
+        { type: 'Candlestick', dataSource: bars },
+        { type: 'Scatter', dataSource: dots },
+      ],
+    });
+  }
+
+  const fakeMarkers = (si: number, count: number): HTMLElement[] =>
+    Array.from({ length: count }, (_, pi) => {
+      const el = document.createElement('div');
+      el.id = `chart_Series_${si}_Point_${pi}`;
+      fixture.nativeElement.appendChild(el);
+      return el;
+    });
+
+  it('rings every marker whose point carries the focused date, and clears on unset', () => {
+    mount();
+    const markers = fakeMarkers(1, 3);
+
+    fixture.componentRef.setInput('highlightDate', '2026-01-03');
+    fixture.detectChanges();
+
+    // Points 0 and 2 carry 01-03; point 1 (01-04) does not.
+    expect(markers[0].classList.contains('flex-dot-date-hit')).toBe(true);
+    expect(markers[1].classList.contains('flex-dot-date-hit')).toBe(false);
+    expect(markers[2].classList.contains('flex-dot-date-hit')).toBe(true);
+
+    fixture.componentRef.setInput('highlightDate', null);
+    fixture.detectChanges();
+    markers.forEach((el) => expect(el.classList.contains('flex-dot-date-hit')).toBe(false));
+  });
+
+  it('skips non-scatter series — a candle point at the date never rings', () => {
+    mount();
+    const candleMarkers = fakeMarkers(0, 3);
+
+    fixture.componentRef.setInput('highlightDate', '2026-01-03');
+    fixture.detectChanges();
+
+    candleMarkers.forEach((el) => expect(el.classList.contains('flex-dot-date-hit')).toBe(false));
   });
 });
 
@@ -986,4 +1100,50 @@ describe('FlexChartComponent paging (#1802)', () => {
     // click-driven mouse-ups don't churn host change detection.
     expect(emitted).toHaveLength(1);
   });
+
+  // #1805 — goToIndex centers the window on a bar index (index/n − fac/2);
+  // goToDate resolves a YYYY-MM-DD to the first bar on/after it.
+  it('goToIndex centers the window on the target bar', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    component.goToIndex(5); // 5/10 − 0.15 = 0.35
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.35);
+    expect(fake.refreshAxis).toHaveBeenCalled();
+  });
+
+  it('goToIndex clamps to the bounds — out-of-range lands on the edge', () => {
+    const fake = fakeChart(0.2, 0.3);
+    mount(fake);
+    component.goToIndex(0); // 0 − 0.15 → clamps to 0
+    expect(fake.primaryXAxis.zoomPosition).toBe(0);
+    component.goToIndex(50); // past the end → clamps to 1 − fac
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.7);
+  });
+
+  it('goToDate resolves the exact bar date', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    component.goToDate('2026-01-05'); // index 4 → 0.4 − 0.15 = 0.25
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.25);
+  });
+
+  it('goToDate lands a between-bars date on the first later bar', () => {
+    const fake = fakeChart(0, 0.3);
+    mount(fake);
+    // No 2026-01-05T-later dates exist as strings — a weekend-shaped date
+    // between 01-03 and 01-04 resolves to the 01-04 bar (index 3).
+    component.goToDate('2026-01-03T12:00:00');
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.15); // 0.3 − 0.15
+  });
+
+  it('goToDate clamps off-range dates to the bound bars', () => {
+    const fake = fakeChart(0.4, 0.3);
+    mount(fake);
+    component.goToDate('2020-01-01'); // before all bars → index 0
+    expect(fake.primaryXAxis.zoomPosition).toBe(0);
+    component.goToDate('2030-01-01'); // after all bars → last bar
+    expect(fake.primaryXAxis.zoomPosition).toBeCloseTo(0.7);
+  });
+});
+
 });

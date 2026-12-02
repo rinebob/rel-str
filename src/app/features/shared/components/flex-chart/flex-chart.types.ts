@@ -50,6 +50,12 @@ export interface FlexChartDotClick {
    *  W/M dot's bar date can't join a daily row. Emission is gated on a
    *  live dataset, so this is always the real interval. */
   interval: BarsInterval;
+  /** #1805 — whether Shift was held at mousedown. Syncfusion's
+   *  `IMouseEventArgs` carries no modifiers, so the component snapshots
+   *  the native event's `shiftKey` on mousedown (which always precedes
+   *  `chartMouseClick`). Hosts use it for the second curation gesture:
+   *  click = accept-toggle, Shift+click = reject-toggle. */
+  shiftKey: boolean;
 }
 
 /** The imperative paging surface a host calls to move the X window
@@ -60,6 +66,13 @@ export interface FlexChartPager {
   page(direction: -1 | 1): void;
   /** Jump the X window to a data bound — `start` earliest, `end` latest. */
   jumpTo(edge: 'start' | 'end'): void;
+  /** Center the X window on bar `index` — the go-to-date + row→chart nav
+   *  primitive (#1805). Out-of-range indices clamp to the bounds. */
+  goToIndex(index: number): void;
+  /** Navigate to the bar dated `date` (YYYY-MM-DD) — a between-bars date
+   *  resolves to the first later bar; off either end clamps to the
+   *  bound bar (#1805). */
+  goToDate(date: string): void;
 }
 
 /** X-window bounds for host paging controls (#1802) — emitted through
@@ -184,6 +197,11 @@ export interface IndicatorConfig {
      *  'Plus' used by the suppressed ghost series, #1680 — plus/cross
      *  glyphs are stroked with the series `[width]`/`lineWidth`). */
     markerShape?: string;
+
+    /** Scatter marker size in px (#1805) — defaults to the template's
+     *  per-pane constant (10 overlay / 4 lower). The accepted-dot
+     *  backing ring uses a larger size drawn under the emitted dot. */
+    markerSize?: number;
   };
 
   /** Pre-calculated indicator data (optional - if not provided, will be calculated from price bars) */

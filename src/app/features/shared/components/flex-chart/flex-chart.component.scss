@@ -97,6 +97,20 @@
   stroke-width: 2px;
 }
 
+// Date-focus ring (#1805) — the DOM-class sibling of .flex-dot-hovered,
+// applied by `_Series_{s}_Point_{p}` id lookup rather than a config
+// sibling so a per-bar snap feed never rebinds the chart. Same
+// fill-box enlarge trick so Circle/Plus/Cross markers all ring
+// around their own centers; the light-blue stroke reads as "focus",
+// distinct from the accepted gold.
+:host ::ng-deep .flex-dot-date-hit {
+  transform: scale(1.5);
+  transform-box: fill-box;
+  transform-origin: center;
+  stroke: #4fc3f7;
+  stroke-width: 2.5px;
+}
+
 // Zoom-toolbar hide (#1802 QA F3) — Syncfusion never removes the once-rendered
 // _Zooming_KitCollection SVG group (showZoomingToolkit early-returns when it
 // exists); showToolbar=false only dims the icons. Hide the persistent toolkit

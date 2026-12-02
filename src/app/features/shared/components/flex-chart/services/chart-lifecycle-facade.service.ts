@@ -271,6 +271,19 @@ export class ChartLifecycleFacade {
     this.setXZoomPosition(edge === 'start' ? 0 : 1 - fac, fac);
   }
 
+  /** Center the X window on bar `index` (#1805 go-to-date + row→chart
+   *  nav) — the same zoomPosition write the pager uses, aimed so the
+   *  target bar sits mid-window (`index/n − fac/2`). Out-of-range
+   *  indices ride the same edge clamp the pager's bounds use. A
+   *  fully-visible chart is a no-op — the bar is already on screen. */
+  goToXIndex(index: number): void {
+    const axis = this.zoomableXAxis();
+    const n = this.chartData()?.bars.length;
+    if (!axis || !n) return;
+    const fac = axis.zoomFactor ?? 1;
+    this.setXZoomPosition(index / n - fac / 2, fac);
+  }
+
   /** The paging-capable axis or null — needs a live chart, bars to move
    *  through, and a windowed view (zoomFactor < 1 = fully visible). */
   private zoomableXAxis(): { zoomPosition?: number; zoomFactor?: number } | null {

@@ -136,6 +136,8 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
   private lastCrosshairPriceRounded: number | null = null;
   /** Scatter marker currently carrying `.flex-dot-hovered` (dotHover input). */
   private hoveredDotEl: Element | null = null;
+  /** Markers currently carrying `.flex-dot-date-hit` (highlightDate input). */
+  private highlightedDotEls: Element[] = [];
   /** Last bar index emitted through `barSnap` (snapToBar input); -1 = none. */
   private lastSnappedIdx = -1;
   /** Last paging bounds emitted through `pagingStateChange` (#1802) —
@@ -187,6 +189,11 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
    *  nearest bar instead of tracking the pointer freely, and `barSnap`
    *  emits the snapped bar's identity (symbol-review pane, #1761). */
   snapToBar = input(false);
+  /** #1805 — ring every scatter dot whose point `d` matches this bar
+   *  date. Applied as a DOM class on the marker elements — NOT a config
+   *  sibling — because the feed changes per cursor bar (snappedBarDate)
+   *  and a config rebuild would rebind every series on each sweep. */
+  highlightDate = input<string | null>(null);
 
   // Outputs
   crosshairDateChange = output<Date | null>();
@@ -330,6 +337,18 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
       if (!this.viewport.hovered()) {
         this.viewport.setCrosshair(syncDate, syncPrice);
       }
+    });
+
+    // #1805 — apply/clear the date-hit ring without touching config
+    // (cursor-snap fires per bar — a config sibling would rebind every
+    // series per bar). The RAF re-apply covers marker replacement on
+    // data refresh: Syncfusion rebuilds its marker DOM in its own pass.
+    effect(() => {
+      this.highlightDate();
+      this.chartData();
+      this.applyDateHighlight();
+      this.zone.runOutsideAngular(() =>
+        requestAnimationFrame(() => this.applyDateHighlight()));
     });
 
     effect(() => {
@@ -572,6 +591,15 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
    *  order — Syncfusion renders scatter unaggregated, so the marker's
    *  Point index addresses dataSource directly). Emission is gated on a
    *  live dataset so `interval` stays non-optional on the payload. */
+  /** #1805 — `IMouseEventArgs` carries no modifier keys, so the native
+   *  mousedown (always ordered before `chartMouseClick`) snapshots
+   *  `shiftKey` for the dotClick payload. */
+  private lastMouseShift = false;
+
+  onChartMouseDown(event: MouseEvent): void {
+    this.lastMouseShift = event.shiftKey;
+  }
+
   onChartMouseClick(event: IMouseEventArgs): void {
     const hit = this.scatterHit(event.target ?? '');
     const data = this.chartData();
@@ -581,6 +609,7 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
       pointIndex: hit.pointIndex,
       datum: this.typedChart()?.series?.[hit.seriesIndex]?.dataSource?.[hit.pointIndex],
       interval: data.interval,
+      shiftKey: this.lastMouseShift,
     });
   }
 
@@ -588,6 +617,33 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
     this.hoveredDotEl?.classList.remove('flex-dot-hovered');
     this.hoveredDotEl = null;
     this.el.nativeElement.style.cursor = '';
+  }
+
+  /** #1805 — date-focus ring: every scatter marker whose bound point
+   *  carries `d === highlightDate` gets `.flex-dot-date-hit`. Marker
+   *  elements are found by the same `_Series_{N}_Point_{M}` id the
+   *  hover/click paths parse — `series[s].dataSource[p]` is the same
+   *  index space (suffix match, scoped to this chart's DOM, so the
+   *  generated id prefix doesn't need reconstructing). */
+  private applyDateHighlight(): void {
+    for (const el of this.highlightedDotEls) el.classList.remove('flex-dot-date-hit');
+    this.highlightedDotEls = [];
+    const date = this.highlightDate();
+    if (!date) return;
+    const series = this.typedChart()?.series ?? [];
+    for (let si = 0; si < series.length; si++) {
+      if (series[si].type !== 'Scatter') continue;
+      const pts = series[si].dataSource as { d?: string }[] | undefined;
+      pts?.forEach((p, pi) => {
+        if (p?.d === date) {
+          const el: Element | null = this.el.nativeElement.querySelector(`[id$="_Series_${si}_Point_${pi}"]`);
+          if (el) {
+            el.classList.add('flex-dot-date-hit');
+            this.highlightedDotEls.push(el);
+          }
+        }
+      });
+    }
   }
 
   onChartMouseLeave(): void {
@@ -749,5 +805,24 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
   /** Jump the X window to a data bound — `start` earliest, `end` latest. */
   jumpTo(edge: 'start' | 'end'): void {
     this.lifecycleFacade.jumpToX(edge);
+  }
+
+  /** Center the X window on bar `index` (#1805 go-to-date + row→chart
+   *  nav) — resolves to a zoomPosition through the same pan path the
+   *  pager controls ride. Out-of-range indices clamp to the bounds. */
+  goToIndex(index: number): void {
+    this.lifecycleFacade.goToXIndex(index);
+  }
+
+  /** Navigate to the bar dated `date` (#1805) — an exact date match
+   *  resolves to its bar; a date between bars resolves to the first
+   *  later bar (a weekend/holiday lands on the next session), and a
+   *  date off either end clamps to the bound bar. No-op on an empty
+   *  dataset. */
+  goToDate(date: string): void {
+    const bars = this.chartData()?.bars;
+    if (!bars?.length) return;
+    const idx = bars.findIndex((b) => b.date >= date);
+    this.goToIndex(idx === -1 ? bars.length - 1 : idx);
   }
 }

@@ -47,6 +47,7 @@
       (tooltipRender)="onTooltipRender($event)"
       (chartMouseMove)="onChartMouseMove($event)"
       (chartMouseLeave)="onChartMouseLeave()"
+      (mousedown)="onChartMouseDown($event)"
       (chartMouseClick)="onChartMouseClick($event)"
       (chartMouseUp)="onChartMouseUp()">
 
@@ -252,7 +253,7 @@
               yName="y"
               [name]="indicator.config.options.name || indicator.config.type.toUpperCase()"
               pointColorMapping="color"
-              [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: 10, height: 10 }"
+              [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: indicator.config.options.markerSize || 10, height: indicator.config.options.markerSize || 10 }"
               [width]="indicator.config.options.lineWidth || 1"
               [enableTooltip]="true"
               [animation]="noAnimation">
@@ -323,7 +324,7 @@
                 [yAxisName]="pane.axisName"
                 [name]="indicator.config.options.name || indicator.config.type.toUpperCase()"
                 pointColorMapping="color"
-                [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: 4, height: 4 }"
+                [marker]="{ visible: true, shape: indicator.config.options.markerShape || 'Circle', width: indicator.config.options.markerSize || 4, height: indicator.config.options.markerSize || 4 }"
                 [width]="indicator.config.options.lineWidth || 1"
                 [enableTooltip]="true"
                 [animation]="noAnimation">
