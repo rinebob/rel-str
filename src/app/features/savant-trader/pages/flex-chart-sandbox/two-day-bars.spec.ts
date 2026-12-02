@@ -62,11 +62,36 @@ describe('aggregateDailyToTwoDay', () => {
       bar('2026-10-05'), bar('2026-10-06'), last,
     ]);
     expect(bars).toHaveLength(2);
-    expect(bars[1]).toBe(last);
+    expect(bars[1]).toEqual(last);
+    // Value-equal but not the same object — the input array belongs to
+    // the store, so the tail is copied rather than aliased.
+    expect(bars[1]).not.toBe(last);
+  });
+
+  it('a single-bar input returns one unfolded bar', () => {
+    const only = bar('2026-10-05', 1, 2, 0.5, 1.5, 500);
+    const bars = aggregateDailyToTwoDay([only]);
+    expect(bars).toEqual([only]);
   });
 
   it('omits volume when neither bar carries it', () => {
     const bars = aggregateDailyToTwoDay([bar('2026-10-05'), bar('2026-10-06')]);
     expect(bars[0].volume).toBeUndefined();
+  });
+
+  it('sums volume across a partial pair — one bar without volume still reports the other', () => {
+    const bars = aggregateDailyToTwoDay([
+      bar('2026-10-05', 0, 0, 0, 0, 1000),
+      bar('2026-10-06'), // no volume
+    ]);
+    expect(bars[0].volume).toBe(1000);
+  });
+
+  it('keeps an explicit 0 + 0 volume pair as 0, not absent', () => {
+    const bars = aggregateDailyToTwoDay([
+      bar('2026-10-05', 0, 0, 0, 0, 0),
+      bar('2026-10-06', 0, 0, 0, 0, 0),
+    ]);
+    expect(bars[0].volume).toBe(0);
   });
 });

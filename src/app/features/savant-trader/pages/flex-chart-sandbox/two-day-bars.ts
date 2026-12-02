@@ -32,8 +32,8 @@ export function aggregateDailyToTwoDay(dailyBars: PriceBar[]): PriceBar[] {
  * close = last close, volume = sum, date/x = last bar's.
  */
 function foldBars(a: PriceBar, b?: PriceBar): PriceBar {
-  if (!b) return a;
-  const volume = (a.volume ?? 0) + (b.volume ?? 0);
+  // Copy, don't alias — the input belongs to the chart store's bars array.
+  if (!b) return { ...a };
   return {
     date: b.date,
     x: b.x,
@@ -41,6 +41,11 @@ function foldBars(a: PriceBar, b?: PriceBar): PriceBar {
     high: Math.max(a.high, b.high),
     low: Math.min(a.low, b.low),
     close: b.close,
-    volume: volume > 0 ? volume : undefined,
+    // Absent only when NEITHER bar carries volume — a partial sum still
+    // reports what it has, and two real zeros stay 0 (not undefined).
+    volume:
+      a.volume === undefined && b.volume === undefined
+        ? undefined
+        : (a.volume ?? 0) + (b.volume ?? 0),
   };
 }

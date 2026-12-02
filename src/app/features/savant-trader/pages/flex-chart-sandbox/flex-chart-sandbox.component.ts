@@ -110,8 +110,13 @@ const INTERVAL_TO_BARS: Record<ChartIntervalKey, BarsInterval> = {
   [ChartIntervalKey.DAILY]: BarsInterval.DAILY,
   [ChartIntervalKey.WEEKLY]: BarsInterval.WEEKLY,
   [ChartIntervalKey.MONTHLY]: BarsInterval.MONTHLY,
-  // No BarsInterval counterpart — dataset.interval only feeds the chart's
-  // memo key, so the source interval label is harmless.
+  // No BarsInterval counterpart — dataset.interval stamps the chart's
+  // memo key AND every emitted payload (dotClick/barSnap/pagingState
+  // carry `interval`). DAILY is the honest label here: 2D bars are
+  // end-dated to real trading days, so a host joining on daily grain
+  // resolves a real bar. Inert in the sandbox — nothing binds those
+  // outputs. #1089 must decide whether BarsInterval gets a 2D member
+  // or the emitters widen to a chart-level interval type.
   [ChartIntervalKey.TWO_DAY]: BarsInterval.DAILY,
 };
 
