@@ -165,6 +165,7 @@ export enum StPaperTradingKind {
   RAW_QUOTE = 'raw-quote',
   ANALYSIS_DATASET = 'analysis-dataset',
   ANALYSIS_SLICE = 'analysis-slice',
+  SIGNAL_REJECTION = 'signal-rejection',
 }
 
 /**
@@ -183,6 +184,7 @@ const ST_PAPER_TRADING_ANCHORS: Record<StPaperTradingKind, string> = {
   [StPaperTradingKind.RAW_QUOTE]: 'raw-quotes',
   [StPaperTradingKind.ANALYSIS_DATASET]: 'analysis-datasets',
   [StPaperTradingKind.ANALYSIS_SLICE]: 'analysis-slices',
+  [StPaperTradingKind.SIGNAL_REJECTION]: 'signal-rejections',
 };
 
 function stPaperTradingAnchor(kind: StPaperTradingPathKind): string {

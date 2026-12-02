@@ -137,6 +137,8 @@ describe('st-paper-trading anchored paths', () => {
     expect(stPaperTradingItemsPath(StPaperTradingKind.RAW_QUOTE)).toBe('st-paper-trading/raw-quotes/items');
     expect(stPaperTradingItemsPath(StPaperTradingKind.ANALYSIS_DATASET)).toBe('st-paper-trading/analysis-datasets/items');
     expect(stPaperTradingItemsPath(StPaperTradingKind.ANALYSIS_SLICE)).toBe('st-paper-trading/analysis-slices/items');
+    // #1805 — rejections ride the same anchored seam as claims.
+    expect(stPaperTradingItemsPath(StPaperTradingKind.SIGNAL_REJECTION)).toBe('st-paper-trading/signal-rejections/items');
   });
 
   it('carries exactly the migrated kind set (instances/cohorts moved out)', () => {
@@ -145,6 +147,7 @@ describe('st-paper-trading anchored paths', () => {
       'analysis-dataset',
       'analysis-slice',
       'raw-quote',
+      'signal-rejection',
       'stats',
       'trade',
     ]);
@@ -174,6 +177,7 @@ describe('st-paper-trading anchored paths', () => {
       'raw-quote': 'raw-quotes',
       'analysis-dataset': 'analysis-datasets',
       'analysis-slice': 'analysis-slices',
+      'signal-rejection': 'signal-rejections',
     };
     for (const kind of Object.values(StPaperTradingKind)) {
       expect(stPaperTradingItemsPath(kind)).toBe(`st-paper-trading/${LEGACY_ANCHORS[kind]}/items`);

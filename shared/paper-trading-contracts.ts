@@ -689,8 +689,10 @@ export interface DeletePaperTradesResponse {
 // The /signals/symbol-review pane's wire surface: a per-symbol BUNDLE of
 // st-signals occurrences joined server-side to the ledger, and a QUEUE of
 // PRIMARY ∪ SECONDARY members for the picker. Checkbox state IS ledger
-// membership — the join arrives computed; the FE never builds a
-// signalDedupeKey (see the layout warning on MintResult.signalId).
+// membership — the join arrives computed. The FE does build
+// signalDedupeKey today (#1759's occurrence join + #1805's rejection
+// key verification) — the layout warning on MintResult.signalId still
+// stands for mint items, which take the pick fields, never the key.
 
 /** `st-config/signalReview` — per-symbol pane-visit stamps. One doc;
  *  ~288 list members' ISO strings fit trivially. Doc id constant:
@@ -791,6 +793,60 @@ export interface OpenSignalReviewResponse {
   previousOpenedAt: string | null;
   openedAt: string;
   claims: SignalTradeClaim[];
+  /** #1805 — persisted rejections for this symbol: `signalId`
+   *  (`signalDedupeKey`) values the curator has ruled out. Rejected
+   *  occurrences leave the default list view and their dots leave the
+   *  emitted series (rendered as 'X' ghosts by the chart). */
+  rejections: string[];
+}
+
+/** `st-paper-trading/signal-rejections/items/{signalId}` (#1805) — the
+ *  curation ledger's "ruled out" record. Doc id IS the dedupe key —
+ *  one decision per occurrence, idempotent rewrites. Rejection is not a
+ *  trade, so it can't ride the claims seam (a `signalId` on a
+ *  PaperTrade); it gets its own anchored kind beside the ledger.
+ *
+ *  Self-describing (`kind`/`id`/stamps) like the `PaperTradingDocBase`
+ *  siblings, but deliberately OUTSIDE the `PaperTradingDoc` union: that
+ *  union feeds the generic repository machinery (`getItem`/`listItems`
+ *  guards over trade-lifecycle records), and a curation ruling isn't
+ *  one — the rejection path has its own slim deps instead. `kind` is a
+ *  literal, not the enum, because `StPaperTradingKind` lives in
+ *  st-collections and this module can't import it (the PaperTradingKind
+ *  enum moved to paper-trading-ids for the same cycle). */
+export interface SignalRejectionDoc {
+  /** Anchored-kind discriminator — `StPaperTradingKind.SIGNAL_REJECTION`. */
+  kind: 'signal-rejection';
+  /** Doc id — `signalDedupeKey` `{SYM}_{signalType}_{barDate}`. */
+  id: string;
+  symbol: string;
+  signalType: string;
+  /** YYYY-MM-DD — the rejected candidate's bar date. */
+  barDate: string;
+  /** ISO stamp of the ruling. */
+  rejectedAt: string;
+  /** uid that rejected it. */
+  rejectedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** `setSignalRejection` (#1805) — set or clear one occurrence's
+ *  rejection. `rejected:false` deletes the record (un-reject restores
+ *  the occurrence to not-determined). */
+export interface SetSignalRejectionRequest {
+  symbol: string;
+  signalType: string;
+  /** YYYY-MM-DD. */
+  signalBarDate: string;
+  rejected: boolean;
+}
+
+export interface SetSignalRejectionResponse {
+  /** The dedupe key the write landed on — echoed so the FE can verify
+   *  its join target without rebuilding the key itself. */
+  signalId: string;
+  rejected: boolean;
 }
 
 /**
@@ -818,6 +874,10 @@ export interface SignalReviewComputedOccurrence {
    *  the checkbox disables with an explanation rather than erroring. */
   mintable: boolean;
   checked: boolean;
+  /** #1805 — a persisted `signal-rejections` record exists for this
+   *  occurrence's dedupe key. Tri-state disposition:
+   *  checked→accepted, rejected→rejected, else not-determined. */
+  rejected: boolean;
   tradeId?: string;
   tradeStatus?: PaperTradeStatus;
 }

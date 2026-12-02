@@ -87,6 +87,21 @@ export const ST_SUPPRESSED_DOT_COLORS: Record<string, string> = {
  *  'Plus' is the '+' glyph (Syncfusion 'Cross' renders an 'X'). */
 export const ST_SUPPRESSED_DOT_MARKER_SHAPE = 'Plus';
 
+/** #1805 — curation dispositions on emitted dots. Accepted (minted)
+ *  dots keep their emitted marker plus a backing ring: a larger
+ *  Circle marker in a single accent hue, inserted BEFORE the emitted
+ *  series so the real dot renders on top. */
+export const ST_ACCEPTED_DOT_MARKER_SHAPE = 'Circle';
+export const ST_ACCEPTED_DOT_SIZE = 16;
+export const ST_ACCEPTED_DOT_COLOR = '#ffd54f';
+
+/** #1805 — rejected dots leave the emitted series entirely and render
+ *  as 'X' ghosts — the suppressed treatment with the grey of a ruled-out
+ *  candidate (position still reads long/short; the family hue would
+ *  imply a live signal). */
+export const ST_REJECTED_DOT_MARKER_SHAPE = 'Cross';
+export const ST_REJECTED_DOT_COLOR = '#9e9e9e';
+
 /** Trend-strength signal dots (lower-1) — signal-marker-converters. */
 export const ST_SIGNAL_DOT_COLORS = {
   long: '#4caf50',
