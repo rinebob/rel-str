@@ -22,6 +22,7 @@ const occ = (over: Partial<SignalReviewComputedOccurrence> = {}): SignalReviewCo
   suppressed: false,
   mintable: true,
   checked: false,
+  rejected: false,
   ...over,
 });
 
@@ -36,13 +37,14 @@ describe('OccurrenceListComponent', () => {
 
   const setup = (
     occurrences: SignalReviewComputedOccurrence[],
-    over: { dividerIndex?: number; togglePending?: Record<string, true>; rowErrors?: Record<string, string> } = {},
+    over: { dividerIndex?: number; togglePending?: Record<string, true>; rejectPending?: Record<string, true>; rowErrors?: Record<string, string> } = {},
   ) => {
     fixture = TestBed.createComponent(OccurrenceListComponent);
     component = fixture.componentInstance;
     fixture.componentRef.setInput('occurrences', occurrences);
     fixture.componentRef.setInput('dividerIndex', over.dividerIndex ?? occurrences.length);
     fixture.componentRef.setInput('togglePending', over.togglePending ?? {});
+    fixture.componentRef.setInput('rejectPending', over.rejectPending ?? {});
     fixture.componentRef.setInput('rowErrors', over.rowErrors ?? {});
     fixture.detectChanges();
   };
@@ -210,5 +212,103 @@ describe('OccurrenceListComponent', () => {
     fixture.detectChanges();
 
     expect(spy).toHaveBeenCalledWith({ block: 'nearest' });
+  });
+
+  // ── #1805 — reject flow + row→chart nav ──────────────────────────────────
+
+  it('reject button emits the row — propagation stopped so no navigate', () => {
+    const row = occ({ occurrenceId: 'o1' });
+    setup([row]);
+    const rejects: SignalReviewComputedOccurrence[] = [];
+    const navs: SignalReviewComputedOccurrence[] = [];
+    component.reject.subscribe((o) => rejects.push(o));
+    component.navigate.subscribe((o) => navs.push(o));
+
+    const btn = rowEl(0).querySelector<HTMLButtonElement>('.occ-reject')!;
+    btn.click();
+    expect(rejects).toEqual([row]);
+    expect(navs).toHaveLength(0);
+  });
+
+  it('rejected row: .rejected shading, undo icon, no checkbox, explain-dash', () => {
+    setup([occ({ occurrenceId: 'o1', rejected: true })]);
+    expect(rowEl(0).classList.contains('rejected')).toBe(true);
+    expect(rowEl(0).querySelector('input[type=checkbox]')).toBeNull();
+    const dash = rowEl(0).querySelector<HTMLElement>('.occ-nomint')!;
+    expect(dash.title).toContain('un-reject to mint');
+    const btn = rowEl(0).querySelector<HTMLButtonElement>('.occ-reject')!;
+    expect(btn.classList.contains('is-rejected')).toBe(true);
+    expect(btn.title).toContain('Un-reject');
+  });
+
+  it('checked row: reject button disabled with the unmint-first reason', () => {
+    setup([occ({ occurrenceId: 'o1', checked: true, tradeId: 't-1' })]);
+    const btn = rowEl(0).querySelector<HTMLButtonElement>('.occ-reject')!;
+    expect(btn.disabled).toBe(true);
+    expect(btn.title).toContain('Minted');
+  });
+
+  it('reject button disables while the toggle is in flight', () => {
+    setup([occ({ occurrenceId: 'o1' })], { rejectPending: { o1: true } });
+    const btn = rowEl(0).querySelector<HTMLButtonElement>('.occ-reject')!;
+    expect(btn.disabled).toBe(true);
+  });
+
+  // Review MAJOR-1 — cross-disable while the PEER mutator is in flight:
+  // the row's disposition hasn't flipped yet, so pending maps are the
+  // only gate against a claim+ruling race.
+  it('reject button also disables while a mint is in flight', () => {
+    setup([occ({ occurrenceId: 'o1' })], { togglePending: { o1: true } });
+    const btn = rowEl(0).querySelector<HTMLButtonElement>('.occ-reject')!;
+    expect(btn.disabled).toBe(true);
+  });
+
+  it('mint checkbox also disables while a reject is in flight', () => {
+    setup([occ({ occurrenceId: 'o1' })], { rejectPending: { o1: true } });
+    expect(checkbox(0).disabled).toBe(true);
+  });
+
+  it('row-body click emits navigate; checkbox click does not', () => {
+    const row = occ({ occurrenceId: 'o1' });
+    setup([row]);
+    const navs: SignalReviewComputedOccurrence[] = [];
+    const toggles: SignalReviewComputedOccurrence[] = [];
+    component.navigate.subscribe((o) => navs.push(o));
+    component.toggle.subscribe((o) => toggles.push(o));
+
+    rowEl(0).click();
+    expect(navs).toEqual([row]);
+    expect(toggles).toHaveLength(0);
+
+    navs.length = 0;
+    checkbox(0).click();
+    // The label stopPropagation swallows the checkbox click — nav stays empty.
+    expect(navs).toHaveLength(0);
+    expect(toggles).toEqual([row]);
+  });
+
+  // #1805 QA — the hover feed the page turns into the chart dot ring.
+  it('emits the row on mouseenter and null on mouseleave', () => {
+    const row = occ({ occurrenceId: 'o1' });
+    setup([row]);
+    const emits: (SignalReviewComputedOccurrence | null)[] = [];
+    component.hovered.subscribe((o) => emits.push(o));
+
+    rowEl(0).dispatchEvent(new MouseEvent('mouseenter'));
+    rowEl(0).dispatchEvent(new MouseEvent('mouseleave'));
+    expect(emits).toEqual([row, null]);
+  });
+
+  // #1805 QA — V1/V2 family chips carry distinct color classes.
+  it('family chips carry the v1/v2 color class', () => {
+    setup([
+      occ({ occurrenceId: 'o1', version: 'V1' }),
+      occ({ occurrenceId: 'o2', version: 'V2' }),
+    ]);
+    const chip = (i: number) => rowEl(i).querySelector('.occ-chip.family')!;
+    expect(chip(0).classList.contains('v1')).toBe(true);
+    expect(chip(0).classList.contains('v2')).toBe(false);
+    expect(chip(1).classList.contains('v2')).toBe(true);
+    expect(chip(1).classList.contains('v1')).toBe(false);
   });
 });

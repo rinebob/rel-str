@@ -17,6 +17,8 @@ import type {
   GetSignalReviewQueueResponse,
   OpenSignalReviewRequest,
   OpenSignalReviewResponse,
+  SetSignalRejectionRequest,
+  SetSignalRejectionResponse,
 } from '@paper-trading/contracts';
 
 @Injectable({ providedIn: 'root' })
@@ -54,6 +56,17 @@ export class SignalReviewService {
   openSignalReview$(symbol: string): Observable<OpenSignalReviewResponse> {
     return this.call<OpenSignalReviewRequest, OpenSignalReviewResponse>(
       CallableName.OPEN_SIGNAL_REVIEW, { symbol });
+  }
+
+  /**
+   * Set or clear one occurrence's rejection record (#1805) — the server
+   * resolves the `signalDedupeKey` doc id from the three pick fields,
+   * so the request carries the row's own coordinates.
+   */
+  setSignalRejection$(
+    request: SetSignalRejectionRequest,
+  ): Observable<SetSignalRejectionResponse> {
+    return this.call(CallableName.SET_SIGNAL_REJECTION, request);
   }
 
   /**

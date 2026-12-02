@@ -12,12 +12,19 @@
 
 .occ-row {
   display: grid;
-  grid-template-columns: auto 96px auto auto auto;
+  // #1805 QA — all columns natural width; the last track is the slack
+  // absorber (1fr) AND the reject button's home: `.occ-reject` is pinned
+  // to it explicitly (grid-column:6) so the button hugs the pane edge
+  // whether or not the optional supp chip rendered — without the pin,
+  // rows with no chip auto-place the button in column 5 and the empty
+  // 1fr track trails dead space after it.
+  grid-template-columns: auto 80px auto auto auto 1fr;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--mat-sys-outline-variant);
   font-size: 12px;
+  cursor: pointer;
 
   // #1802 — alternate month shading. Declared before .checked so a
   // minted row's primary-container fill still wins when both apply.
@@ -32,17 +39,38 @@
     color: var(--mat-sys-on-primary-container);
   }
 
+  // #1805 — ruled-out rows: error-container reads as the third
+  // disposition against checked's primary fill. Overrides .month-band
+  // (same specificity, later declaration) and would override .checked
+  // too — unreachable: store + BE guards make checked+rejected
+  // impossible, so the order here never decides a real row.
+  &.rejected {
+    background: var(--mat-sys-error-container);
+    color: var(--mat-sys-on-error-container);
+  }
+
   // #1761 — the chart cursor snapped onto this row's bar. Inset accent
   // ring rather than a background so it doesn't fight the checked fill.
   &.bar-hit {
     box-shadow: inset 0 0 0 1.5px var(--ds-accent);
   }
+
+  // #1805 QA — cheap virtualization for the capped-but-still-long list:
+  // offscreen rows skip layout+paint entirely. ~24px row estimate.
+  content-visibility: auto;
+  contain-intrinsic-size: auto 24px;
 }
 
 .occ-check {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+
+  // #1805 QA — the native checkbox's default margin (~3px top/bottom)
+  // pushes its box off the row's shared center axis.
+  input[type='checkbox'] {
+    margin: 0;
+  }
 
   &.pending {
     opacity: 0.7;
@@ -56,6 +84,7 @@
   align-items: center;
   justify-content: center;
   width: 14px; // checkbox footprint — keeps the grid column aligned
+  line-height: 1;
   color: var(--mat-sys-on-surface-variant);
   font-weight: 600;
   cursor: not-allowed;
@@ -68,35 +97,94 @@
   border-width: 1px;
 }
 
+// #1805 QA — text cells get line-height:1 so their boxes hug the
+// glyphs: every grid item then centers on the same axis as the chip
+// pill and the 22px reject button (the default ~1.4 line-height left
+// asymmetric leading that read as a 1–2px vertical drift).
 .occ-date {
   font-variant-numeric: tabular-nums;
   color: var(--mat-sys-on-surface-variant);
+  line-height: 1;
 }
 
 .occ-dir {
   text-transform: uppercase;
   font-size: 10px;
   letter-spacing: 0.04em;
+  line-height: 1;
 
   &.long { color: var(--mat-sys-primary); }
   &.short { color: var(--mat-sys-error); }
 }
 
 .occ-chip {
+  display: inline-flex;
+  align-items: center;
   font-size: 9px;
   letter-spacing: 0.05em;
-  padding: 1px 6px;
+  line-height: 1.3;
+  // #1805 — slimmer chip padding: the QA width pass asked for tighter
+  // inter-column gaps + chip chrome so the chart keeps the reclaimed px.
+  padding: 1px 4px;
   border-radius: 8px;
   border: 1px solid var(--mat-sys-outline-variant);
 
   &.family {
     background: var(--mat-sys-tertiary-container);
     color: var(--mat-sys-on-tertiary-container);
+    // #1805 QA — V1/V2 read as distinct families at a glance; V1 moves
+    // to the primary-container hue, V2 keeps the tertiary.
+    &.v1 {
+      background: var(--mat-sys-primary-container);
+      color: var(--mat-sys-on-primary-container);
+    }
   }
   &.suppressed {
     background: var(--mat-sys-secondary-container);
     color: var(--mat-sys-on-secondary-container);
     border-style: dashed;
+  }
+}
+
+// #1805 — the per-row reject/unreject button. 22px square keeps the
+// grid column tight; the is-rejected state inverts to the error hue so
+// "this one is ruled out" reads at a glance in any filter view.
+.occ-reject {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  // #1805 QA — explicit pin into the slack (last) track: auto-flow would
+  // land the button in column 5 whenever the supp chip is absent and the
+  // empty 1fr track would trail dead space after it. With the pin the
+  // button always hugs the pane edge.
+  grid-column: 6;
+  justify-self: end;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--mat-sys-on-surface-variant);
+  cursor: pointer;
+
+  // #1805 QA — icon fonts carry font-metric leading in their em box;
+  // line-height:1 makes the glyph box the em square so the button's
+  // flex-center lands the glyph on the row axis.
+  .dse-icon { font-size: 15px; line-height: 1; }
+
+  &:hover:not(:disabled) {
+    background: var(--mat-sys-surface-container-highest);
+    color: var(--mat-sys-error);
+  }
+
+  &.is-rejected {
+    color: var(--mat-sys-error);
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
   }
 }
 

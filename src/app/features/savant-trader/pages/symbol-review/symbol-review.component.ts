@@ -29,6 +29,7 @@ import {
   effect,
   inject,
   signal,
+  viewChild,
 } from '@angular/core';
 
 import {
@@ -46,8 +47,9 @@ import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
 import { computedOccurrences } from './computed-occurrences';
 import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
-import type { FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
-import type { ChartScatterPoint } from '../../utils/chart-indicators/base-indicators';
+import type { FlexChartBarSnap, FlexChartDotClick, FlexChartPagingState } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { ChartScatterPoint, DotDisposition } from '../../utils/chart-indicators';
+import { dotDispositionKey } from '../../utils/chart-indicators';
 import { BarsInterval } from '../../../../core/models/partner.types';
 
 const EMPTY_OCC_SET: ReadonlySet<string> = new Set<string>();
@@ -74,6 +76,49 @@ export class SymbolReviewComponent implements OnInit {
   /** The bar the chart cursor snapped to (#1761) — YYYY-MM-DD from
    *  `barSnap`, null when the pointer leaves the charts. */
   readonly snappedBarDate = signal<string | null>(null);
+
+  /** #1805 — the hovered picker row's bar date, null on leave. */
+  private readonly rowHoverDate = signal<string | null>(null);
+
+  /** #1805 — the date whose dots ring on the daily chart: a hovered
+   *  row wins (the more deliberate pointing action), else the chart
+   *  cursor's snapped bar. Feeds `signal-detail.highlightBarDate`. */
+  readonly chartHighlightDate = computed<string | null>(
+    () => this.rowHoverDate() ?? this.snappedBarDate(),
+  );
+
+  /** The embedded signal-detail — the row→chart nav + go-to-date
+   *  targets resolve through its per-chart targeting (#1805). */
+  private readonly detail = viewChild(SignalDetailComponent);
+
+  /** #1805 QA — the pager controls moved off the chart overlay into the
+   *  page-top band; these forward to the embedded detail's active-cell
+   *  pager (null until the detail view instantiates). A method, not a
+   *  computed — the spec seam swaps `detail` post-render and a memoized
+   *  signal would never see the swap. */
+  pagerState(): FlexChartPagingState | null { return this.detail()?.pagingState() ?? null; }
+  pageCharts(direction: -1 | 1): void { this.detail()?.pageActive(direction); }
+  jumpCharts(edge: 'start' | 'end'): void { this.detail()?.jumpToActive(edge); }
+
+  /** #1805 — the go-to-date input's value; the button stays disabled
+   *  until a date is entered. */
+  readonly goToDateValue = signal('');
+
+  /** #1805 — per-dot curation disposition for the chart. Reads the
+   *  join-stamped `disposition` — the single derivation point (review
+   *  MAJOR-2) — through the shared `dotDispositionKey` builder, so this
+   *  map and `partitionByDisposition`'s lookup can never drift. Reads
+   *  the full occurrence set — a filtered-out row's dot still needs its
+   *  disposition on the chart. */
+  readonly dotDispositions = computed<ReadonlyMap<string, DotDisposition>>(() => {
+    const m = new Map<string, DotDisposition>();
+    for (const o of this.store.occurrences()) {
+      if (o.disposition !== 'undecided') {
+        m.set(dotDispositionKey(o.signalBarDate, o.signalType), o.disposition);
+      }
+    }
+    return m;
+  });
 
   /** Occurrence rows on the snapped bar — every signal sharing the bar
    *  highlights (#1761 AC4). Emits a fresh Set so the list's
@@ -156,6 +201,30 @@ export class SymbolReviewComponent implements OnInit {
     void this.store.toggle(occ.occurrenceId);
   }
 
+  /** #1805 — the row's reject button → the confirmed toggleReject path
+   *  (same not-optimistic contract as mint). */
+  onReject(occ: SignalReviewComputedOccurrence): void {
+    void this.store.toggleReject(occ.occurrenceId);
+  }
+
+  /** #1805 — row click → pan the daily chart to the row's bar and light
+   *  the row's `.bar-hit` ring. The highlight reuses the snappedBarDate
+   *  path the cursor-snap feed drives — one highlight seam, two
+   *  triggers. The chart nav targets the DAILY cell in triple (the row
+   *  grain; documented on `SignalDetailComponent.navigateToBarDate`). */
+  onRowNavigate(occ: SignalReviewComputedOccurrence): void {
+    this.snappedBarDate.set(occ.signalBarDate);
+    this.detail()?.navigateToBarDate(occ.signalBarDate);
+  }
+
+  /** #1805 — go-to-date: pan the ACTIVE chart to the entered date
+   *  (single layout's one chart, or the triple cell last touched — the
+   *  same targeting the pager buttons use). */
+  onGoToDate(): void {
+    const d = this.goToDateValue();
+    if (d) this.detail()?.goToActiveChartDate(d);
+  }
+
   /** Chart snap feed (#1761) — the bar's own date string or null when
    *  the pointer leaves; `highlightedOccurrenceIds` maps it to rows.
    *  Daily-grain only: the list's occurrences are daily dotMarker dates,
@@ -169,7 +238,9 @@ export class SymbolReviewComponent implements OnInit {
   /** Dot→occurrence toggle (#1802) — the clicked scatter point's `d` +
    *  `signalType` joins the rendered row list directly (the same fields
    *  `computedOccurrences` stamps on rows), then the confirmed
-   *  `store.toggle` path handles mint/unmint. Daily-grain only — the
+   *  `store.toggle` path handles mint/unmint. Shift+click routes to
+   *  `store.toggleReject` instead (#1805 QA — the chart-side reject
+   *  gesture). Daily-grain only — the
    *  list enumerates daily dotMarkers, so a W/M chart's dot can't join
    *  (same gate as `onBarSnap`). Non-zone dots (trigger bands, HTF
    *  windows) carry no `d`/`signalType` → no row → no-op; a
@@ -182,6 +253,20 @@ export class SymbolReviewComponent implements OnInit {
     const row = this.store
       .occurrences()
       .find((o) => o.signalBarDate === point.d && o.signalType === point.signalType);
-    if (row) void this.store.toggle(row.occurrenceId);
+    if (!row) return;
+    // Shift+click = reject/unreject (#1805 QA): the 'X' ghosts join the
+    // same rows, so a Shift+click on a rejected ghost restores it. The
+    // store's own guards keep the mutual exclusion — a Shift+click on
+    // an accepted dot no-ops until the mint is removed, a plain click
+    // on a rejected ghost can't mint.
+    void (click.shiftKey
+      ? this.store.toggleReject(row.occurrenceId)
+      : this.store.toggle(row.occurrenceId));
+  }
+
+  /** #1805 — picker-row hover feed → `chartHighlightDate` (rings the
+   *  row's dots on the daily chart). */
+  onRowHover(occ: SignalReviewComputedOccurrence | null): void {
+    this.rowHoverDate.set(occ?.signalBarDate ?? null);
   }
 }

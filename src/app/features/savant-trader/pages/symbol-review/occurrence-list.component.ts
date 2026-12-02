@@ -52,10 +52,20 @@ export class OccurrenceListComponent {
   readonly dividerIndex = input.required<number>();
   /** Per-row in-flight toggles, keyed by occurrenceId. */
   readonly togglePending = input<Record<string, true>>({});
+  /** #1805 — per-row in-flight reject toggles, keyed by occurrenceId. */
+  readonly rejectPending = input<Record<string, true>>({});
   /** Per-row failure messages, keyed by occurrenceId. */
   readonly rowErrors = input<Record<string, string>>({});
   /** Emits the tapped row — the page forwards its id to the store. */
   readonly toggle = output<SignalReviewComputedOccurrence>();
+  /** #1805 — emits the row whose reject/unreject button was tapped. */
+  readonly reject = output<SignalReviewComputedOccurrence>();
+  /** #1805 — emits the row whose body was clicked (not the checkbox or
+   *  reject button) — the page pans the chart to its bar. */
+  readonly navigate = output<SignalReviewComputedOccurrence>();
+  /** #1805 — row hover feed (null on leave) — the page rings the
+   *  hovered row's dots on the chart. */
+  readonly hovered = output<SignalReviewComputedOccurrence | null>();
 
   /** #1802 — alternating month bands, one flag per row: flips each time
    *  the `signalBarDate` YYYY-MM changes down the (newest-first) list, so
@@ -97,6 +107,30 @@ export class OccurrenceListComponent {
 
   protected isPending(occ: SignalReviewComputedOccurrence): boolean {
     return this.togglePending()[occ.occurrenceId] === true;
+  }
+
+  protected isRejectPending(occ: SignalReviewComputedOccurrence): boolean {
+    return this.rejectPending()[occ.occurrenceId] === true;
+  }
+
+  /** Row-body click → chart nav (#1805). The checkbox and reject button
+   *  stop their own propagation, so this only fires on the row body —
+   *  a tap that's clearly "show me this bar", not a toggle. */
+  protected onRowClick(occ: SignalReviewComputedOccurrence): void {
+    this.navigate.emit(occ);
+  }
+
+  protected onRejectClick(occ: SignalReviewComputedOccurrence, event: Event): void {
+    event.stopPropagation();
+    this.reject.emit(occ);
+  }
+
+  protected onRowEnter(occ: SignalReviewComputedOccurrence): void {
+    this.hovered.emit(occ);
+  }
+
+  protected onRowLeave(): void {
+    this.hovered.emit(null);
   }
 
   protected rowError(occ: SignalReviewComputedOccurrence): string | undefined {

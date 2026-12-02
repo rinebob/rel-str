@@ -27,6 +27,27 @@
       (indicatorToggle)="toolbarState.applyIndicatorToggle($event)"
       (zoneVisibilityChange)="toolbarState.setZoneMarkerVisibility($event)">
     </app-chart-toolbar>
+    <!-- #1805 QA — the chart pager lives in the top band now; as an
+         overlay it sat over the chart's right edge. Drives the
+         signal-detail's active cell via pageCharts/jumpCharts. -->
+    <div class="page-pager">
+      <button type="button" class="chart-pager-btn" [disabled]="!pagerState()?.canBack"
+        (click)="jumpCharts('start')" title="Jump to first bars">
+        <span class="dse-icon">first_page</span>
+      </button>
+      <button type="button" class="chart-pager-btn" [disabled]="!pagerState()?.canBack"
+        (click)="pageCharts(-1)" title="Back one screen">
+        <span class="dse-icon">chevron_left</span>
+      </button>
+      <button type="button" class="chart-pager-btn" [disabled]="!pagerState()?.canForward"
+        (click)="pageCharts(1)" title="Forward one screen">
+        <span class="dse-icon">chevron_right</span>
+      </button>
+      <button type="button" class="chart-pager-btn" [disabled]="!pagerState()?.canForward"
+        (click)="jumpCharts('end')" title="Jump to last bars">
+        <span class="dse-icon">last_page</span>
+      </button>
+    </div>
   </div>
 
   <div class="master-detail-container">
@@ -94,7 +115,10 @@
     }
 
     <section class="detail-wrapper">
-      <div class="list-pane">
+      <!-- #1805 QA — the pane tracks the row content: the optional supp
+           chip is ~40px, so when IBS-suppressed rows are hidden the pane
+           drops to its narrow width instead of holding dead space. -->
+      <div class="list-pane" [class.supp-shown]="showSuppressed()">
         @if (store.pickerCollapsed()) {
           <div class="list-pane-header">
             <button class="icon-btn expand-btn" (click)="store.togglePickerCollapsed()" title="Expand symbol list">
@@ -119,6 +143,16 @@
                 <div class="pane-placeholder">No detected signals for {{ open.symbol }}.</div>
               } @else {
                 <div class="list-tools">
+                  <select
+                    class="dse-select compact occ-filter"
+                    aria-label="Filter occurrences"
+                    [value]="store.occurrenceFilter()"
+                    (change)="store.setOccurrenceFilter($any($event.target).value)">
+                    <option value="undecided">Not determined</option>
+                    <option value="accepted">Accepted</option>
+                    <option value="rejected">Rejected</option>
+                    <option value="all">All</option>
+                  </select>
                   <label class="suppressed-toggle">
                     <input
                       type="checkbox"
@@ -126,14 +160,44 @@
                       (change)="showSuppressed.set($any($event.target).checked)" />
                     include IBS-suppressed
                   </label>
+                  <!-- #1805 — go-to-date: pans the ACTIVE chart (single
+                       layout's one chart, or the triple cell last touched)
+                       so its window centers on the entered date. -->
+                  <span class="go-to-date">
+                    <input
+                      type="date"
+                      class="dse-input compact go-to-input"
+                      aria-label="Go to date"
+                      [value]="goToDateValue()"
+                      (change)="goToDateValue.set($any($event.target).value)" />
+                    <button
+                      class="icon-btn go-to-btn"
+                      [disabled]="!goToDateValue()"
+                      title="Pan the active chart to this date"
+                      (click)="onGoToDate()">
+                      <span class="dse-icon">east</span>
+                    </button>
+                  </span>
                 </div>
                 <app-occurrence-list
-                  [occurrences]="store.occurrences()"
+                  [occurrences]="store.visibleOccurrences()"
                   [highlightedIds]="highlightedOccurrenceIds()"
                   [dividerIndex]="store.dividerIndex()"
                   [togglePending]="store.togglePending()"
+                  [rejectPending]="store.rejectPending()"
                   [rowErrors]="store.rowErrors()"
-                  (toggle)="onToggle($event)" />
+                  (toggle)="onToggle($event)"
+                  (reject)="onReject($event)"
+                  (navigate)="onRowNavigate($event)"
+                  (hovered)="onRowHover($event)" />
+                @if (store.occurrenceHiddenCount() > 0) {
+                  <button class="occ-more" (click)="store.showAllOccurrences()">
+                    Show {{ store.occurrenceHiddenCount() }} older signals
+                  </button>
+                }
+                @if (store.occurrences().length > 0 && store.visibleOccurrences().length === 0) {
+                  <div class="pane-placeholder">No occurrences match the filter.</div>
+                }
               }
             } @else {
               <!-- Kept open record is keyed to another symbol — a failed
@@ -155,9 +219,11 @@
            showToolbar=false — the pane toolbar above drives it.
            dotHover opts the charts into scatter-dot hover affordance;
            snapToBar feeds the snapped bar's date to the list's
-           highlight rows (#1761); dotClick resolves a clicked dot to its
-           occurrence and toggles it; pager floats the paging controls
-           over the chart area (#1802). -->
+           highlight rows (#1761) and — via chartHighlightDate — rings
+           the dots at that bar; dotClick resolves a clicked dot to its
+           occurrence (click toggles mint, Shift+click toggles reject);
+           pager=false — the controls moved to the page-top band (#1805
+           QA — the overlay sat over the chart). -->
       <app-signal-detail
         class="chart-pane"
         [manualSymbol]="store.selectedSymbol()"
@@ -165,7 +231,9 @@
         [showToolbar]="false"
         [dotHover]="true"
         [snapToBar]="true"
-        [pager]="true"
+        [pager]="false"
+        [dotDispositions]="dotDispositions()"
+        [highlightBarDate]="chartHighlightDate()"
         (barSnap)="onBarSnap($event)"
         (dotClick)="onDotClick($event)">
       </app-signal-detail>

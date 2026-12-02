@@ -14,7 +14,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Subject } from 'rxjs';
 
-import { SignalReviewStore, type SignalReviewCandidate } from './signal-review.store';
+import { SignalReviewStore, OCCURRENCE_ROW_LIMIT, type SignalReviewCandidate } from './signal-review.store';
 import { SignalReviewService } from '../services/signal-review.service';
 import { PaperTradeStatus } from '@paper-trading/contracts';
 import { signalDedupeKey } from '@paper-trading/ids';
@@ -23,6 +23,7 @@ import type {
   GeneratePaperSignalTradesResponse,
   GetSignalReviewQueueResponse,
   OpenSignalReviewResponse,
+  SetSignalRejectionResponse,
   SignalReviewQueueRow,
   SignalTradeClaim,
 } from '@paper-trading/contracts';
@@ -59,6 +60,7 @@ const open = (symbol: string, over: Partial<OpenSignalReviewResponse> = {}): Ope
   previousOpenedAt: null,
   openedAt: OPENED,
   claims: [],
+  rejections: [],
   ...over,
 });
 
@@ -68,11 +70,13 @@ describe('SignalReviewStore', () => {
   let open$: Subject<OpenSignalReviewResponse>;
   let mint$: Subject<GeneratePaperSignalTradesResponse>;
   let del$: Subject<DeletePaperTradesResponse>;
+  let rej$: Subject<SetSignalRejectionResponse>;
   let service: {
     getSignalReviewQueue$: jest.Mock;
     openSignalReview$: jest.Mock;
     generatePaperSignalTrades$: jest.Mock;
     deletePaperTrades$: jest.Mock;
+    setSignalRejection$: jest.Mock;
   };
 
   beforeEach(() => {
@@ -80,11 +84,13 @@ describe('SignalReviewStore', () => {
     open$ = new Subject<OpenSignalReviewResponse>();
     mint$ = new Subject<GeneratePaperSignalTradesResponse>();
     del$ = new Subject<DeletePaperTradesResponse>();
+    rej$ = new Subject<SetSignalRejectionResponse>();
     service = {
       getSignalReviewQueue$: jest.fn(() => queue$.asObservable()),
       openSignalReview$: jest.fn(() => open$.asObservable()),
       generatePaperSignalTrades$: jest.fn(() => mint$.asObservable()),
       deletePaperTrades$: jest.fn(() => del$.asObservable()),
+      setSignalRejection$: jest.fn(() => rej$.asObservable()),
     };
     TestBed.configureTestingModule({
       providers: [{ provide: SignalReviewService, useValue: service }],
@@ -196,10 +202,10 @@ describe('SignalReviewStore', () => {
       expect(store.pickerCollapsed()).toBe(false);
     });
 
-    it('default view is newest-sorted over the full row set (filter off, sort=newest)', async () => {
+    it('default view is alpha-sorted over the full row set (filter off, sort=alpha) (#1805 QA)', async () => {
       await seedPicker();
       expect(store.visiblePickerRows().map((r) => r.symbol))
-        .toEqual(['AAPL', 'QQQ', 'MSFT', 'AMD']);
+        .toEqual(['AAPL', 'AMD', 'MSFT', 'QQQ']);
     });
 
     it('filter matches symbol substring case-insensitively; clearing restores', async () => {
@@ -631,7 +637,7 @@ describe('SignalReviewStore', () => {
       mint$.complete();
     });
 
-    it('concurrent toggles on different rows are independent', async () => {
+    it('queued toggles on different rows are independent — a later batch\'s error leaves the minted row checked (#1805 QA)', async () => {
       const [a, b] = await seedTwo();
       const mintA$ = new Subject<GeneratePaperSignalTradesResponse>();
       const mintB$ = new Subject<GeneratePaperSignalTradesResponse>();
@@ -642,19 +648,65 @@ describe('SignalReviewStore', () => {
       const pb = store.toggle(b.occurrenceId);
       expect(store.togglePending()[a.occurrenceId]).toBe(true);
       expect(store.togglePending()[b.occurrenceId]).toBe(true);
-
-      // B's item error lands first — A's in-flight mint is unaffected
-      mintB$.next({ results: [{ signalId: 'x', status: 'error', error: 'b failed' }] });
-      mintB$.complete();
-      await pb;
-      expect(store.rowErrors()[b.occurrenceId]).toBe('b failed');
-      expect(store.togglePending()[a.occurrenceId]).toBe(true);
+      // B queues behind A's in-flight call — one request on the wire.
+      expect(service.generatePaperSignalTrades$).toHaveBeenCalledTimes(1);
 
       mintA$.next({ results: [{ signalId: 'x', tradeId: 't-a', status: 'created' }] });
       mintA$.complete();
       await pa;
       expect(store.occurrences()[0].checked).toBe(true);
+      // A's batch landing drained the queue — B dispatched as its own call.
+      expect(service.generatePaperSignalTrades$).toHaveBeenCalledTimes(2);
+
+      mintB$.next({ results: [{ signalId: 'x', status: 'error', error: 'b failed' }] });
+      mintB$.complete();
+      await pb;
+      expect(store.rowErrors()[b.occurrenceId]).toBe('b failed');
+      expect(store.occurrences()[0].checked).toBe(true); // A unaffected
       expect(store.occurrences()[1].checked).toBe(false);
+    });
+
+    it('batches picks queued mid-flight into ONE generatePaperSignalTrades call (#1805 QA)', async () => {
+      const rows = [
+        cand({ occurrenceId: 'AAPL_2026-11-14_T1', signalBarDate: '2026-11-14' }),
+        cand({ occurrenceId: 'AAPL_2026-11-13_T2', signalBarDate: '2026-11-13' }),
+        cand({ occurrenceId: 'AAPL_2026-11-12_T3', signalBarDate: '2026-11-12' }),
+      ];
+      await seedSymbol('AAPL', rows);
+      const [a, b, c] = rows;
+      const mintA$ = new Subject<GeneratePaperSignalTradesResponse>();
+      const mintBC$ = new Subject<GeneratePaperSignalTradesResponse>();
+      service.generatePaperSignalTrades$
+        .mockReturnValueOnce(mintA$.asObservable())
+        .mockReturnValueOnce(mintBC$.asObservable());
+
+      const pa = store.toggle(a.occurrenceId);
+      const pb = store.toggle(b.occurrenceId);
+      const pc = store.toggle(c.occurrenceId);
+      // B + C show pending immediately but queue behind A's flight.
+      expect(store.togglePending()[b.occurrenceId]).toBe(true);
+      expect(store.togglePending()[c.occurrenceId]).toBe(true);
+      expect(service.generatePaperSignalTrades$).toHaveBeenCalledTimes(1);
+
+      mintA$.next({ results: [{ signalId: 'x', tradeId: 't-a', status: 'created' }] });
+      mintA$.complete();
+      await pa;
+
+      // Both queued picks ride the SAME follow-up request — one round
+      // trip, positional results.
+      expect(service.generatePaperSignalTrades$).toHaveBeenCalledTimes(2);
+      const items = service.generatePaperSignalTrades$.mock.calls[1][0].items;
+      expect(items.map((it: { signalBarDate: string }) => it.signalBarDate))
+        .toEqual(['2026-11-13', '2026-11-12']);
+
+      mintBC$.next({ results: [
+        { signalId: 'x', tradeId: 't-b', status: 'created' },
+        { signalId: 'y', tradeId: 't-c', status: 'created' },
+      ] });
+      mintBC$.complete();
+      await Promise.all([pb, pc]);
+      expect(store.occurrences().map((o) => o.checked)).toEqual([true, true, true]);
+      expect(store.occurrences().map((o) => o.tradeId)).toEqual(['t-a', 't-b', 't-c']);
     });
 
     it('does not recompute previousOpenedAt — the divider survives a toggle', async () => {
@@ -664,6 +716,10 @@ describe('SignalReviewStore', () => {
         [target, cand({ occurrenceId: 'old', signalBarDate: '2026-11-12' })],
         { previousOpenedAt: '2026-11-13T12:00:00.000Z' },
       );
+      // `all` keeps the soon-to-be-minted row rendered — the divider
+      // divides the filtered list, so the default `undecided` view would
+      // drop it and collapse the boundary this spec is tracking.
+      store.setOccurrenceFilter('all');
       expect(store.dividerIndex()).toBe(1);
 
       const tp = store.toggle(target.occurrenceId);
@@ -734,6 +790,258 @@ describe('SignalReviewStore', () => {
       await p2;
       expect(store.rowErrors()[target.occurrenceId]).toBeUndefined();
       expect(store.occurrences()[0].checked).toBe(true);
+    });
+  });
+
+  // ── #1805 — rejections join + toggleReject + 4-way filter ─────────────────
+
+  describe('occurrences — rejections join (#1805)', () => {
+    it('a rejection keyed by signalDedupeKey flags the row rejected', async () => {
+      const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14');
+      await seedSymbol('AAPL', [cand()], { rejections: [key] });
+      expect(store.occurrences()[0].rejected).toBe(true);
+      expect(store.occurrences()[0].checked).toBe(false);
+    });
+
+    it('a rejection for a different occurrence does not flag', async () => {
+      const other = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-13');
+      await seedSymbol('AAPL', [cand()], { rejections: [other] });
+      expect(store.occurrences()[0].rejected).toBe(false);
+    });
+
+    it('an open response without the rejections field opens clean (pre-deploy shape)', async () => {
+      await seedSymbol('AAPL', [cand()], { rejections: undefined });
+      expect(store.occurrences()[0].rejected).toBe(false);
+      expect(store.open()!.rejections).toEqual({});
+    });
+
+    // Review MAJOR-2 — disposition derives once on the joined row;
+    // checked wins over rejected, so the filter views stay disjoint even
+    // when claim + ruling coexist on one key.
+    it('checked+rejected coexistence resolves to accepted — disjoint views', async () => {
+      const target = cand();
+      const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14');
+      await seedSymbol('AAPL', [target], {
+        claims: [claim({ signalId: key })],
+        rejections: [key],
+      });
+      const row = store.occurrences()[0];
+      expect(row.checked && row.rejected).toBe(true);
+      expect(row.disposition).toBe('accepted');
+
+      store.setOccurrenceFilter('rejected');
+      expect(store.visibleOccurrences()).toHaveLength(0);
+      store.setOccurrenceFilter('accepted');
+      expect(store.visibleOccurrences().map((o) => o.occurrenceId)).toEqual([target.occurrenceId]);
+      store.setOccurrenceFilter('undecided');
+      expect(store.visibleOccurrences()).toHaveLength(0);
+    });
+  });
+
+  describe('toggleReject (#1805)', () => {
+    it('rejects via setSignalRejection$ with the pick fields — confirmed patch lands', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const p = store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).toHaveBeenCalledWith({
+        symbol: 'AAPL',
+        signalType: 'D_ST_TREND_RIDER_V2_LONG',
+        signalBarDate: '2026-11-14',
+        rejected: true,
+      });
+      expect(store.rejectPending()[target.occurrenceId]).toBe(true);
+      rej$.next({
+        signalId: signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14'),
+        rejected: true,
+      });
+      rej$.complete();
+      await p;
+      expect(store.occurrences()[0].rejected).toBe(true);
+      expect(store.rejectPending()[target.occurrenceId]).toBeUndefined();
+    });
+
+    it('un-rejects a rejected row — rejected:false restores not-determined', async () => {
+      const target = cand();
+      const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14');
+      await seedSymbol('AAPL', [target], { rejections: [key] });
+      const p = store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).toHaveBeenCalledWith(
+        expect.objectContaining({ rejected: false }));
+      rej$.next({ signalId: key, rejected: false });
+      rej$.complete();
+      await p;
+      expect(store.occurrences()[0].rejected).toBe(false);
+    });
+
+    it('ignores a reject tap on a checked row — unmint first', async () => {
+      const target = cand();
+      const c = claim();
+      await seedSymbol('AAPL', [target], { claims: [c] });
+      await store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).not.toHaveBeenCalled();
+      expect(store.rejectPending()[target.occurrenceId]).toBeUndefined();
+    });
+
+    it('ignores a mint toggle on a rejected row — un-reject first', async () => {
+      const target = cand();
+      const key = signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14');
+      await seedSymbol('AAPL', [target], { rejections: [key] });
+      await store.toggle(target.occurrenceId);
+      expect(service.generatePaperSignalTrades$).not.toHaveBeenCalled();
+      expect(service.deletePaperTrades$).not.toHaveBeenCalled();
+    });
+
+    it('ignores a second reject tap while in-flight', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      void store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).toHaveBeenCalledTimes(1);
+      await store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).toHaveBeenCalledTimes(1);
+      rej$.next({ signalId: 'x', rejected: true });
+      rej$.complete();
+    });
+
+    it('a key-mismatched response stays unrejected + honest error', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const p = store.toggleReject(target.occurrenceId);
+      rej$.next({ signalId: 'WRONG_KEY', rejected: true });
+      rej$.complete();
+      await p;
+      expect(store.occurrences()[0].rejected).toBe(false);
+      expect(store.rowErrors()[target.occurrenceId]).toContain('WRONG_KEY');
+    });
+
+    it('transport failure → stays unrejected + rowErrors carries the message', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const p = store.toggleReject(target.occurrenceId);
+      rej$.error(new Error('reject blew up'));
+      await p;
+      expect(store.occurrences()[0].rejected).toBe(false);
+      expect(store.rowErrors()[target.occurrenceId]).toBe('reject blew up');
+      expect(store.rejectPending()[target.occurrenceId]).toBeUndefined();
+    });
+
+    // Review MAJOR-1 — the confirmed-not-optimistic contract means an
+    // in-flight peer hasn't flipped the row's disposition, so each
+    // mutator gates on BOTH pending maps, not the row state.
+    it('a mint in flight gates out a reject tap — cross-pending guard', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const tp = store.toggle(target.occurrenceId);
+      await store.toggleReject(target.occurrenceId);
+      expect(service.setSignalRejection$).not.toHaveBeenCalled();
+      expect(store.rejectPending()[target.occurrenceId]).toBeUndefined();
+      mint$.next({ results: [{ signalId: 'x', tradeId: 't-1', status: 'created' }] });
+      mint$.complete();
+      await tp;
+    });
+
+    it('a reject in flight gates out a mint tap — cross-pending guard', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const tp = store.toggleReject(target.occurrenceId);
+      await store.toggle(target.occurrenceId);
+      expect(service.generatePaperSignalTrades$).not.toHaveBeenCalled();
+      expect(service.deletePaperTrades$).not.toHaveBeenCalled();
+      rej$.next({
+        signalId: signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14'),
+        rejected: true,
+      });
+      rej$.complete();
+      await tp;
+    });
+
+    it('a stale rejections read cannot resurrect the pre-toggle row', async () => {
+      const target = cand();
+      await seedSymbol('AAPL', [target]);
+      const tp = store.toggleReject(target.occurrenceId);
+      const again$ = new Subject<OpenSignalReviewResponse>();
+      service.openSignalReview$.mockReturnValueOnce(again$.asObservable());
+      const p2 = store.selectSymbol('AAPL');
+      rej$.next({
+        signalId: signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14'),
+        rejected: true,
+      });
+      rej$.complete();
+      await tp;
+      again$.next(open('AAPL', { rejections: [] })); // read predates the commit
+      again$.complete();
+      await p2;
+      expect(store.occurrences()[0].rejected).toBe(true); // confirmed patch wins
+    });
+  });
+
+  describe('visibleOccurrences — the 4-way filter (#1805)', () => {
+    /** Seeds three dispositions: accepted (claimed), rejected, undecided. */
+    const seedTri = async () => {
+      const acc = cand({ occurrenceId: 'AAPL_2026-11-14_T1', signalBarDate: '2026-11-14' });
+      const rej = cand({ occurrenceId: 'AAPL_2026-11-13_T2', signalBarDate: '2026-11-13' });
+      const und = cand({ occurrenceId: 'AAPL_2026-11-12_T3', signalBarDate: '2026-11-12' });
+      await seedSymbol('AAPL', [acc, rej, und], {
+        claims: [claim({
+          signalId: signalDedupeKey(acc.symbol, acc.signalType, acc.signalBarDate),
+        })],
+        rejections: [signalDedupeKey(rej.symbol, rej.signalType, rej.signalBarDate)],
+      });
+    };
+
+    it('defaults to all — dispositions stay visible (#1805 QA: the worklist read as dead controls)', async () => {
+      await seedTri();
+      expect(store.occurrenceFilter()).toBe('all');
+      const ids = store.visibleOccurrences().map((o) => o.occurrenceId);
+      expect(ids).toEqual(['AAPL_2026-11-14_T1', 'AAPL_2026-11-13_T2', 'AAPL_2026-11-12_T3']);
+    });
+
+    it('all | accepted | rejected | undecided each slice the join', async () => {
+      await seedTri();
+      store.setOccurrenceFilter('all');
+      expect(store.visibleOccurrences()).toHaveLength(3);
+      store.setOccurrenceFilter('accepted');
+      expect(store.visibleOccurrences().map((o) => o.occurrenceId)).toEqual(['AAPL_2026-11-14_T1']);
+      store.setOccurrenceFilter('rejected');
+      expect(store.visibleOccurrences().map((o) => o.occurrenceId)).toEqual(['AAPL_2026-11-13_T2']);
+      store.setOccurrenceFilter('undecided');
+      expect(store.visibleOccurrences().map((o) => o.occurrenceId)).toEqual(['AAPL_2026-11-12_T3']);
+    });
+
+    it('dividerIndex divides the filtered list, not the full join', async () => {
+      await seedSymbol(
+        'AAPL',
+        [
+          cand({ occurrenceId: 'new-acc', signalBarDate: '2026-11-14' }),
+          cand({ occurrenceId: 'new-und', signalBarDate: '2026-11-13' }),
+          cand({ occurrenceId: 'old-und', signalBarDate: '2026-11-10' }),
+        ],
+        {
+          previousOpenedAt: '2026-11-11T00:00:00.000Z',
+          claims: [claim({
+            signalId: signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V2_LONG', '2026-11-14'),
+          })],
+        },
+      );
+      // Default 'all' → both new rows count. The undecided filter drops
+      // the accepted top row → divider counts the ONE new undecided row.
+      expect(store.dividerIndex()).toBe(2);
+      store.setOccurrenceFilter('undecided');
+      expect(store.dividerIndex()).toBe(1);
+    });
+
+    it('caps the rendered list at the row limit and expands on showAllOccurrences (#1805 QA)', async () => {
+      const many = Array.from({ length: OCCURRENCE_ROW_LIMIT + 5 }, (_, i) => {
+        const date = `2026-${String(1 + (i % 12)).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`;
+        return cand({ occurrenceId: `AAPL_${date}_T${i}`, signalBarDate: date });
+      });
+      await seedSymbol('AAPL', many, {});
+
+      expect(store.visibleOccurrences()).toHaveLength(OCCURRENCE_ROW_LIMIT);
+      expect(store.occurrenceHiddenCount()).toBe(5);
+
+      store.showAllOccurrences();
+      expect(store.visibleOccurrences()).toHaveLength(OCCURRENCE_ROW_LIMIT + 5);
+      expect(store.occurrenceHiddenCount()).toBe(0);
     });
   });
 });

@@ -22,7 +22,7 @@ import type {
   SignalReviewQueueRow,
 } from '@paper-trading/contracts';
 import type { DotMarker, SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
-import type { SignalReviewCandidate } from '../../stores/signal-review.store';
+import type { SignalReviewCandidate, SignalReviewRow } from '../../stores/signal-review.store';
 import type { FlexChartBarSnap, FlexChartDotClick } from '../../../shared/components/flex-chart/flex-chart.types';
 import { stSignalOccurrenceId } from '@st/ids';
 import { BarsInterval } from '../../../../core/models/partner.types';
@@ -40,8 +40,17 @@ class MockSignalDetailComponent {
   @Input() dotHover = false;
   @Input() snapToBar = false;
   @Input() pager = false;
+  @Input() dotDispositions: ReadonlyMap<string, 'accepted' | 'rejected'> | null = null;
+  @Input() highlightBarDate: string | null = null;
   @Output() barSnap = new EventEmitter<FlexChartBarSnap | null>();
   @Output() dotClick = new EventEmitter<FlexChartDotClick>();
+  // #1805 nav methods — the page calls these via viewChild.
+  navigateToBarDate = jest.fn();
+  goToActiveChartDate = jest.fn();
+  // #1805 QA — the band pager forwards through these.
+  pagingState = jest.fn(() => ({ canBack: true, canForward: true }));
+  pageActive = jest.fn();
+  jumpToActive = jest.fn();
 }
 
 /** Mock for the page-level toolbar strip (#1751 QA) — the page binds the
@@ -73,7 +82,7 @@ interface OpenStub {
   claims: Record<string, unknown>;
 }
 
-const occ = (over: Partial<SignalReviewComputedOccurrence> = {}): SignalReviewComputedOccurrence => ({
+const occ = (over: Partial<SignalReviewRow> = {}): SignalReviewRow => ({
   occurrenceId: 'AAPL_2026-11-14_D_ST_TREND_RIDER_V2_LONG',
   symbol: 'AAPL',
   signalType: 'D_ST_TREND_RIDER_V2_LONG',
@@ -83,6 +92,10 @@ const occ = (over: Partial<SignalReviewComputedOccurrence> = {}): SignalReviewCo
   suppressed: false,
   mintable: true,
   checked: false,
+  rejected: false,
+  // Mirror the join's derivation — checked wins, then rejected, else
+  // undecided — unless the override pins one directly.
+  disposition: over.checked ? 'accepted' : over.rejected ? 'rejected' : 'undecided',
   ...over,
 });
 
@@ -134,12 +147,16 @@ describe('SymbolReviewComponent', () => {
   let open: ReturnType<typeof signal<OpenStub | null>>;
   let openLoading: ReturnType<typeof signal<boolean>>;
   let openError: ReturnType<typeof signal<string | null>>;
-  let occurrences: ReturnType<typeof signal<SignalReviewComputedOccurrence[]>>;
+  let occurrences: ReturnType<typeof signal<SignalReviewRow[]>>;
   let queueLoading: ReturnType<typeof signal<boolean>>;
   let queueError: ReturnType<typeof signal<string | null>>;
   let dividerIndex: ReturnType<typeof signal<number>>;
   let togglePending: ReturnType<typeof signal<Record<string, true>>>;
+  let rejectPending: ReturnType<typeof signal<Record<string, true>>>;
   let rowErrors: ReturnType<typeof signal<Record<string, string>>>;
+  let occurrenceFilter: ReturnType<typeof signal<'all' | 'accepted' | 'rejected' | 'undecided'>>;
+  let visibleOccurrences: ReturnType<typeof signal<SignalReviewRow[]>>;
+  let occurrenceHiddenCount: ReturnType<typeof signal<number>>;
   let symbolDataVersion: ReturnType<typeof signal<string | null>>;
   let indicatorResponse: ReturnType<typeof signal<SymbolIndicatorSeriesResponse | undefined>>;
   let indicatorLoading: ReturnType<typeof signal<boolean>>;
@@ -163,10 +180,17 @@ describe('SymbolReviewComponent', () => {
       queueError,
       dividerIndex,
       togglePending,
+      rejectPending,
       rowErrors,
+      occurrenceFilter,
+      visibleOccurrences,
+      occurrenceHiddenCount,
       loadQueue: jest.fn(),
       selectSymbol: jest.fn(),
       toggle: jest.fn(),
+      toggleReject: jest.fn(),
+      setOccurrenceFilter: jest.fn(),
+      showAllOccurrences: jest.fn(),
       setCandidates: jest.fn(),
       togglePickerCollapsed: jest.fn(),
       setPickerFilter: jest.fn(),
@@ -208,12 +232,18 @@ describe('SymbolReviewComponent', () => {
     open = signal<OpenStub | null>(null);
     openLoading = signal(false);
     openError = signal<string | null>(null);
-    occurrences = signal<SignalReviewComputedOccurrence[]>([]);
+    occurrences = signal<SignalReviewRow[]>([]);
     queueLoading = signal(false);
     queueError = signal<string | null>(null);
     dividerIndex = signal(0);
     togglePending = signal<Record<string, true>>({});
+    rejectPending = signal<Record<string, true>>({});
     rowErrors = signal<Record<string, string>>({});
+    occurrenceFilter = signal<'all' | 'accepted' | 'rejected' | 'undecided'>('undecided');
+    // Stubbed independently (not the store's computed) so specs can prove
+    // the template binds visibleOccurrences rather than raw occurrences.
+    visibleOccurrences = signal<SignalReviewRow[]>([]);
+    occurrenceHiddenCount = signal(0);
     symbolDataVersion = signal<string | null>(null);
     indicatorResponse = signal<SymbolIndicatorSeriesResponse | undefined>(undefined);
     indicatorLoading = signal(false);
@@ -307,6 +337,7 @@ describe('SymbolReviewComponent', () => {
   it('shows the empty-symbol state when no candidates derive', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([]);
     occurrences.set([]);
     await setup();
     fixture.detectChanges();
@@ -316,6 +347,7 @@ describe('SymbolReviewComponent', () => {
   it('never renders a kept open record under a different selection', async () => {
     selectedSymbol.set('MSFT');
     open.set(openOf('AAPL')); // kept record keyed to another symbol
+    visibleOccurrences.set([occ()]);
     occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
@@ -327,6 +359,7 @@ describe('SymbolReviewComponent', () => {
   it('renders the occurrence list and forwards toggles to the store', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ({ occurrenceId: 'o-0' }), occ({ occurrenceId: 'o-1' })]);
     occurrences.set([occ({ occurrenceId: 'o-0' }), occ({ occurrenceId: 'o-1' })]);
     dividerIndex.set(1);
     await setup();
@@ -383,6 +416,11 @@ describe('SymbolReviewComponent', () => {
   it('flags occurrence rows on the snapped bar and clears on null', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([
+      occ({ occurrenceId: 'o-0', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o-1', signalBarDate: '2026-11-14' }),
+      occ({ occurrenceId: 'o-2', signalBarDate: '2026-11-10' }),
+    ]);
     occurrences.set([
       occ({ occurrenceId: 'o-0', signalBarDate: '2026-11-14' }),
       occ({ occurrenceId: 'o-1', signalBarDate: '2026-11-14' }),
@@ -408,6 +446,7 @@ describe('SymbolReviewComponent', () => {
   it('ignores non-daily snaps — the list is daily-grain', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ({ signalBarDate: '2026-11-14' })]);
     occurrences.set([occ({ signalBarDate: '2026-11-14' })]);
     dividerIndex.set(1);
     await setup();
@@ -428,6 +467,7 @@ describe('SymbolReviewComponent', () => {
   it('toggles the occurrence a daily zone-dot click resolves to (#1802)', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ()]);
     occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
@@ -436,20 +476,22 @@ describe('SymbolReviewComponent', () => {
       seriesIndex: 2,
       pointIndex: 4,
       datum: { d: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' },
-      interval: BarsInterval.DAILY,
+      interval: BarsInterval.DAILY, shiftKey: false,
     });
 
     expect(store.toggle).toHaveBeenCalledWith(
       stSignalOccurrenceId('AAPL', '2026-11-14', 'D_ST_TREND_RIDER_V2_LONG'),
     );
-    // The page also turns the detail's chart pager on.
-    expect(detail()!.pager).toBe(true);
+    // The detail's overlay pager stays off — the controls moved to the
+    // page-top band (#1805 QA).
+    expect(detail()!.pager).toBe(false);
   });
 
   it('no-ops when the clicked dot joins no rendered row — suppressed hidden (#1802)', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
-    occurrences.set([occ()]); // emitted row only — the suppressed dot's row isn't listed
+    visibleOccurrences.set([occ()]); // emitted row only — the suppressed dot's row isn't listed
+    occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
 
@@ -457,7 +499,7 @@ describe('SymbolReviewComponent', () => {
       seriesIndex: 2,
       pointIndex: 9,
       datum: { d: '2026-11-10', signalType: 'D_ST_TREND_RIDER_V1_SHORT' },
-      interval: BarsInterval.DAILY,
+      interval: BarsInterval.DAILY, shiftKey: false,
     });
     expect(store.toggle).not.toHaveBeenCalled();
   });
@@ -465,6 +507,7 @@ describe('SymbolReviewComponent', () => {
   it('ignores non-daily dot clicks — the list is daily-grain (#1802)', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ()]);
     occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
@@ -473,7 +516,7 @@ describe('SymbolReviewComponent', () => {
       seriesIndex: 2,
       pointIndex: 4,
       datum: { d: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' },
-      interval: BarsInterval.WEEKLY,
+      interval: BarsInterval.WEEKLY, shiftKey: false,
     });
     expect(store.toggle).not.toHaveBeenCalled();
   });
@@ -481,12 +524,13 @@ describe('SymbolReviewComponent', () => {
   it('ignores dots without occurrence identity — trigger bands, HTF windows (#1802)', async () => {
     selectedSymbol.set('AAPL');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ()]);
     occurrences.set([occ()]);
     await setup();
     fixture.detectChanges();
 
-    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: { x: new Date(), y: 1 }, interval: BarsInterval.DAILY });
-    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: undefined, interval: BarsInterval.DAILY });
+    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: { x: new Date(), y: 1 }, interval: BarsInterval.DAILY, shiftKey: false });
+    detail()!.dotClick.emit({ seriesIndex: 0, pointIndex: 1, datum: undefined, interval: BarsInterval.DAILY, shiftKey: false });
     expect(store.toggle).not.toHaveBeenCalled();
   });
 
@@ -547,6 +591,7 @@ describe('SymbolReviewComponent', () => {
     selectedSymbol.set('AAPL');
     symbolDataVersion.set('v1');
     open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ()]);
     occurrences.set([occ()]);
     indicatorResponse.set(resp('AAPL', {
       zoneV1: {
@@ -649,5 +694,189 @@ describe('SymbolReviewComponent', () => {
     sort.value = 'alpha';
     sort.dispatchEvent(new Event('change'));
     expect(store.setPickerSort).toHaveBeenCalledWith('alpha');
+  });
+
+  // #1805 — list tools: occurrence-filter select drives the store;
+  // go-to-date pans the ACTIVE chart through the detail component.
+  it('occurrence-filter select drives store.setOccurrenceFilter', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    visibleOccurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    const select = fixture.debugElement.query(By.css('.occ-filter')).nativeElement as HTMLSelectElement;
+    select.value = 'accepted';
+    select.dispatchEvent(new Event('change'));
+    expect(store.setOccurrenceFilter).toHaveBeenCalledWith('accepted');
+  });
+
+  it('go-to-date pans the active chart — button disabled until a date is entered', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    visibleOccurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    const dm = detail()!;
+    // viewChild(SignalDetailComponent) can't see the spec mock — same
+    // swap seam the signal-detail spec uses for flexCharts.
+    (fixture.componentInstance as any)['detail'] = () => dm;
+    const input = fixture.debugElement.query(By.css('.go-to-input')).nativeElement as HTMLInputElement;
+    const btn = fixture.debugElement.query(By.css('.go-to-btn')).nativeElement as HTMLButtonElement;
+    expect(btn.disabled).toBe(true);
+
+    input.value = '2026-11-14';
+    input.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(btn.disabled).toBe(false);
+
+    btn.click();
+    expect(dm.goToActiveChartDate).toHaveBeenCalledWith('2026-11-14');
+  });
+
+  // #1805 QA — the pager lives in the page-top band, not the chart
+  // overlay: buttons bind the detail's pagingState and forward the
+  // active-cell page/jump calls.
+  it('band pager binds pagingState + forwards page/jump to the detail', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    visibleOccurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    const dm = detail()!;
+    // Post-render swap — re-eval needs a bound-signal write: OnPush
+    // views only re-check when a consumed signal marks them dirty.
+    (fixture.componentInstance as any)['detail'] = () => dm;
+    visibleOccurrences.set([occ(), occ({ occurrenceId: 'o2' })]);
+    fixture.detectChanges();
+
+    const btns = fixture.debugElement
+      .queryAll(By.css('.page-pager .chart-pager-btn'))
+      .map((b) => b.nativeElement as HTMLButtonElement);
+    expect(btns.length).toBe(4);
+    expect(btns.every((b) => !b.disabled)).toBe(true);
+
+    btns[1].click();
+    expect(dm.pageActive).toHaveBeenCalledWith(-1);
+    btns[3].click();
+    expect(dm.jumpToActive).toHaveBeenCalledWith('end');
+
+    dm.pagingState.mockReturnValue({ canBack: false, canForward: false });
+    // The jest.fn can't dirty the view — a bound store signal can.
+    visibleOccurrences.set([occ()]);
+    fixture.detectChanges();
+    expect(btns.every((b) => b.disabled)).toBe(true);
+  });
+
+  // #1805 — row click → chart nav delegates to the daily cell + rings the
+  // row through snappedBarDate; reject button → store.toggleReject.
+  it('row navigate delegates to navigateToBarDate + sets snappedBarDate', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    const o = occ({ signalBarDate: '2026-11-14' });
+    occurrences.set([o]);
+    visibleOccurrences.set([o]);
+    await setup();
+    fixture.detectChanges();
+
+    const dm = detail()!;
+    (fixture.componentInstance as any)['detail'] = () => dm;
+    (fixture.componentInstance as SymbolReviewComponent & { onRowNavigate(o: SignalReviewComputedOccurrence): void }).onRowNavigate(o);
+    expect(fixture.componentInstance.snappedBarDate()).toBe('2026-11-14');
+    expect(dm.navigateToBarDate).toHaveBeenCalledWith('2026-11-14');
+  });
+
+  it('row reject delegates to store.toggleReject', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    const o = occ();
+    occurrences.set([o]);
+    visibleOccurrences.set([o]);
+    await setup();
+    fixture.detectChanges();
+
+    (fixture.componentInstance as SymbolReviewComponent & { onReject(o: SignalReviewComputedOccurrence): void }).onReject(o);
+    expect(store.toggleReject).toHaveBeenCalledWith(o.occurrenceId);
+  });
+
+  it('dotDispositions stamps rejected/accepted keys onto the detail input', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ({ signalType: 'D_ST_TREND_RIDER_V1_LONG', signalBarDate: '2026-11-14', checked: true })]);
+    visibleOccurrences.set([]);
+    await setup();
+    fixture.detectChanges();
+
+    const dm = detail()!;
+    const m = dm.dotDispositions;
+    expect(m?.get('2026-11-14|D_ST_TREND_RIDER_V1_LONG')).toBe('accepted');
+  });
+
+  // #1805 QA — Shift+click is the chart-side reject gesture: the same
+  // join, but dispatches toggleReject instead of toggle.
+  it('shift-clicking a dot rejects the joined occurrence instead of minting', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    visibleOccurrences.set([occ()]);
+    occurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.dotClick.emit({
+      seriesIndex: 2,
+      pointIndex: 4,
+      datum: { d: '2026-11-14', signalType: 'D_ST_TREND_RIDER_V2_LONG' },
+      interval: BarsInterval.DAILY, shiftKey: true,
+    });
+
+    expect(store.toggleReject).toHaveBeenCalledWith(
+      stSignalOccurrenceId('AAPL', '2026-11-14', 'D_ST_TREND_RIDER_V2_LONG'),
+    );
+    expect(store.toggle).not.toHaveBeenCalled();
+  });
+
+  // #1805 QA — the bar under the chart cursor rings its dots via the
+  // detail's highlightBarDate input.
+  it('feeds the snapped bar date to highlightBarDate — cursor-on-date rings the dot', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    occurrences.set([occ()]);
+    visibleOccurrences.set([occ()]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.barSnap.emit({ index: 5, date: '2026-11-14', interval: BarsInterval.DAILY });
+    fixture.detectChanges();
+    expect(detail()!.highlightBarDate).toBe('2026-11-14');
+
+    detail()!.barSnap.emit(null);
+    fixture.detectChanges();
+    expect(detail()!.highlightBarDate).toBeNull();
+  });
+
+  // #1805 QA — hovering a picker row rings its bar's dots; the hover
+  // feed wins over the chart cursor while it's live.
+  it('row hover drives highlightBarDate and wins over the snapped bar', async () => {
+    selectedSymbol.set('AAPL');
+    open.set(openOf('AAPL'));
+    const o = occ({ signalBarDate: '2026-11-10' });
+    occurrences.set([o]);
+    visibleOccurrences.set([o]);
+    await setup();
+    fixture.detectChanges();
+
+    detail()!.barSnap.emit({ index: 5, date: '2026-11-14', interval: BarsInterval.DAILY });
+    (fixture.componentInstance as SymbolReviewComponent).onRowHover(o);
+    fixture.detectChanges();
+    expect(detail()!.highlightBarDate).toBe('2026-11-10');
+
+    (fixture.componentInstance as SymbolReviewComponent).onRowHover(null);
+    fixture.detectChanges();
+    expect(detail()!.highlightBarDate).toBe('2026-11-14');
   });
 });
