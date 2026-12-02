@@ -84,6 +84,7 @@
               (crosshairPriceChange)="onCrosshairPriceChange($event)"
               [dotHover]="dotHover()"
               [snapToBar]="snapToBar()"
+              [highlightDate]="highlightBarDate()"
               (barSnap)="barSnap.emit($event)"
               (dotClick)="dotClick.emit($event)"
               (pagingStateChange)="onChartPagingState($event)" height="100%">
@@ -91,11 +92,12 @@
           </div>
         </div>
       } @else {
-        <app-flex-chart 
-          [chartData]="activeChartData()" 
+        <app-flex-chart
+          [chartData]="activeChartData()"
           [config]="chartConfig()"
           [dotHover]="dotHover()"
           [snapToBar]="snapToBar()"
+          [highlightDate]="highlightBarDate()"
           (barSnap)="barSnap.emit($event)"
           (dotClick)="dotClick.emit($event)"
           (pagingStateChange)="onChartPagingState($event)" height="100%">

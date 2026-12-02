@@ -6,7 +6,7 @@
  * so callers do not need to know the internal module layout.
  */
 
-export type { ChartScatterPoint, ChartExtras, ZoneMarkerVisibility } from './chart-indicators/base-indicators';
+export type { ChartScatterPoint, ChartExtras, ZoneMarkerVisibility, DotDisposition } from './chart-indicators/base-indicators';
 export type { ExtrasSignals } from './chart-indicators/extras-signals';
 export {
   buildBaseIndicators,
@@ -19,6 +19,8 @@ export {
   addTriggerBandsDots,
   addChartExtras,
   zoneMarkerSets,
+  dotDispositionKey,
+  partitionByDisposition,
   ZONE_MARKER_VISIBILITIES,
   UptickDotColors,
 } from './chart-indicators/base-indicators';

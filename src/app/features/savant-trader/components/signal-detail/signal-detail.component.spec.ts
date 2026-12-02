@@ -15,6 +15,8 @@ import { ChartToolbarStateService } from '../../services/chart-toolbar-state.ser
 import { BarsInterval } from '../../../../core/models/partner.types';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import type { ZoneMarkerVisibility } from '../../utils/chart-indicators';
+import { dotDispositionKey, type DotDisposition } from '../../utils/chart-indicators';
+import { ST_ZONE_V2_UPTICK_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import { StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
@@ -51,10 +53,13 @@ class MockFlexChartComponent implements FlexChartPager {
   barSnap = output<FlexChartBarSnap | null>();
   dotClick = output<FlexChartDotClick>();
   pagingStateChange = output<FlexChartPagingState>();
+  highlightDate = input<string | null>(null);
   // jest.fn() satisfies FlexChartPager — the interface pins the method
   // names/signatures so a rename on the real component can't hide here.
   page = jest.fn();
   jumpTo = jest.fn();
+  goToIndex = jest.fn();
+  goToDate = jest.fn();
 }
 
 @Component({
@@ -235,7 +240,7 @@ describe('SignalDetailComponent — log scale toggle', () => {
     const emitted: unknown[] = [];
     component.dotClick.subscribe((v: unknown) => emitted.push(v));
 
-    const click: FlexChartDotClick = { seriesIndex: 2, pointIndex: 5, datum: { d: '2026-01-04' }, interval: BarsInterval.DAILY };
+    const click: FlexChartDotClick = { seriesIndex: 2, pointIndex: 5, datum: { d: '2026-01-04' }, interval: BarsInterval.DAILY, shiftKey: false };
     charts[2].componentInstance.dotClick.emit(click); // daily cell
     expect(emitted).toEqual([click]);
 
@@ -311,6 +316,49 @@ describe('SignalDetailComponent — log scale toggle', () => {
       pager = fixture.debugElement.query(By.css('.chart-pager'));
       expect(pager).not.toBeNull();
       expect(pager.queryAll(By.css('.chart-pager-btn')).length).toBe(4);
+    });
+  });
+
+  // #1805 — nav targets differ by call site: row→chart nav always lands
+  // on the DAILY cell (the row grain), the go-to-date control pans the
+  // ACTIVE chart like the pager buttons.
+  describe('go-to-date nav (#1805)', () => {
+    function charts(): MockFlexChartComponent[] {
+      return fixture.debugElement
+        .queryAll(By.directive(MockFlexChartComponent))
+        .map((el) => el.componentInstance);
+    }
+    const state = () => TestBed.inject(ChartToolbarStateService);
+    function bindCharts(): MockFlexChartComponent[] {
+      const mocks = charts();
+      (component as any)['flexCharts'] = () => mocks;
+      return mocks;
+    }
+
+    it('navigateToBarDate always routes to the daily cell — even when another cell is active', () => {
+      const mocks = bindCharts();
+      state().setActiveChart(BarsInterval.WEEKLY);
+      component.navigateToBarDate('2026-01-05');
+      expect(mocks[2].goToDate).toHaveBeenCalledWith('2026-01-05'); // DAILY
+      expect(mocks[0].goToDate).not.toHaveBeenCalled();
+      expect(mocks[1].goToDate).not.toHaveBeenCalled();
+    });
+
+    it('navigateToBarDate routes to the only chart in single layout', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      fixture.detectChanges();
+      const mocks = bindCharts();
+      component.navigateToBarDate('2026-01-05');
+      expect(mocks[0].goToDate).toHaveBeenCalledWith('2026-01-05');
+    });
+
+    it('goToActiveChartDate follows the active cell like the pager', () => {
+      const mocks = bindCharts();
+      component.goToActiveChartDate('2026-01-05');
+      expect(mocks[2].goToDate).toHaveBeenCalledWith('2026-01-05'); // DAILY default
+      state().setActiveChart(BarsInterval.WEEKLY);
+      component.goToActiveChartDate('2026-02-01');
+      expect(mocks[0].goToDate).toHaveBeenCalledWith('2026-02-01');
     });
   });
 
@@ -556,6 +604,160 @@ describe('SignalDetailComponent — Trigger Bands promotion (#932)', () => {
     const optionIds = component.activeChartIndicatorOptions().map((o) => o.id);
     expect(optionIds).not.toContain(ST_TRIGGER_BANDS_INDICATOR.id);
     expect(optionIds).not.toContain(ST_TRIGGER_BANDS_DOTS_INDICATOR.id);
+  });
+});
+
+// =============================================================================
+// #1805 — curation dispositions: the page's dotDispositions map reaches the
+// daily chart config through the extras seam; rejected dots (emitted or
+// suppressed stream) both render as the shared 'X' ghost sibling.
+// =============================================================================
+
+const zoneDot = (d: string, over: Record<string, unknown> = {}) => ({
+  d,
+  index: 0,
+  direction: 'long' as const,
+  y: 88,
+  version: 'V2' as const,
+  signalType: 'D_ST_TREND_RIDER_V2_LONG',
+  ibs: 0.4,
+  ...over,
+});
+
+const ZONE_RESPONSE: SymbolIndicatorSeriesResponse = {
+  symbol: 'QQQ',
+  marketDate: '2026-01-10',
+  computedAt: '2026-01-10T00:00:00Z',
+  intervals: {
+    daily: {
+      indicators: {},
+      signals: {},
+      dotMarkers: {
+        zoneV2: {
+          emitted: [
+            zoneDot('2026-01-05'),
+            zoneDot('2026-01-06', { signalType: 'D_ST_TREND_RIDER_V2_SHORT', direction: 'short' }),
+          ],
+          suppressed: [zoneDot('2026-01-07')],
+        },
+      },
+    },
+  },
+};
+
+describe('SignalDetailComponent — curation dispositions (#1805)', () => {
+  let fixture: ComponentFixture<SignalDetailComponent>;
+  let component: SignalDetailComponent;
+  let toolbarState: ChartToolbarStateService;
+
+  const mockChartStore = {
+    symbolDataVersion: signal('v1'),
+    dailyData: signal({ bars: [bar] }),
+    weeklyData: signal({ bars: [bar] }),
+    monthlyData: signal({ bars: [bar] }),
+    loading: signal(false),
+    error: signal(null),
+    clearCharts: jest.fn(),
+    loadCharts: jest.fn(),
+  };
+
+  const mockUiState = {
+    chartLayout: signal(ChartLayout.TRIPLE),
+    fullscreen: signal(false),
+    toggleChartLayout: jest.fn(),
+    toggleFullscreen: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+    const mockIndicatorStore = {
+      loadIfNeeded: jest.fn(),
+      responseFor: () => () => ZONE_RESPONSE,
+    };
+    await TestBed.configureTestingModule({
+      imports: [SignalDetailComponent],
+      providers: [
+        ChartToolbarStateService,
+        { provide: ChartStore, useValue: mockChartStore },
+        { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
+        { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
+        { provide: UiStateService, useValue: mockUiState },
+      ],
+    })
+      .overrideComponent(SignalDetailComponent, {
+        remove: { imports: [FlexChartComponent, ChartToolbarComponent, SymbolListActionsComponent] },
+        add: { imports: [MockFlexChartComponent, MockChartToolbarComponent, MockSymbolListActionsComponent] },
+      })
+      .compileComponents();
+
+    toolbarState = TestBed.inject(ChartToolbarStateService);
+    fixture = TestBed.createComponent(SignalDetailComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('manualSymbol', 'QQQ');
+    fixture.componentRef.setInput('listCatalog', []);
+    fixture.detectChanges();
+  });
+
+  function chartConfigs(): FlexChartConfig[] {
+    return fixture.debugElement
+      .queryAll(By.directive(MockFlexChartComponent))
+      .map((el) => el.componentInstance.config());
+  }
+
+  // Template order in triple mode: weekly, monthly, daily.
+  const dailyConfig = () => chartConfigs()[2];
+
+  it('rejected dots leave the emitted series for the shared ghost — suppressed stream included', () => {
+    // V2 dots are default-on — only the visibility needs widening so the
+    // suppressed stream joins the render.
+    toolbarState.setZoneMarkerVisibility('both');
+    fixture.componentRef.setInput('dotDispositions', new Map<string, DotDisposition>([
+      [dotDispositionKey('2026-01-05', 'D_ST_TREND_RIDER_V2_LONG'), 'rejected'],
+      [dotDispositionKey('2026-01-07', 'D_ST_TREND_RIDER_V2_LONG'), 'rejected'],
+    ]));
+    fixture.detectChanges();
+
+    const inds = dailyConfig().indicators;
+    const emitted = inds.find((i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default`);
+    expect(emitted?.data).toHaveLength(1); // only the undecided short dot remains
+    const rejected = inds.find((i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default-rejected`);
+    // Both streams' rejected dots land in the one 'X' ghost sibling —
+    // the suppressed dot must NOT also appear in the Plus-ghost series.
+    expect(rejected?.data).toHaveLength(2);
+    expect(inds.some((i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default-suppressed`)).toBe(false);
+  });
+
+  it('undecided dots render unchanged when the map has no entry for them', () => {
+    fixture.componentRef.setInput('dotDispositions', new Map<string, DotDisposition>());
+    fixture.detectChanges();
+
+    const emitted = dailyConfig().indicators.find((i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default`);
+    expect(emitted?.data).toHaveLength(2);
+  });
+
+  // #1805 QA — cursor/row-hover focus: highlightBarDate binds straight
+  // to the daily flex-chart's highlightDate input (a DOM-class ring —
+  // NOT a config sibling; a per-bar snap feed must never rebind series).
+  it('highlightBarDate feeds the daily cell — and not the W/M cells', () => {
+    fixture.componentRef.setInput('highlightBarDate', '2026-01-06');
+    fixture.detectChanges();
+
+    const charts = fixture.debugElement
+      .queryAll(By.directive(MockFlexChartComponent))
+      .map((el) => el.componentInstance as MockFlexChartComponent);
+    // Template order in triple: weekly, monthly, daily.
+    expect(charts[2].highlightDate()).toBe('2026-01-06');
+    expect(charts[0].highlightDate()).toBeNull();
+    expect(charts[1].highlightDate()).toBeNull();
+  });
+
+  it('clears the daily feed when highlightBarDate unsets', () => {
+    fixture.componentRef.setInput('highlightBarDate', '2026-01-06');
+    fixture.detectChanges();
+    fixture.componentRef.setInput('highlightBarDate', null);
+    fixture.detectChanges();
+    const charts = fixture.debugElement.queryAll(By.directive(MockFlexChartComponent));
+    expect((charts[2].componentInstance as MockFlexChartComponent).highlightDate()).toBeNull();
   });
 });
 

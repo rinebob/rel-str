@@ -14,7 +14,16 @@ import { ST_TRIGGER_BANDS_DOTS_INDICATOR } from '../../../../features/shared/com
 import { ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import type { ZoneMarkerVisibility } from '../../../../features/shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
 import { ST_ZONE_WINDOW_MONTHLY_INDICATOR, ST_ZONE_WINDOW_WEEKLY_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-zone-window.indicator';
-import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
+import {
+  ST_ACCEPTED_DOT_COLOR,
+  ST_ACCEPTED_DOT_MARKER_SHAPE,
+  ST_ACCEPTED_DOT_SIZE,
+  ST_REJECTED_DOT_COLOR,
+  ST_REJECTED_DOT_MARKER_SHAPE,
+  ST_SUPPRESSED_DOT_COLORS,
+  ST_SUPPRESSED_DOT_MARKER_SHAPE,
+  ST_UPTICK_DOT_COLORS,
+} from '@flex-chart/indicator-visuals';
 
 /** Single scatter/dot point used for signal dots, uptick dots, and HTF window markers. */
 export type ChartScatterPoint = { x: Date; y: number; color?: string; index?: number;
@@ -148,6 +157,106 @@ export function addUptickDots(
   return [...indicators.filter(i => i.id !== cfg.id), cfg];
 }
 
+/** #1805 — a dot's curation disposition, joined from the review pane's
+ *  occurrences by the same `d`/`signalType` identity #1802 stamps on
+ *  zone-dot families. `accepted` = a PaperTrade claims the occurrence;
+ *  `rejected` = a persisted signal-rejection record exists. */
+export type DotDisposition = 'accepted' | 'rejected';
+
+/** #1805 — the disposition map's key format, `${d}|${signalType}` (the
+ *  same identity fields each zone dot carries). One home — the page's
+ *  `dotDispositions` computed and `partitionByDisposition` both build
+ *  it; a drift between the two sites would silently mis-render dots
+ *  (a rejected dot stays emitted, no error). NOTE: a third encoding of
+ *  occurrence identity beside `signalDedupeKey` (`{SYM}_{type}_{date}`)
+ *  and `stSignalOccurrenceId` (`{SYM}_{date}_{type}`) — this one is
+ *  dot-scoped, deliberately symbol-less (the pane is per-symbol). */
+export function dotDispositionKey(d: string, signalType: string): string {
+  return `${d}|${signalType}`;
+}
+
+/** Partition an emitted dot set by curation disposition (#1805) —
+ *  accepted and undecided dots stay in the emitted series (accepted
+ *  also populate the backing-ring sibling); rejected dots are pulled
+ *  out entirely and render as the cross ghost. Points without
+ *  `d`/`signalType` are always undecided — the key can't form. */
+export function partitionByDisposition(
+  data: ChartScatterPoint[],
+  dispositions: ReadonlyMap<string, DotDisposition> | undefined,
+): { emitted: ChartScatterPoint[]; accepted: ChartScatterPoint[]; rejected: ChartScatterPoint[] } {
+  const emitted: ChartScatterPoint[] = [];
+  const accepted: ChartScatterPoint[] = [];
+  const rejected: ChartScatterPoint[] = [];
+  for (const p of data) {
+    const d = p.d && p.signalType ? dispositions?.get(dotDispositionKey(p.d, p.signalType)) : undefined;
+    if (d === 'rejected') {
+      rejected.push(p);
+    } else {
+      emitted.push(p);
+      if (d === 'accepted') accepted.push(p);
+    }
+  }
+  return { emitted, accepted, rejected };
+}
+
+/** #1805 — backing ring for accepted dots: a larger Circle sibling in
+ *  one accent hue added BEFORE the emitted series so the real dot
+ *  renders on top (reads as a halo). */
+export function addAcceptedDots(
+  indicators: IndicatorConfig[],
+  option: IndicatorOption,
+  data: ChartScatterPoint[],
+): IndicatorConfig[] {
+  if (data.length === 0) return indicators;
+  const cfg = buildDefaultConfig(option);
+  cfg.id = `${cfg.id}-accepted`;
+  cfg.options = {
+    ...cfg.options,
+    name: `${option.defaultOptions?.name ?? option.label} (accepted)`,
+    markerShape: ST_ACCEPTED_DOT_MARKER_SHAPE,
+    markerSize: ST_ACCEPTED_DOT_SIZE,
+  };
+  cfg.pane = 'overlay';
+  // The scatter template uses pointColorMapping — the accent rides on
+  // each point, not options.color.
+  cfg.data = data.map(p => ({ ...p, color: ST_ACCEPTED_DOT_COLOR }));
+  return [...indicators.filter(i => i.id !== cfg.id), cfg];
+}
+
+/** #1805 — rejected dots leave the emitted series and render as 'X'
+ *  ghosts, the same sibling treatment as IBS-suppressed (#1680). One
+ *  neutral grey — a family hue would read as a live signal. Both the
+ *  emitted and suppressed streams feed the same sibling id, so unlike
+ *  the other builders this one MERGES into an existing config rather
+ *  than replacing it — a suppressed-stream call after the emitted-
+ *  stream call must not drop the emitted ghosts. */
+export function addRejectedDots(
+  indicators: IndicatorConfig[],
+  option: IndicatorOption,
+  data: ChartScatterPoint[],
+): IndicatorConfig[] {
+  if (data.length === 0) return indicators;
+  const cfg = buildDefaultConfig(option);
+  cfg.id = `${cfg.id}-rejected`;
+  const pts = data.map(p => ({ ...p, color: ST_REJECTED_DOT_COLOR }));
+  const existing = indicators.find(i => i.id === cfg.id);
+  if (existing) {
+    const merged = { ...existing, data: [...(existing.data ?? []), ...pts] };
+    return indicators.map(i => (i.id === cfg.id ? merged : i));
+  }
+  cfg.options = {
+    ...cfg.options,
+    name: `${option.defaultOptions?.name ?? option.label} (rejected)`,
+    markerShape: ST_REJECTED_DOT_MARKER_SHAPE,
+    lineWidth: 3,
+  };
+  cfg.pane = 'overlay';
+  // Same pointColorMapping seam as accepted/suppressed — the grey rides
+  // on each point, not options.color.
+  cfg.data = pts;
+  return [...indicators.filter(i => i.id !== cfg.id), cfg];
+}
+
 /** Add IBS-suppressed Trend Rider dots as a parallel ghost series
  *  (#1679/#1680). Suppressed points keep their candidate's placement +
  *  a brightened family hue — the distinction is the marker glyph
@@ -205,6 +314,12 @@ export interface ChartExtras {
    *  (its `markerVisibility` param is per-option). Defaults to 'emitted'. */
   zoneVisibility?: ZoneMarkerVisibility | { v1: ZoneMarkerVisibility; v2: ZoneMarkerVisibility };
   triggerBandsDots?: ChartScatterPoint[];
+  /** #1805 — curation dispositions keyed `${d}|${signalType}` (the same
+   *  identity fields each dot carries). Accepted dots stay emitted and
+   *  gain a backing-ring sibling; rejected dots leave the emitted series
+   *  and render as cross ghosts. Absent/empty → no partition (all dots
+   *  undecided — quick-charts and non-review surfaces pass nothing). */
+  dotDispositions?: ReadonlyMap<string, DotDisposition>;
 }
 
 /** Conditionally add HTF windows, signal dots, uptick dots, and their
@@ -224,19 +339,36 @@ export function addChartExtras(
     result = addSignalDots(result, extras.signalDots);
   }
   if (extras.uptickDotsV1 && v1Sets.emitted) {
-    result = addUptickDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, extras.uptickDotsV1);
+    const p = partitionByDisposition(extras.uptickDotsV1, extras.dotDispositions);
+    // Ring renders UNDER the emitted dot — the accepted sibling must
+    // precede the emitted series in the config list (Syncfusion draws
+    // in declaration order).
+    result = addAcceptedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, p.accepted);
+    result = addUptickDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, p.emitted);
+    result = addRejectedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, p.rejected);
   }
   if (extras.uptickDotsV2 && v2Sets.emitted) {
-    result = addUptickDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, extras.uptickDotsV2);
+    const p = partitionByDisposition(extras.uptickDotsV2, extras.dotDispositions);
+    result = addAcceptedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, p.accepted);
+    result = addUptickDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, p.emitted);
+    result = addRejectedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, p.rejected);
   }
   if (extras.uptickDotsV1Suppressed && v1Sets.suppressed) {
-    result = addSuppressedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, extras.uptickDotsV1Suppressed);
+    // Suppressed rows can be rejected too — partition so the rejected
+    // ghost is the 'X' cross, not the suppressed 'Plus' (one visual for
+    // "ruled out" whichever stream it came from).
+    const p = partitionByDisposition(extras.uptickDotsV1Suppressed, extras.dotDispositions);
+    result = addSuppressedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, p.emitted);
+    result = addRejectedDots(result, ST_ZONE_V1_UPTICK_DOTS_INDICATOR, p.rejected);
   }
   if (extras.uptickDotsV2Suppressed && v2Sets.suppressed) {
-    result = addSuppressedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, extras.uptickDotsV2Suppressed);
+    const p = partitionByDisposition(extras.uptickDotsV2Suppressed, extras.dotDispositions);
+    result = addSuppressedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, p.emitted);
+    result = addRejectedDots(result, ST_ZONE_V2_UPTICK_DOTS_INDICATOR, p.rejected);
   }
   if (extras.triggerBandsDots) {
     result = addTriggerBandsDots(result, extras.triggerBandsDots);
+  }
   }
   return result;
 }

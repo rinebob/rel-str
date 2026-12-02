@@ -49,6 +49,7 @@ import {
   bindTriggerBandsRequest,
   chartIntervalKey,
 } from '../../utils/chart-indicators';
+import type { DotDisposition } from '../../utils/chart-indicators';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
@@ -204,6 +205,20 @@ export class SignalDetailComponent {
    *  target). Not synced across cells: W/M/D share no common bar grid,
    *  so moving all three by one screen couldn't align dates anyway. */
   pager = input(false);
+  /** #1805 — curation dispositions for the daily zone dots, keyed
+   *  `${d}|${signalType}` (the identity #1802 stamps on each point).
+   *  Accepted dots gain a backing ring; rejected dots leave the emitted
+   *  series and render as cross ghosts. Daily-grain only — a W/M dot's
+   *  `d` is the week/month anchor and can't join a daily row, same gate
+   *  as `onDotClick`. Absent → all dots undecided (chart-view,
+   *  quick-charts — no review state). */
+  dotDispositions = input<ReadonlyMap<string, DotDisposition> | null>(null);
+  /** #1805 — the bar date to ring on the daily chart: the review pane
+   *  feeds its snapped-bar date (chart cursor) or a hovered row's date.
+   *  Bound straight to the daily flex-chart's `highlightDate` — a DOM
+   *  class on the markers, not a config rebuild. W/M dots carry their
+   *  own anchor dates so a daily-grain date can't ring them. */
+  highlightBarDate = input<string | null>(null);
   /** Emits when the user toggles the active symbol's list membership. */
   toggleList = output<{ symbol: string; listKey: string }>();
   /** Emits when the user clicks the previous-symbol nav button. */
@@ -269,6 +284,39 @@ export class SignalDetailComponent {
     if (charts.length <= 1) return charts[0];
     const active = this.activeChartInterval();
     return charts.find((c) => c.chartData()?.interval === active) ?? charts[0];
+  }
+
+  /** The daily cell's chart — the only chart in single layout, else the
+   *  chart whose dataset interval is DAILY. Row→chart nav targets this
+   *  one: the occurrence rows are daily-grain, so the daily pane is the
+   *  chart whose bars join a row's `signalBarDate` exactly. */
+  private dailyChart(): FlexChartComponent | undefined {
+    const charts = this.flexCharts();
+    if (charts.length <= 1) return charts[0];
+    return (
+      charts.find((c) => c.chartData()?.interval === BarsInterval.DAILY) ?? charts[0]
+    );
+  }
+
+  /** #1805 — row→chart nav: pan the DAILY chart's window so the bar
+   *  dated `date` sits mid-window. Documented target choice (AC5):
+   *  always the daily cell in triple (the row grain), the single chart
+   *  otherwise — never the active cell, which may be W/M where a daily
+   *  bar date can't land exactly. `goToDate` resolves between-bars
+   *  dates to the first later bar. No-ops while no chart is mounted
+   *  (viewChildren empty during the initial bars fetch) — the row's
+   *  `.bar-hit` ring still lands via snappedBarDate; the window is
+   *  brief enough that queuing the target isn't worth the state. */
+  navigateToBarDate(date: string): void {
+    this.dailyChart()?.goToDate(date);
+  }
+
+  /** #1805 — go-to-date pane control: pan whichever chart the pager
+   *  would move (single layout's chart, or the active cell in triple).
+   *  Same `goToDate` resolution — a between-bars or weekend date lands
+   *  on the next session's bar. */
+  goToActiveChartDate(date: string): void {
+    this.activeChart()?.goToDate(date);
   }
 
   // ==========================================================================
@@ -445,6 +493,8 @@ export class SignalDetailComponent {
       zoneVisibility: this.toolbarState.zoneMarkerVisibility(),
       triggerBandsDots: sel.has(ST_TRIGGER_BANDS_DOTS_INDICATOR.id)
         ? convertTriggerBandsDotMarkers(this.tbDailyIntervalData())
+        : undefined,
+      dotDispositions: this.dotDispositions() ?? undefined,
         : undefined,
     });
   });

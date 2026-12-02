@@ -9,7 +9,16 @@ import {
   ST_ZONE_V1_UPTICK_DOTS_INDICATOR,
   ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
 } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
-import { ST_SUPPRESSED_DOT_COLORS, ST_SUPPRESSED_DOT_MARKER_SHAPE, ST_UPTICK_DOT_COLORS } from '@flex-chart/indicator-visuals';
+import {
+  ST_ACCEPTED_DOT_COLOR,
+  ST_ACCEPTED_DOT_MARKER_SHAPE,
+  ST_ACCEPTED_DOT_SIZE,
+  ST_REJECTED_DOT_COLOR,
+  ST_REJECTED_DOT_MARKER_SHAPE,
+  ST_SUPPRESSED_DOT_COLORS,
+  ST_SUPPRESSED_DOT_MARKER_SHAPE,
+  ST_UPTICK_DOT_COLORS,
+} from '@flex-chart/indicator-visuals';
 import { buildDefaultConfig } from '../../../shared/components/flex-chart/indicators/indicator-registry';
 
 describe('base-indicators — ST Anchored VWAP is opt-in only', () => {
@@ -142,3 +151,57 @@ describe('addChartExtras — zoneVisibility gating (#1680)', () => {
   });
 });
 
+
+describe('addChartExtras — curation dispositions (#1805)', () => {
+  const dots: ChartScatterPoint[] = [
+    { x: new Date('2026-11-18T00:00:00Z'), y: 95, color: ST_UPTICK_DOT_COLORS.v1Long, d: '2026-11-18', signalType: 'D_ST_TREND_RIDER_V1_LONG' },
+    { x: new Date('2026-11-19T00:00:00Z'), y: 96, color: ST_UPTICK_DOT_COLORS.v1Short, d: '2026-11-19', signalType: 'D_ST_TREND_RIDER_V1_SHORT' },
+    { x: new Date('2026-11-20T00:00:00Z'), y: 97, color: ST_UPTICK_DOT_COLORS.v1Long, d: '2026-11-20', signalType: 'D_ST_TREND_RIDER_V1_LONG' },
+  ];
+  const base = [buildDefaultConfig(ST_ZONE_V1_UPTICK_DOTS_INDICATOR)];
+  const EMIT = ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id + '-default';
+  const ACC = EMIT + '-accepted';
+  const REJ = EMIT + '-rejected';
+  const dispositions = new Map<string, 'accepted' | 'rejected'>([
+    ['2026-11-18|D_ST_TREND_RIDER_V1_LONG', 'accepted'],
+    ['2026-11-19|D_ST_TREND_RIDER_V1_SHORT', 'rejected'],
+  ]);
+
+  it('rejected dots leave the emitted series and render as grey crosses', () => {
+    const out = addChartExtras(base, { uptickDotsV1: dots, dotDispositions: dispositions });
+    const emitted = out.find(c => c.id === EMIT)!;
+    // rejected dot removed; accepted + undecided remain
+    expect((emitted.data as ChartScatterPoint[]).map(p => p.d)).toEqual(['2026-11-18', '2026-11-20']);
+    const ghost = out.find(c => c.id === REJ)!;
+    expect(ghost.pane).toBe('overlay');
+    expect(ghost.options.markerShape).toBe(ST_REJECTED_DOT_MARKER_SHAPE);
+    expect((ghost.data as ChartScatterPoint[]).map(p => p.d)).toEqual(['2026-11-19']);
+    expect((ghost.data as ChartScatterPoint[]).every(p => p.color === ST_REJECTED_DOT_COLOR)).toBe(true);
+  });
+
+  it('accepted dots stay emitted AND gain a larger ring sibling rendered first', () => {
+    const out = addChartExtras(base, { uptickDotsV1: dots, dotDispositions: dispositions });
+    const accIdx = out.findIndex(c => c.id === ACC);
+    const emitIdx = out.findIndex(c => c.id === EMIT);
+    expect(accIdx).toBeGreaterThanOrEqual(0);
+    expect(accIdx).toBeLessThan(emitIdx); // ring draws under the dot
+    const acc = out[accIdx];
+    expect(acc.options.markerShape).toBe(ST_ACCEPTED_DOT_MARKER_SHAPE);
+    expect(acc.options.markerSize).toBe(ST_ACCEPTED_DOT_SIZE);
+    expect((acc.data as ChartScatterPoint[]).map(p => p.d)).toEqual(['2026-11-18']);
+    expect((acc.data as ChartScatterPoint[]).every(p => p.color === ST_ACCEPTED_DOT_COLOR)).toBe(true);
+  });
+
+  it('points without d/signalType are undecided — the key cannot form', () => {
+    const bare: ChartScatterPoint[] = [{ x: new Date('2026-11-18T00:00:00Z'), y: 95 }];
+    const out = addChartExtras(base, { uptickDotsV1: bare, dotDispositions: dispositions });
+    expect((out.find(c => c.id === EMIT)!.data as ChartScatterPoint[])).toHaveLength(1);
+    expect(out.some(c => c.id === REJ || c.id === ACC)).toBe(false);
+  });
+
+  it('absent dispositions → no partition, everything emitted', () => {
+    const out = addChartExtras(base, { uptickDotsV1: dots });
+    expect((out.find(c => c.id === EMIT)!.data as ChartScatterPoint[])).toHaveLength(3);
+    expect(out.some(c => c.id === REJ || c.id === ACC)).toBe(false);
+  });
+});
