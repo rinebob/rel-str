@@ -88,6 +88,7 @@ function trade(id: string, signalId: string): JoinedTrade {
 interface Fx {
   occurrences?: StSignal[];
   trades?: JoinedTrade[];
+  rejections?: string[];
   members?: Record<string, string[]>;
   dates?: Record<string, string>;
   state?: { lastOpenedAt: Record<string, string> };
@@ -100,6 +101,7 @@ function fx(o: Fx) {
   const deps: SignalReviewDeps = {
     listOccurrences: async () => o.occurrences ?? [],
     listSignalTrades: async () => o.trades ?? [],
+    listRejections: async () => o.rejections ?? [],
     listMembers: async (k) => o.members?.[k] ?? [],
     getSymbolSignalDates: async () => new Map(Object.entries(o.dates ?? {})),
     getReviewState: async () => o.state ?? { lastOpenedAt: {} },
