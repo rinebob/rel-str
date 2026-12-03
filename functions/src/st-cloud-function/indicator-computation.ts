@@ -274,7 +274,8 @@ function detectTrendStrengthSignals(data: IndicatorDataPoint[]): IndicatorSignal
   return signals;
 }
 
-function computeIndicatorInterval(bars: OhlcBar[]): IndicatorIntervalData {
+/** Exported for offline analysis scripts (#1088 — D-vs-2D signal count). */
+export function computeIndicatorInterval(bars: OhlcBar[]): IndicatorIntervalData {
   if (bars.length < 30) {
     return bars.map(b => ({
       d: b.d,
