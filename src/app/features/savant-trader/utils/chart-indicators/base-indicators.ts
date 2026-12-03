@@ -7,6 +7,7 @@
  */
 import type { IndicatorConfig, IndicatorOption } from '../../../../features/shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey, StIndicator } from '../../../../features/shared/components/flex-chart/flex-chart.types';
+import { buildIvOverlayConfig } from './iv-overlay';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { ST_INDICATOR_OPTIONS, buildDefaultConfig } from '../../../../features/shared/components/flex-chart/indicators/indicator-registry';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-signal-dots.indicator';
@@ -286,6 +287,19 @@ export function addSuppressedDots(
 }
 
 
+/** Add the externally-fed iv30 overlay (#1799), returning a new indicator
+ *  list. Upserts by id. The points are date-keyed `{x, y}` — the adapter's
+ *  `ivOverlaySeries` joins them to the bar index and renders null gaps on
+ *  the dedicated left-side axis (opposed to the right-side price axis). */
+export function addIvOverlay(
+  indicators: IndicatorConfig[],
+  points: { x: Date; y: number }[],
+): IndicatorConfig[] {
+  if (points.length === 0) return indicators;
+  const cfg = buildIvOverlayConfig(points);
+  return [...indicators.filter(i => i.id !== cfg.id), cfg];
+}
+
 /** Add the Trigger Bands pullback/breakout dots, returning a new indicator list. Upserts by id. */
 export function addTriggerBandsDots(
   indicators: IndicatorConfig[],
@@ -315,6 +329,10 @@ export interface ChartExtras {
    *  (its `markerVisibility` param is per-option). Defaults to 'emitted'. */
   zoneVisibility?: ZoneMarkerVisibility | { v1: ZoneMarkerVisibility; v2: ZoneMarkerVisibility };
   triggerBandsDots?: ChartScatterPoint[];
+  /** #1799 — date-keyed `iv30` points for the left-axis price-pane overlay.
+   *  Only the daily interval offers the option; the store's session cache
+   *  means passing points never refetches. */
+  ivOverlay?: { x: Date; y: number }[];
   /** #1805 — curation dispositions keyed `${d}|${signalType}` (the same
    *  identity fields each dot carries). Accepted dots stay emitted and
    *  gain a backing-ring sibling; rejected dots leave the emitted series
@@ -370,6 +388,8 @@ export function addChartExtras(
   if (extras.triggerBandsDots) {
     result = addTriggerBandsDots(result, extras.triggerBandsDots);
   }
+  if (extras.ivOverlay) {
+    result = addIvOverlay(result, extras.ivOverlay);
   }
   return result;
 }

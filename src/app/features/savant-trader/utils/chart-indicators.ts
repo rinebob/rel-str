@@ -42,6 +42,9 @@ export {
 export { bindTriggerBandsRequest } from './chart-indicators/trigger-bands-request';
 export type { TriggerBandsRequestStore } from './chart-indicators/trigger-bands-request';
 
+export { iv30Points, buildIvOverlayConfig } from './chart-indicators/iv-overlay';
+export { ST_IV30_OVERLAY_INDICATOR, IV30_AXIS_NAME } from './chart-indicators/iv-overlay';
+
 export { createExtrasSignals } from './chart-indicators/extras-signals';
 
 export { ST_ZONE_WINDOW_MONTHLY_INDICATOR, ST_ZONE_WINDOW_WEEKLY_INDICATOR } from './chart-indicators/base-indicators';
