@@ -47,6 +47,7 @@ module.exports = {
     '^@lifecycle/tree$': '<rootDir>/shared/lifecycle-tree.ts',
     '^@lifecycle/labels$': '<rootDir>/shared/lifecycle-labels.ts',
     '^@st/collections$': '<rootDir>/shared/st-collections.ts',
+    '^@st/dot-placement$': '<rootDir>/shared/st-dot-placement.ts',
     '^@st/ids$': '<rootDir>/shared/st-ids.ts',
     '^@st/ibs$': '<rootDir>/shared/st-ibs.ts',
     '^@st/primitives$': '<rootDir>/shared/st-primitives.ts',

@@ -43,6 +43,7 @@
       "@lifecycle/tree": ["./shared/lifecycle-tree.ts"],
       "@lifecycle/labels": ["./shared/lifecycle-labels.ts"],
       "@st/collections": ["./shared/st-collections.ts"],
+      "@st/dot-placement": ["./shared/st-dot-placement.ts"],
       "@st/ids": ["./shared/st-ids.ts"],
       "@st/ibs": ["./shared/st-ibs.ts"],
       "@st/primitives": ["./shared/st-primitives.ts"],
