@@ -41,6 +41,11 @@ export interface ChartViewportState {
   crosshairPrice: number | null;
   /** Current Y-axis viewport computed from the visible bars */
   yAxisViewport: ChartYAxisViewport | null;
+  /** #1799 — the IV overlay axis's visible-window viewport, recomputed on
+   *  every window move beside `yAxisViewport` (the price-axis fit does not
+   *  reach named axes — without this the IV axis auto-ranges the whole
+   *  dataSource once and never tracks the window). */
+  ivYAxisViewport: ChartYAxisViewport | null;
   /** Round-price ticks drawn as gridlines in log mode — the single source for
    *  both the stripLine positions and the gutter label divs. */
   logTicks: number[];
@@ -55,6 +60,7 @@ const initialState: ChartViewportState = {
   crosshairDate: null,
   crosshairPrice: null,
   yAxisViewport: null,
+  ivYAxisViewport: null,
   logTicks: [],
   lifecycle: 'initializing',
   hoveredPriceTop: null,
@@ -112,6 +118,12 @@ export const ChartViewportStore = signalStore(
     /** Set the Y-axis viewport computed from the active scale strategy */
     setYAxisViewport(viewport: ChartYAxisViewport | null): void {
       patchState(state, { yAxisViewport: viewport });
+    },
+
+    /** #1799 — set the IV overlay axis's visible-window viewport (null =
+     *  no IV data in the window → axis falls back to auto-range). */
+    setIvYAxisViewport(viewport: ChartYAxisViewport | null): void {
+      patchState(state, { ivYAxisViewport: viewport });
     },
 
     /** Set the round-price ticks for log-mode gridlines + gutter labels */

@@ -39,6 +39,9 @@ export interface SfChartStripLine {
 }
 
 export interface SfChartAxisLike {
+  /** Axis `name` — how a series's `yAxisName` joins its axis (named axes
+   *  like `iv30YAxis` live in `chart.axes`, keyed by this). */
+  name?: string;
   visibleRange?: SfChartVisibleRange;
   rect?: SfChartAxisRect;
   valueType?: 'Logarithmic' | 'Double';
@@ -57,6 +60,9 @@ export interface SfChartSeriesLike {
 export interface SfChartInstance {
   primaryXAxis?: SfChartAxisLike;
   primaryYAxis?: SfChartAxisLike;
+  /** Additional named axes (the e-axes collection — `iv30YAxis` lives
+   *  here). Imperative min/max writes follow the primaryYAxis pattern. */
+  axes?: SfChartAxisLike[];
   axisCollections?: SfChartAxisLike[];
   series?: SfChartSeriesLike[];
   rows?: { height: string }[];
