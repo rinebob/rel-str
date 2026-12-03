@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-03]
+
+### Added
+- [Indicator Library] 261-1088_SHARED-IMPL-INDICATOR-LIB: BE 2-trading-day fold + @st/two-day-bars alias (Thread #1086) — `aggregateDailyToTwoDay<T extends OhlcLike>` in shared/ mirroring the shipped FE contract (series-start anchored pairs, end-dated, trailing odd copied not aliased, volume undefined iff both sides absent); merged pairs spread `{...b}` so `barStatus`/extra fields come from the bar the pair is dated to (review remediation — `{...a}` leaked day-1's interim flag); alias registered in root+functions tsconfig + jest moduleNameMapper — the #1089 FE/BE convergence seam; specs 11/11
+- [Indicator Library] 261-1088_BE-IMPL-INDICATOR-LIB: D-vs-2D merged-family signal-count analysis (Thread #1086) — `functions/scripts/two-day-signal-count-1088.ts` runs the nightly composition (`computeIndicatorInterval` → `generateZoneSignals` uptick+zero-cross → IBS partition) on daily vs folded 2D over the prod `symbol-data` slice; match accounting + BACK_DAYS symmetric-window sensitivity + SYMBOLS/ALL/DETAIL/PROJECT envs; `computeIndicatorInterval` exported as the seam. **Result: 4,430 → 2,065 signals (−53%) at median +1 cal-day lag; ~30% pair-boundary artifacts (615 symmetric-window) — #1089 promotion greenlit on this evidence**
+- [Indicator Library] 261-1088_DOCS-INDICATOR-LIB: IMPL + CODE-REVIEW (PASS — 3 axes + second pass; 3 majors remediated in-gate: alias registration, forward-window match bias → symmetric sensitivity, `{...a}` barStatus leak → `{...b}`) + UAT (Complete, #1815 — S1–S5 automated incl. user reproduction run; S6 user-judged) + changelog
+
 ## [2026-12-02]
 
 ### Added
