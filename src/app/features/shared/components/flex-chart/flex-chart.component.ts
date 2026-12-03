@@ -60,6 +60,7 @@ import {
   ChartDataAdapter,
 } from './services/chart-data-adapter.service';
 import type { ChartDebugSnapshot, SfAxisLabelRenderArgs, SfChartInstance } from './services/chart-instance.types';
+import { IV30_AXIS_NAME } from './indicators/iv30-overlay.indicator';
 import { ChartAxisLabelService } from './services/chart-axis-label.service';
 import { ChartSyncOverlayComponent } from './components/chart-sync-overlay.component';
 
@@ -241,6 +242,10 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
   zigZagSeries = this.dataAdapter.zigZagSeries;
   anchoredVwapSeries = this.dataAdapter.anchoredVwapSeries;
   triggerBandSeries = this.dataAdapter.triggerBandSeries;
+  /** #1799 — iv30 overlay points bound to the dedicated left-side axis
+   *  (`iv30YAxis` — the right is the price axis's). */
+  ivOverlaySeries = this.dataAdapter.ivOverlaySeries;
+  readonly iv30AxisName = IV30_AXIS_NAME;
   lowerPanes = this.dataAdapter.lowerPanes;
   chartAxes = this.dataAdapter.chartAxes;
   chartRows = this.dataAdapter.chartRows;
@@ -324,8 +329,8 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
       this.dateLabelEl = native.querySelector('.crosshair-date-label');
     });
 
-    this.lifecycleFacade.connectAndActivate(this.typedChart, this.chartData, this.effectiveConfig, this.dataAdapter.computedSeries);
-    this.dataAdapter.connect(this.chartData, this.effectiveConfig);
+    this.lifecycleFacade.connectAndActivate(this.typedChart, this.chartData, this.effectiveConfig, this.dataAdapter.computedSeries, this.dataAdapter.ivOverlaySeries);
+    this.dataAdapter.connect(this.chartData, this.effectiveConfig, this.viewport.ivYAxisViewport);
     this.axisLabels.connect(this.chartData, this.effectiveConfig);
 
     // Sync incoming crosshair values (from parent input/output binding) into the store

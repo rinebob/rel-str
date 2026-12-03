@@ -1,4 +1,4 @@
-import { ChartDataAdapter } from './chart-data-adapter.service';
+import { BESPOKE_MAIN_PANE_INDICATORS, ChartDataAdapter } from './chart-data-adapter.service';
 import { CHART_PALETTES } from '@flex-chart/theme';
 import { StIndicator } from '../flex-chart.types';
 import type { FlexChartConfig, FlexChartDataset, IndicatorConfig, IndicatorPane } from '../flex-chart.types';
@@ -681,5 +681,113 @@ describe('ChartDataAdapter.anchoredVwapSeries', () => {
     const data = (s: typeof on, key: string) => s.find((x) => x.key === key)!.data;
     expect(data(off, 'line1-high-active')).toEqual(data(on, 'line1-high-active'));
     expect(data(off, 'line2-zigzag')).toEqual(data(on, 'line2-zigzag'));
+  });
+});
+
+// =============================================================================
+// ChartDataAdapter — IV30 overlay axis + series (#1799)
+// =============================================================================
+
+function makeIvConfig(points: { x: Date; y: number }[]): IndicatorConfig {
+  return {
+    id: 'st-iv30-overlay-default',
+    type: StIndicator.IV30_OVERLAY,
+    pane: 'overlay',
+    seriesType: 'line',
+    params: {},
+    options: { name: 'IV30' },
+    iv30Data: points,
+  };
+}
+
+describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
+  const data = makeBars(5); // 2026-01-01 .. 2026-01-05
+
+  it('always emits the iv30YAxis entry on the main-pane row — toggles never restructure the axes array', () => {
+    const without = setupAdapter(data, { indicators: [] }).chartAxes();
+    const withIv = setupAdapter(data, {
+      indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
+    }).chartAxes();
+    expect(without).toHaveLength(withIv.length);
+    const ivAxis = withIv[withIv.length - 1];
+    expect(ivAxis.name).toBe('iv30YAxis');
+    // Left side — opposed to the price axis, which owns the right.
+    expect(ivAxis.opposedPosition).toBe(false);
+    // Main pane is the last row — after the four lower-pane slots.
+    expect(ivAxis.rowIndex).toBe(4);
+    // No gridlines across the price pane.
+    expect(ivAxis.majorGridLines.width).toBe(0);
+    expect(ivAxis.stripLines).toEqual([]);
+  });
+
+  it('hides the axis chrome when no IV series is bound and shows it when active', () => {
+    const idle = setupAdapter(data, { indicators: [] }).chartAxes().at(-1)!;
+    expect(idle.visible).toBe(false);
+    expect(idle.labelFormat).toBe('');
+    expect(idle.lineStyle.width).toBe(0);
+
+    const active = setupAdapter(data, {
+      indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
+    }).chartAxes().at(-1)!;
+    expect(active.visible).toBe(true);
+    expect(active.labelFormat).toBe('{value}');
+    expect(active.lineStyle.width).toBe(1);
+  });
+
+  it('carries the current ivYAxisViewport fit on the axis entry — so a declarative [axes] reapply cannot stomp the imperative fit with undefined', () => {
+    const viewport = signal<{ min: number; max: number } | null>({ min: 0.2, max: 0.45 });
+    const config = signal<FlexChartConfig>({
+      indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
+    });
+    const adapter = new ChartDataAdapter();
+    adapter.connect(signal(data), config.asReadonly(), viewport.asReadonly());
+
+    const first = adapter.chartAxes();
+    expect(first.at(-1)!.minimum).toBe(0.2);
+    expect(first.at(-1)!.maximum).toBe(0.45);
+
+    // Untracked read — a viewport-only change must NOT re-emit the axes
+    // array (the per-frame fit is written imperatively by the facade).
+    viewport.set({ min: 0.1, max: 0.5 });
+    expect(adapter.chartAxes()).toBe(first);
+
+    // …but when the array DOES re-emit (e.g. a config change reapplies the
+    // input), it carries the latest fit rather than resetting to undefined.
+    config.set({ indicators: [] });
+    config.set({ indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])] });
+    const reapplied = adapter.chartAxes();
+    expect(reapplied).not.toBe(first);
+    expect(reapplied.at(-1)!.minimum).toBe(0.1);
+    expect(reapplied.at(-1)!.maximum).toBe(0.5);
+  });
+
+  it('ivOverlaySeries joins iv30Data onto bar indices with null gaps — and bypasses the price/log transform', () => {
+    const config: FlexChartConfig = {
+      logScale: true,
+      indicators: [
+        makeIvConfig([
+          { x: new Date(2026, 0, 2), y: 0.3 },
+          { x: new Date(2026, 0, 4), y: 0.5 },
+        ]),
+      ],
+    };
+    const pts = setupAdapter(data, config).ivOverlaySeries();
+    expect(pts).toEqual([
+      { index: 1, y: 0.3, date: new Date(2026, 0, 2) },
+      { index: 2, y: null, date: new Date(2026, 0, 3) },
+      { index: 3, y: 0.5, date: new Date(2026, 0, 4) },
+    ]);
+    // Log scale is on — a price-axis value would be toLogAxis'd; iv30 stays raw.
+    expect(pts[0].y).toBe(0.3);
+  });
+
+  it('is empty without an IV30_OVERLAY config and never reaches the generic main-pane render path', () => {
+    const adapter = setupAdapter(data, {
+      indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
+    });
+    expect(adapter.ivOverlaySeries().length).toBeGreaterThan(0);
+    expect(BESPOKE_MAIN_PANE_INDICATORS.has(StIndicator.IV30_OVERLAY)).toBe(true);
+    const empty = setupAdapter(data, { indicators: [] });
+    expect(empty.ivOverlaySeries()).toEqual([]);
   });
 });

@@ -10,6 +10,8 @@ import {
   buildDefaultConfig,
 } from './indicators/indicator-registry';
 import { ST_TREND_BANDS_INDICATOR } from './indicators/st-trend-bands.indicator';
+import { IV30_AXIS_NAME } from './indicators/iv30-overlay.indicator';
+import { ChartDataAdapter } from './services/chart-data-adapter.service';
 import {
   ST_TRIGGER_BANDS_INDICATOR,
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
@@ -1146,4 +1148,110 @@ describe('FlexChartComponent paging (#1802)', () => {
   });
 });
 
+describe('FlexChartComponent — IV30 overlay binding (#1799)', () => {
+  let fixture: ComponentFixture<FlexChartComponent>;
+  let component: FlexChartComponent;
+  let originalResizeObserver: unknown;
+
+  beforeAll(() => {
+    originalResizeObserver = (globalThis as Record<string, unknown>).ResizeObserver;
+    (globalThis as Record<string, unknown>).ResizeObserver = class {
+      observe = jest.fn();
+      disconnect = jest.fn();
+      unobserve = jest.fn();
+    };
+  });
+
+  afterAll(() => {
+    (globalThis as Record<string, unknown>).ResizeObserver = originalResizeObserver;
+  });
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [FlexChartComponent],
+    }).compileComponents();
+    fixture = TestBed.createComponent(FlexChartComponent);
+    component = fixture.componentRef.instance;
+  });
+
+  it('the series yAxisName and the adapter-emitted axis name can never drift apart', () => {
+    // Template pin (TEST doc): the rendered e-series binds [yAxisName] to
+    // component.iv30AxisName; the adapter's chartAxes entry must carry the
+    // same name or the series would silently orphan on the price axis.
+    fixture.componentRef.setInput('chartData', null);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    expect(component.iv30AxisName).toBe(IV30_AXIS_NAME);
+    const adapter = fixture.debugElement.injector.get(ChartDataAdapter);
+    expect(adapter.chartAxes().some((a) => a.name === component.iv30AxisName)).toBe(true);
+  });
+
+  // #1799 QA — the named IV axis gets the same visible-window fit the price
+  // axis gets: snapYAxisToVisibleRange → computeIvAxisViewport → imperative
+  // min/max write on chart.axes[name=iv30YAxis]. Without it the axis
+  // auto-ranges the whole dataSource once and never tracks the window.
+  const ivBars = Array.from({ length: 10 }, (_, i) => ({
+    date: `2026-01-${String(i + 1).padStart(2, '0')}`,
+    x: new Date(2026, 0, i + 1),
+    open: 1, high: 2, low: 0.5, close: 1.5, volume: 1,
+  }));
+  const ivCfg = () => ({
+    id: 'st-iv30-overlay-default',
+    type: StIndicator.IV30_OVERLAY,
+    pane: 'overlay' as const,
+    seriesType: 'line' as const,
+    params: {},
+    options: { name: 'IV30' },
+    iv30Data: [
+      { x: ivBars[0].x, y: 0.9 },  // outside the window — must not stretch the fit
+      { x: ivBars[5].x, y: 0.2 },
+      { x: ivBars[7].x, y: 0.4 },
+    ],
+  });
+  const fakeWithIvAxis = () => ({
+    primaryXAxis: { zoomPosition: 0.5, zoomFactor: 0.3 },
+    primaryYAxis: { visibleRange: { min: 0, max: 2, delta: 2 }, rect: { x: 0, y: 0, width: 100, height: 100 } },
+    axisCollections: [{ visibleRange: { min: 5, max: 8, delta: 3 }, rect: { x: 0, y: 0, width: 100, height: 0 } }],
+    axes: [{ name: IV30_AXIS_NAME } as { name: string; minimum?: number; maximum?: number }],
+    series: [],
+    refreshAxis: jest.fn(),
+    refreshBound: jest.fn(),
+  });
+  const bindFake = (fake: ReturnType<typeof fakeWithIvAxis>) => {
+    const facade = (component as any)['lifecycleFacade'];
+    facade['chartSignal'] = () => fake;
+    (component as any)['typedChart'] = () => fake;
+    return facade;
+  };
+
+  it('snapYAxisToVisibleRange writes the windowed IV fit onto the iv30YAxis axis', () => {
+    const fake = fakeWithIvAxis();
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars: ivBars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [ivCfg()] });
+    fixture.detectChanges();
+    const facade = bindFake(fake);
+
+    facade.snapYAxisToVisibleRange(5, 8);
+    fixture.detectChanges();
+
+    // Window points 0.2–0.4 → 3% pad = 0.006 each side.
+    expect(fake.axes[0].minimum).toBeCloseTo(0.194);
+    expect(fake.axes[0].maximum).toBeCloseTo(0.406);
+  });
+
+  it('clears the IV bounds to auto-range when the window holds no covered points', () => {
+    const fake = fakeWithIvAxis();
+    fixture.componentRef.setInput('chartData', { symbol: 'TEST', bars: ivBars, interval: 'DAILY' } as any);
+    fixture.componentRef.setInput('config', { indicators: [ivCfg()] });
+    fixture.detectChanges();
+    const facade = bindFake(fake);
+
+    facade.snapYAxisToVisibleRange(5, 8);
+    fixture.detectChanges();
+    expect(fake.axes[0].minimum).toBeCloseTo(0.194);
+
+    facade.snapYAxisToVisibleRange(8, 9); // no IV points in this window
+    fixture.detectChanges();
+    expect(fake.axes[0].minimum).toBeUndefined();
+    expect(fake.axes[0].maximum).toBeUndefined();
+  });
 });

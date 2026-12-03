@@ -261,6 +261,27 @@
           }
         }
 
+        <!-- IV30 overlay (#1799) — externally-fed series on the main pane
+             bound to the dedicated left-side axis `iv30YAxis` (the right
+             is the price axis's). Nulls are
+             real iv30-absent days → rendered as gaps, never zeros. Values
+             bypass the price/log transform: they live on their own scale. -->
+        @if (ivOverlaySeries().length > 0) {
+          <e-series
+            [dataSource]="ivOverlaySeries()"
+            type="Line"
+            xName="index"
+            yName="y"
+            [yAxisName]="iv30AxisName"
+            name="IV30"
+            [fill]="palette().seriesLine"
+            [width]="2"
+            [emptyPointSettings]="{ mode: 'Gap' }"
+            [enableTooltip]="true"
+            [animation]="noAnimation">
+          </e-series>
+        }
+
         <!-- Dynamic lower panes -->
         @for (pane of lowerPanes(); track pane.id) {
           @for (indicator of pane.series; track indicator.id) {

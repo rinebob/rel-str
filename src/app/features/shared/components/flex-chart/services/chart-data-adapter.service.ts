@@ -1,4 +1,4 @@
-import { Injectable, Signal, computed, signal } from '@angular/core';
+import { Injectable, Signal, computed, signal, untracked } from '@angular/core';
 import type {
   FlexChartConfig,
   FlexChartDataset,
@@ -19,10 +19,17 @@ import { computeStdDevLinesSeries, type StdDevLineSeriesData } from '../indicato
 import { computeZigZagSeries, type ZigZagChartSeries } from '../indicators/st-zigzag.indicator';
 import { computeAnchoredVwapSeries, type AnchoredVwapLineSeries } from '../indicators/st-anchored-vwap.indicator';
 import { computeTriggerBandLines, type TriggerBandLine } from '../indicators/st-trigger-bands.indicator';
+import {
+  buildIvOverlayPoints,
+  IV30_AXIS_DESCRIPTOR,
+  type IvOverlayPoint,
+} from '../indicators/iv30-overlay.indicator';
 import { toLogAxis } from '@flex-chart/scale-math';
+import type { ChartYAxisViewport } from '../store/chart-viewport.store';
 
 /** Indicator types whose series are emitted by bespoke adapter computeds
- *  (trend bands, std-dev lines, zigzag, anchored VWAP, trigger bands) rather
+ *  (trend bands, std-dev lines, zigzag, anchored VWAP, trigger bands, IV30
+ *  overlay) rather
  *  than the generic `series.data` pipe. The template excludes these from the
  *  generic main-pane line loop so they are not double-drawn. */
 export const BESPOKE_MAIN_PANE_INDICATORS: ReadonlySet<IndicatorType> = new Set<IndicatorType>([
@@ -31,6 +38,7 @@ export const BESPOKE_MAIN_PANE_INDICATORS: ReadonlySet<IndicatorType> = new Set<
   StIndicator.ST_ZIGZAG,
   StIndicator.ST_ANCHORED_VWAP,
   StIndicator.ST_TRIGGER_BANDS,
+  StIndicator.IV30_OVERLAY,
 ]);
 
 export interface LowerPaneView {
@@ -53,14 +61,20 @@ export interface ChartAxisView {
   name: string;
   /** Always 'Double' — all lower-pane indicators use numeric Y values. */
   valueType: 'Double';
-  /** True — lower axes are rendered on the right side opposite the price axis. */
+  /** Lower axes render on the right (true); the main-pane IV axis takes the
+   *  default left side (false) — the price axis already owns the right. */
   opposedPosition: boolean;
-  /** Row index into `chartRows`; 0–3 for lower panes (same order as LOWER_PANE_SLOTS). */
+  /** Row index into `chartRows`; 0–3 for lower panes (same order as
+   *  LOWER_PANE_SLOTS), 4 = the main row (the IV axis lives there). */
   rowIndex: number;
   /** Y-axis minimum. Undefined lets Syncfusion auto-range; set for fixed-scale indicators. */
   minimum: number | undefined;
   /** Y-axis maximum. Undefined lets Syncfusion auto-range; set for fixed-scale indicators. */
   maximum: number | undefined;
+  /** Fully hides the axis (no chrome, no gutter) while keeping it declared —
+   *  the axes array stays structurally fixed so toggles never force a
+   *  Syncfusion reinit. Always true for lower panes (they hide via chrome). */
+  visible: boolean;
   /** Label format string; empty string hides labels on inactive (empty) panes. */
   labelFormat: string;
   /** Axis label text color — from the active chart palette. */
@@ -105,6 +119,7 @@ export class ChartDataAdapter {
    */
   private chartData: Signal<FlexChartDataset | null> = signal(null);
   private config: Signal<FlexChartConfig> = signal({ indicators: [] });
+  private ivYAxisViewport: Signal<ChartYAxisViewport | null> = signal(null);
 
   /** Price→axis-unit transform for the active scale (identity when linear).
    *  Every value bound to a primary-pane series goes through this so the
@@ -141,9 +156,11 @@ export class ChartDataAdapter {
   connect(
     chartData: Signal<FlexChartDataset | null>,
     config: Signal<FlexChartConfig>,
+    ivYAxisViewport?: Signal<ChartYAxisViewport | null>,
   ): void {
     this.chartData = chartData;
     this.config = config;
+    if (ivYAxisViewport) this.ivYAxisViewport = ivYAxisViewport;
   }
 
   /** Active theme palette — resolved from `config.appearance` (default dark). */
@@ -455,6 +472,21 @@ export class ChartDataAdapter {
     }));
   });
 
+  /** IV30 overlay points — the externally-fed `iv30` series carried on the
+   *  config's `iv30Data`, joined onto the bar index with explicit `null`
+   *  gaps (never zeros). Values are NOT price-transformed: the series binds
+   *  its own named axis (`iv30YAxis`), not the log price axis. Empty when no
+   *  IV30_OVERLAY indicator is configured or the config carries no data.
+   */
+  ivOverlaySeries = computed<IvOverlayPoint[]>(() => {
+    const data = this.chartData();
+    const cfg = this.config();
+    if (!data || data.bars.length === 0) return [];
+    const ivConfig = cfg.indicators.find((i) => i.type === StIndicator.IV30_OVERLAY);
+    if (!ivConfig?.iv30Data?.length) return [];
+    return buildIvOverlayPoints(data.bars, ivConfig.iv30Data, this.dateToIndex());
+  });
+
   /** Fixed set of lower-pane slot IDs — always emitted so Syncfusion never sees a
    *  structural axes/rows change (which triggers a full chart reinit and 3-5 second
    *  delay on indicator toggle). Panes with no active series get 0% height.
@@ -484,7 +516,7 @@ export class ChartDataAdapter {
    */
   chartAxes = computed<ChartAxisView[]>(() => {
     const palette = this.palette();
-    return this.lowerPanes().map((pane, index) => {
+    const axes = this.lowerPanes().map((pane, index) => {
       const stripLines = pane.series
         .flatMap((s) => s.config.options.referenceLines || [])
         .map((ref) => {
@@ -510,6 +542,7 @@ export class ChartDataAdapter {
         valueType: 'Double' as const,
         opposedPosition: true,
         rowIndex: index,
+        visible: true,
         minimum: pane.useFixedScale ? 0 : pane.axisMin,
         maximum: pane.useFixedScale ? 100 : pane.axisMax,
         labelFormat: pane.series.length > 0 ? '{value}' : '',
@@ -523,6 +556,37 @@ export class ChartDataAdapter {
         stripLines,
       };
     });
+
+    // #1799 — the IV30 overlay's opposed-side axis on the MAIN pane row.
+    // Always emitted (visible toggles, never the array's shape) so the IV
+    // toggle mounts/unmounts the overlay declaratively — a structural
+    // axes change would force a 3-5s Syncfusion reinit. No gridlines:
+    // they would fight the price axis's own grid across the same row.
+    const ivActive = this.ivOverlaySeries().length > 0;
+    // Untracked — per-frame viewport writes must NOT re-emit this array
+    // (the [axes] input is expensive). The lifecycle facade writes the same
+    // fit imperatively; carrying it here keeps every declarative reapply
+    // (indicator toggles, palette, data arrival) from stomping it with
+    // undefined → auto-range.
+    const ivViewport = untracked(() => this.ivYAxisViewport());
+    axes.push({
+      ...IV30_AXIS_DESCRIPTOR,
+      valueType: 'Double' as const,
+      minimum: ivViewport?.min,
+      maximum: ivViewport?.max,
+      rowIndex: this.lowerPanes().length,
+      visible: ivActive,
+      labelFormat: ivActive ? '{value}' : '',
+      labelStyle: { color: palette.axisText },
+      majorGridLines: { width: 0, color: palette.gridLine },
+      lineStyle: { width: ivActive ? 1 : 0, color: palette.axisLine },
+      crosshairTooltip: { enable: false },
+      rangePadding: 'None' as const,
+      plotOffsetTop: 8,
+      plotOffsetBottom: 8,
+      stripLines: [],
+    });
+    return axes;
   });
 
   /** Row heights for all panes — collapses inactive lower panes to 0% so they
