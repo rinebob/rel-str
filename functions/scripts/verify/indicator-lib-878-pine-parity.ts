@@ -8,7 +8,8 @@
  * variants, constant markers, debug logging, v5-only nz()), the v6
  * structure (hoisted ta.* calls — `and` short-circuits), and the
  * engine-parity contract (na warm-up, expansion-gated arming, band
- * precondition, body cross, breakout-only envelope dots ∓ 1.5*ATR).
+ * precondition, body cross, breakout-only envelope dots — band edge ×
+ * (1∓ST_DOT_OFFSET_PCT) per #1760).
  *
  * Usage:  npx tsx scripts/verify/indicator-lib-878-pine-parity.ts
  *   run from functions/ — no args, read-only, ~instant.
@@ -112,8 +113,9 @@ check('var bool state machines with plain [1] carry (v6 bools are never na)',
   && /:\s*longPullbackState\[1\]/.test(live));
 check('dots are breakout-only (no state-dot plots)',
   !/plot\([^)]*PullbackState/.test(live));
-check('ATR via ta.atr(14) (documented lookahead gap pre-bar-14)',
-  /ta\.atr\(14\)\s*\*\s*1\.5/.test(live));
+check('dot offset = fixed placement pct, not ATR (#1760 — resolves the old lookahead gap)',
+  /ST_DOT_OFFSET_PCT = 0\.03/.test(live)
+  && !/ta\.atr/.test(live));
 check('statement order: breakout -> expansion latch -> armed state',
   (() => {
     const i = (re: RegExp) => liveLines.findIndex((l) => re.test(l));
@@ -121,10 +123,9 @@ check('statement order: breakout -> expansion latch -> armed state',
     const sb = i(/shortBreakout\s*=/), se = i(/shortExpanded\s*:=/), ss = i(/shortPullbackState\s*:=/);
     return lb >= 0 && lb < le && le < ls && sb >= 0 && sb < se && se < ss;
   })());
-check('dot anchor = band ∓ 1.5*ATR',
-  /\*\s*1\.5/.test(live)
-  && /longBreakout\s*\?\s*lower\s*-/.test(live)
-  && /shortBreakout\s*\?\s*upper\s*\+/.test(live));
+check('dot anchor = band edge × (1∓ST_DOT_OFFSET_PCT)',
+  /longBreakout\s*\?\s*lower \* \(1 - ST_DOT_OFFSET_PCT\)/.test(live)
+  && /shortBreakout\s*\?\s*upper \* \(1 \+ ST_DOT_OFFSET_PCT\)/.test(live));
 check('band stepline plots with flag colouring',
   /plot\(upper,/.test(live) && /plot\(lower,/.test(live)
   && /longPullback\s*\?/.test(live) && /shortPullback\s*\?/.test(live));

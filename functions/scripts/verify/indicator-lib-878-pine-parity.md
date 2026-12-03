@@ -29,8 +29,9 @@ A `FAIL` line names the violated check. Two fix paths:
   constant-value markers, `log.*` reappearing) — remove the cruft from
   the `.pine` file.
 - **Contract drift** (warm-up, v6 boolean flags, expansion latch, band
-  precondition, crossover/crossunder, breakout-only dots, `band ∓
-  1.5*ATR` anchor, statement ordering breakout→latch→state) — either
+  precondition, crossover/crossunder, breakout-only dots, `band ×
+  (1∓ST_DOT_OFFSET_PCT)` anchor (#1760), statement ordering
+  breakout→latch→state) — either
   fix the `.pine` file to match
   `functions/src/indicators/st-trigger-bands.ts` +
   `functions/src/st-cloud-function/indicator-computation.ts`, or, if the
@@ -45,11 +46,6 @@ unreachable `if` block — the audit pins structure, not semantics.
 
 ## Known Pine divergences (documented in the .pine header, not audited)
 
-- `ta.atr(14)` is `na` through index 12 (first valid ATR at index 13,
-  the 14th bar); the engine seeds `atr[0..13]` with the hindsight
-  `mean(tr[0..13])`. A breakout before bar 13 draws a dot on the web
-  app and none in Pine — a structural lookahead gap, not fixable
-  without repaint.
 - v6 note: `nz()` has no bool overload in Pine v6 (bools can't be `na`)
   — comparisons and `ta.crossover/crossunder` on `na` history already
   yield `false`, matching the engine's null-comparison semantics. The

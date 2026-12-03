@@ -113,11 +113,21 @@ check('no IBS token in runtime assignments before the filter (filter is downstre
   })());
 
 // ---------- plots ----------
+// #1760 — dot y = fixed pct off the self-owned EMA-20 close line, with the
+// bar extreme as the pre-warmup anchor (mirrors shared/st-dot-placement.ts).
+check('dot placement line = f_ema(close, 20) at DOT_PLACEMENT_OFFSET_PCT (#1760)',
+  /DOT_PLACEMENT_LINE_PERIOD = 20/.test(live)
+  && /DOT_PLACEMENT_OFFSET_PCT = 0\.03/.test(live)
+  && /stDotLine\s*=\s*f_ema\(close, DOT_PLACEMENT_LINE_PERIOD\)/.test(live)
+  && /stDotLongY\s*=\s*na\(stDotLine\)\s*\?\s*low\s*\*\s*\(1 - DOT_PLACEMENT_OFFSET_PCT\)\s*:\s*stDotLine \* \(1 - DOT_PLACEMENT_OFFSET_PCT\)/.test(live)
+  && /stDotShortY\s*=\s*na\(stDotLine\)\s*\?\s*high \* \(1 \+ DOT_PLACEMENT_OFFSET_PCT\)\s*:\s*stDotLine \* \(1 \+ DOT_PLACEMENT_OFFSET_PCT\)/.test(live));
+check('no ATR-based dot placement remains (#1760)',
+  !/stDotOffset|ta\.atr/.test(live));
 check('emitted plots use *Emit conditions (filter applied)',
-  /plot\(stV1LongEmit \? low - stDotOffset/.test(live)
-  && /plot\(stV1ShortEmit \? high \+ stDotOffset/.test(live)
-  && /plot\(stV2LongEmit \? low - stDotOffset/.test(live)
-  && /plot\(stV2ShortEmit \? high \+ stDotOffset/.test(live));
+  /plot\(stV1LongEmit \? stDotLongY/.test(live)
+  && /plot\(stV1ShortEmit \? stDotShortY/.test(live)
+  && /plot\(stV2LongEmit \? stDotLongY/.test(live)
+  && /plot\(stV2ShortEmit \? stDotShortY/.test(live));
 check('ghost plots behind stShowSuppressed + *Supp conditions',
   (live.match(/stShowSuppressed and stV\d(?:Long|Short)Supp \?/g) ?? []).length === 4);
 check('ghost styles mirror emitted families (V1 circles / V2 cross, linewidth 2)',
@@ -159,10 +169,10 @@ for (const [v, z] of [['V1', 'stZoneV1'], ['V2', 'stZoneV2']] as const) {
     && !new RegExp(`st${v}ZeroCross(?:Long|Short)(?!\\w)\\s*=\\s*[^=]*Ibs`).test(live));
 }
 check('zero-cross emit plots use *Emit conditions',
-  /plot\(stV1ZeroCrossLongEmit \? low - stDotOffset/.test(live)
-  && /plot\(stV1ZeroCrossShortEmit \? high \+ stDotOffset/.test(live)
-  && /plot\(stV2ZeroCrossLongEmit \? low - stDotOffset/.test(live)
-  && /plot\(stV2ZeroCrossShortEmit \? high \+ stDotOffset/.test(live));
+  /plot\(stV1ZeroCrossLongEmit \? stDotLongY/.test(live)
+  && /plot\(stV1ZeroCrossShortEmit \? stDotShortY/.test(live)
+  && /plot\(stV2ZeroCrossLongEmit \? stDotLongY/.test(live)
+  && /plot\(stV2ZeroCrossShortEmit \? stDotShortY/.test(live));
 check('zero-cross ghosts behind stShowSuppressed + *Supp conditions',
   (live.match(/stShowSuppressed and stV\dZeroCross(?:Long|Short)Supp \?/g) ?? []).length === 4);
 check('zero-cross ghosts mirror emitted families (V1 circles / V2 cross, linewidth 2)',

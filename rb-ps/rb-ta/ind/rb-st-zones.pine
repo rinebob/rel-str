@@ -2,7 +2,7 @@
 // © rinebob
 
 //@version=6
-indicator("Savant Trader Zones + Signals", "ST Zones", overlay=false, timeframe="", timeframe_gaps=false)
+indicator("ST Zones + Signals", "ST Zones", overlay=false, timeframe="", timeframe_gaps=false)
 
 // Standalone Zone V1/V2 indicator. Zone crosses render in this lower pane;
 // Trend Rider signal dots render on the main price pane via force_overlay.
@@ -28,8 +28,8 @@ indicator("Savant Trader Zones + Signals", "ST Zones", overlay=false, timeframe=
 const int CTF_FAST_LENGTH = 5
 const int CTF_SLOW_LENGTH = 10
 const int HTF_MULTIPLIER = 3
-const int ATR_LENGTH = 14
-const float ZONE_DOT_ATR_MULTIPLIER = 2.5
+const int DOT_PLACEMENT_LINE_PERIOD = 20
+const float DOT_PLACEMENT_OFFSET_PCT = 0.03
 
 const string ST_ET_TZ = "America/New_York"
 
@@ -149,7 +149,14 @@ plot(stV2Row, "Zone V2 line", style=plot.style_line, linewidth=1, color=stV2Colo
 plot(stV2Row, "Zone V2 dots", style=plot.style_circles, linewidth=3, color=stV2Color)
 
 // Trend Rider signal dots: lower-pane Zone values plus main-pane markers.
-float stDotOffset = ta.atr(ATR_LENGTH) * ZONE_DOT_ATR_MULTIPLIER
+// #1760 — placement is a fixed distance off the self-owned EMA-20 close
+// midline (mirrors shared/st-dot-placement.ts): longs line×(1−PCT),
+// shorts line×(1+PCT). Pre-warmup (line na) the bar's own extreme anchors
+// at the same pct — dots never skip. f_ema carries forward on na closes,
+// exactly like the TS module.
+float stDotLine   = f_ema(close, DOT_PLACEMENT_LINE_PERIOD)
+float stDotLongY  = na(stDotLine) ? low  * (1 - DOT_PLACEMENT_OFFSET_PCT) : stDotLine * (1 - DOT_PLACEMENT_OFFSET_PCT)
+float stDotShortY = na(stDotLine) ? high * (1 + DOT_PLACEMENT_OFFSET_PCT) : stDotLine * (1 + DOT_PLACEMENT_OFFSET_PCT)
 var int stV1LongState = 0
 var int stV1ShortState = 0
 int stV1PrevZone = nz(stZoneV1[1], 0)
@@ -246,18 +253,18 @@ bool stV2ZeroCrossLongSupp = stV2ZeroCrossLong and not stIbsLongPass
 bool stV2ZeroCrossShortEmit = stV2ZeroCrossShort and stIbsShortPass
 bool stV2ZeroCrossShortSupp = stV2ZeroCrossShort and not stIbsShortPass
 
-plot(stV1LongEmit ? low - stDotOffset : na, "V1 Long", style=plot.style_circles, linewidth=3, color=color.green, force_overlay=true)
-plot(stV1ShortEmit ? high + stDotOffset : na, "V1 Short", style=plot.style_circles, linewidth=3, color=color.red, force_overlay=true)
-plot(stV2LongEmit ? low - stDotOffset : na, "V2 Long", style=plot.style_cross, linewidth=3, color=color.lime, force_overlay=true)
-plot(stV2ShortEmit ? high + stDotOffset : na, "V2 Short", style=plot.style_cross, linewidth=3, color=color.orange, force_overlay=true)
+plot(stV1LongEmit ? stDotLongY : na, "V1 Long", style=plot.style_circles, linewidth=3, color=color.green, force_overlay=true)
+plot(stV1ShortEmit ? stDotShortY : na, "V1 Short", style=plot.style_circles, linewidth=3, color=color.red, force_overlay=true)
+plot(stV2LongEmit ? stDotLongY : na, "V2 Long", style=plot.style_cross, linewidth=3, color=color.lime, force_overlay=true)
+plot(stV2ShortEmit ? stDotShortY : na, "V2 Short", style=plot.style_cross, linewidth=3, color=color.orange, force_overlay=true)
 
 // IBS-suppressed candidates — dimmed ghosts of the real markers (~35%
 // opacity matches the FE ST_SUPPRESSED_DOT_COLORS treatment; Pine plot
 // styles have no hollow/outline channel).
-plot(stShowSuppressed and stV1LongSupp ? low - stDotOffset : na, "V1 Long (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.green, 65), force_overlay=true)
-plot(stShowSuppressed and stV1ShortSupp ? high + stDotOffset : na, "V1 Short (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.red, 65), force_overlay=true)
-plot(stShowSuppressed and stV2LongSupp ? low - stDotOffset : na, "V2 Long (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.lime, 65), force_overlay=true)
-plot(stShowSuppressed and stV2ShortSupp ? high + stDotOffset : na, "V2 Short (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
+plot(stShowSuppressed and stV1LongSupp ? stDotLongY : na, "V1 Long (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.green, 65), force_overlay=true)
+plot(stShowSuppressed and stV1ShortSupp ? stDotShortY : na, "V1 Short (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.red, 65), force_overlay=true)
+plot(stShowSuppressed and stV2LongSupp ? stDotLongY : na, "V2 Long (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.lime, 65), force_overlay=true)
+plot(stShowSuppressed and stV2ShortSupp ? stDotShortY : na, "V2 Short (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
 
 // Trend Rider Zero Cross plots — early entry dots on sign flip.
 // Teal (long) and orange (short), matching the TS implementation colors exactly.
@@ -265,17 +272,17 @@ plot(stShowSuppressed and stV2ShortSupp ? high + stDotOffset : na, "V2 Short (su
 // Note: V2 short zero-cross uses the same color/style as V2 short Trend Rider — this
 // matches the TS implementation which also uses #ff9800 for both. Visual distinction
 // for zero-cross vs confirmation is primarily via the long color (teal vs green/lime).
-plot(stV1ZeroCrossLongEmit ? low - stDotOffset : na, "V1 Zero Cross Long", style=plot.style_circles, linewidth=3, color=color.rgb(0, 150, 136), force_overlay=true)
-plot(stV1ZeroCrossShortEmit ? high + stDotOffset : na, "V1 Zero Cross Short", style=plot.style_circles, linewidth=3, color=color.orange, force_overlay=true)
-plot(stV2ZeroCrossLongEmit ? low - stDotOffset : na, "V2 Zero Cross Long", style=plot.style_cross, linewidth=3, color=color.rgb(0, 150, 136), force_overlay=true)
-plot(stV2ZeroCrossShortEmit ? high + stDotOffset : na, "V2 Zero Cross Short", style=plot.style_cross, linewidth=3, color=color.orange, force_overlay=true)
+plot(stV1ZeroCrossLongEmit ? stDotLongY : na, "V1 Zero Cross Long", style=plot.style_circles, linewidth=3, color=color.rgb(0, 150, 136), force_overlay=true)
+plot(stV1ZeroCrossShortEmit ? stDotShortY : na, "V1 Zero Cross Short", style=plot.style_circles, linewidth=3, color=color.orange, force_overlay=true)
+plot(stV2ZeroCrossLongEmit ? stDotLongY : na, "V2 Zero Cross Long", style=plot.style_cross, linewidth=3, color=color.rgb(0, 150, 136), force_overlay=true)
+plot(stV2ZeroCrossShortEmit ? stDotShortY : na, "V2 Zero Cross Short", style=plot.style_cross, linewidth=3, color=color.orange, force_overlay=true)
 
 // Suppressed zero-cross ghosts — same style family, ~35% opacity.
 // Note: V2-short's orange cross ghost is pixel-identical to the V2-short
 // Trend Rider ghost — if both are suppressed on the same bar they render
 // as one overlapping marker (cosmetic only; the title is the only
 // distinction).
-plot(stShowSuppressed and stV1ZeroCrossLongSupp ? low - stDotOffset : na, "V1 Zero Cross Long (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.rgb(0, 150, 136), 65), force_overlay=true)
-plot(stShowSuppressed and stV1ZeroCrossShortSupp ? high + stDotOffset : na, "V1 Zero Cross Short (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
-plot(stShowSuppressed and stV2ZeroCrossLongSupp ? low - stDotOffset : na, "V2 Zero Cross Long (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.rgb(0, 150, 136), 65), force_overlay=true)
-plot(stShowSuppressed and stV2ZeroCrossShortSupp ? high + stDotOffset : na, "V2 Zero Cross Short (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
+plot(stShowSuppressed and stV1ZeroCrossLongSupp ? stDotLongY : na, "V1 Zero Cross Long (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.rgb(0, 150, 136), 65), force_overlay=true)
+plot(stShowSuppressed and stV1ZeroCrossShortSupp ? stDotShortY : na, "V1 Zero Cross Short (suppressed)", style=plot.style_circles, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
+plot(stShowSuppressed and stV2ZeroCrossLongSupp ? stDotLongY : na, "V2 Zero Cross Long (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.rgb(0, 150, 136), 65), force_overlay=true)
+plot(stShowSuppressed and stV2ZeroCrossShortSupp ? stDotShortY : na, "V2 Zero Cross Short (suppressed)", style=plot.style_cross, linewidth=2, color=color.new(color.orange, 65), force_overlay=true)
