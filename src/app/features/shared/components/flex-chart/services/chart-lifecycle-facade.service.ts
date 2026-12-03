@@ -5,6 +5,8 @@ import { ChartViewportStore } from '../store/chart-viewport.store';
 import { ChartYAxisViewportController } from './chart-y-axis-viewport-controller.service';
 import { fromLogAxis, nicePriceTicks, toLogAxis } from '@flex-chart/scale-math';
 import type { ChartAxisState, SfChartInstance } from './chart-instance.types';
+import { IV30_AXIS_NAME, computeIvAxisViewport } from '../indicators/iv30-overlay.indicator';
+import type { IvOverlayPoint } from '../indicators/iv30-overlay.indicator';
 
 /**
  * Wraps the Syncfusion Chart instance and centralizes every imperative
@@ -31,6 +33,9 @@ export class ChartLifecycleFacade {
   private chartData: Signal<FlexChartDataset | null> = signal(null);
   private config: Signal<FlexChartConfig> = signal({ indicators: [] });
   private computedSeries: Signal<ComputedIndicatorSeries[]> = signal([]);
+  /** #1799 — the bespoke IV overlay points (bar-index space) — the named
+   *  IV axis needs the same visible-window fit the price axis gets. */
+  private ivOverlaySeries: Signal<readonly IvOverlayPoint[]> = signal([]);
 
   /** Idempotency key for the initial-zoom effect — prevents re-applying zoom when only
    *  indicator configs change (same dataset, same interval, same zoom days).
@@ -69,11 +74,13 @@ export class ChartLifecycleFacade {
     chartData: Signal<FlexChartDataset | null>,
     config: Signal<FlexChartConfig>,
     computedSeries: Signal<ComputedIndicatorSeries[]>,
+    ivOverlaySeries: Signal<readonly IvOverlayPoint[]>,
   ): void {
     this.chartSignal = chart;
     this.chartData = chartData;
     this.config = config;
     this.computedSeries = computedSeries;
+    this.ivOverlaySeries = ivOverlaySeries;
 
     // Applies initial zoom whenever the chart becomes available, the dataset
     // changes, or the zoom range config changes. Keyed so it does not re-apply
@@ -152,12 +159,43 @@ export class ChartLifecycleFacade {
       this.snapYAxisToCurrentVisibleRange();
     });
 
+    // #1799 — refit the IV axis when the overlay series lands or changes
+    // (async `getIvMetrics` data, or the toggle flipping the series on/off):
+    // the window snaps only run on user zoom/scroll, so without this a
+    // series arriving after the initial zoom would leave the axis at
+    // auto-range over the whole dataSource. The window comes from the
+    // primaryXAxis zoom PROPS — axisCollections[0].visibleRange is stale
+    // (pre-zoom, full range) when this effect runs in the same change
+    // detection as applyInitialZoom, which was stomping the fresh fit
+    // with full-dataset extents.
+    effect(() => {
+      const chart = this.chartSignal();
+      const points = this.ivOverlaySeries();
+      const data = this.chartData();
+      if (!chart || !data || data.bars.length === 0) return;
+      const total = data.bars.length + ChartLifecycleFacade.RIGHT_MARGIN_BARS;
+      const xAxis = chart.primaryXAxis;
+      const fac = xAxis?.zoomFactor ?? 1;
+      const pos = xAxis?.zoomPosition ?? 0;
+      this.setIvViewportForRange(points, pos * total, (pos + fac) * total);
+    });
+
     // Applies Y-axis viewport changes imperatively and rebinds. This is the single
     // place where Y-axis min/max are written to the Syncfusion instance.
     effect(() => {
       const chart = this.chartSignal();
       const viewport = this.viewport.yAxisViewport();
+      const ivViewport = this.viewport.ivYAxisViewport();
       if (!chart || !viewport) return;
+
+      // #1799 — same imperative fit for the named IV axis: write the
+      // window's min/max, or clear to auto-range when the window holds no
+      // IV points (and when the overlay is off — hidden anyway).
+      const ivAxis = chart.axes?.find((a) => a.name === IV30_AXIS_NAME);
+      if (ivAxis) {
+        ivAxis.minimum = ivViewport?.min;
+        ivAxis.maximum = ivViewport?.max;
+      }
 
       if (chart.primaryYAxis) {
         chart.primaryYAxis.minimum = viewport.min;
@@ -233,7 +271,7 @@ export class ChartLifecycleFacade {
 
     const visibleStart = Math.max(0, data.bars.length - visibleCount);
     const visibleBars = data.bars.slice(visibleStart);
-    this.setYAxisViewport(!!config.logScale, visibleBars);
+    this.setYAxisViewport(!!config.logScale, visibleBars, visibleStart, data.bars.length - 1);
   }
 
   /** Snap the Y-axis to the visible bar range after zoom/scroll. */
@@ -245,7 +283,7 @@ export class ChartLifecycleFacade {
     const maxIdx = Math.min(data.bars.length - 1, Math.ceil(rangeMax));
     const visibleBars = data.bars.slice(minIdx, maxIdx + 1);
     const config = this.config();
-    this.setYAxisViewport(!!config.logScale, visibleBars);
+    this.setYAxisViewport(!!config.logScale, visibleBars, minIdx, maxIdx);
   }
 
   /** Move the X window one visible range in `direction` (#1802 chart
@@ -369,8 +407,25 @@ export class ChartLifecycleFacade {
   }
 
 
-  private setYAxisViewport(logScale: boolean, visibleBars: PriceBar[]): void {
+  private setYAxisViewport(
+    logScale: boolean,
+    visibleBars: PriceBar[],
+    minIndex: number,
+    maxIndex: number,
+  ): void {
     const viewport = this.yAxisController.computeViewport(logScale, visibleBars);
     this.viewport.setYAxisViewport(viewport);
+    this.setIvViewportForRange(this.ivOverlaySeries(), minIndex, maxIndex);
+  }
+
+  /** #1799 — compute + store the IV axis viewport for a bar-index window. */
+  private setIvViewportForRange(
+    points: readonly IvOverlayPoint[],
+    minIndex: number,
+    maxIndex: number,
+  ): void {
+    this.viewport.setIvYAxisViewport(
+      computeIvAxisViewport(points, Math.floor(minIndex), Math.ceil(maxIndex)),
+    );
   }
 }
