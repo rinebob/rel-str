@@ -41,6 +41,9 @@ import { LatestRunStore } from '../../stores/latest-run.store';
 import { OrderTicketStore } from '../../stores/order-ticket.store';
 import { ManualOrderService } from '../../services/manual-order.service';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
+import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
+import { ST_IV30_OVERLAY_INDICATOR } from '../../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
+import { BarsInterval } from '../../../../core/models/partner.types';
 import { AppRoutes } from '../../../../core/common/interfaces';
 import { ST_SYMBOLS_ROOT } from '@st/collections';
 import { NO_MEMBERSHIP } from '../../common/constants';
@@ -243,6 +246,65 @@ describe('ChartViewComponent', () => {
     fixture.detectChanges();
     expect(component.manualSymbol()).toBe('AAPL');
     expect(component.activeSymbol()).toBe('AAPL');
+  });
+
+  it('?iv=1 deep-link (#1798 row-click contract) lands with the IV overlay on', () => {
+    const toolbarState = fixture.debugElement
+      .query(By.directive(MockToolbarComponent))
+      .injector.get(ChartToolbarStateService);
+    expect(
+      toolbarState.selectedIdsByInterval()[ChartIntervalKey.DAILY].has(ST_IV30_OVERLAY_INDICATOR.id),
+    ).toBe(false);
+
+    route.queryParamMap.next(convertToParamMap({ symbol: 'qqq', iv: '1' }));
+    fixture.detectChanges();
+
+    expect(component.manualSymbol()).toBe('QQQ');
+    expect(
+      toolbarState.selectedIdsByInterval()[ChartIntervalKey.DAILY].has(ST_IV30_OVERLAY_INDICATOR.id),
+    ).toBe(true);
+  });
+
+  it('?iv=1 is set-on, not a toggle — arriving with the overlay already on leaves it on', () => {
+    const toolbarState = fixture.debugElement
+      .query(By.directive(MockToolbarComponent))
+      .injector.get(ChartToolbarStateService);
+    route.queryParamMap.next(convertToParamMap({ iv: '1' }));
+    fixture.detectChanges();
+    const dailySel = () =>
+      toolbarState.selectedIdsByInterval()[ChartIntervalKey.DAILY].has(ST_IV30_OVERLAY_INDICATOR.id);
+    expect(dailySel()).toBe(true);
+
+    // Leave the param and return — a naive toggle would flip it off.
+    route.queryParamMap.next(convertToParamMap({}));
+    fixture.detectChanges();
+    route.queryParamMap.next(convertToParamMap({ iv: '1' }));
+    fixture.detectChanges();
+    expect(dailySel()).toBe(true);
+  });
+
+  it('?iv=1 bypasses the in-scope interval filter — lands on DAILY even while a single W chart is mounted', () => {
+    // Review pin: `applyIndicatorToggle` writes only in-scope supporting
+    // intervals — in single-W layout the IV id is out of scope and a
+    // scope-routed set-on would silently no-op. The consumer calls
+    // `setIndicatorOn(DAILY)` directly instead.
+    uiState.chartLayout.set(ChartLayout.SINGLE);
+    const toolbarState = fixture.debugElement
+      .query(By.directive(MockToolbarComponent))
+      .injector.get(ChartToolbarStateService);
+    toolbarState.setInterval(BarsInterval.WEEKLY);
+    fixture.detectChanges();
+
+    route.queryParamMap.next(convertToParamMap({ iv: '1' }));
+    fixture.detectChanges();
+
+    expect(
+      toolbarState.selectedIdsByInterval()[ChartIntervalKey.DAILY].has(ST_IV30_OVERLAY_INDICATOR.id),
+    ).toBe(true);
+    // And only DAILY — W was in scope but the id is daily-only.
+    expect(
+      toolbarState.selectedIdsByInterval()[ChartIntervalKey.WEEKLY].has(ST_IV30_OVERLAY_INDICATOR.id),
+    ).toBe(false);
   });
 
   it('a param-less deep-link re-emit does not wipe an active manual symbol', () => {

@@ -24,6 +24,7 @@ import { ChartIntervalKey, StIndicator } from '../../shared/components/flex-char
 import { chartIntervalKey } from '../utils/chart-indicators';
 import { ST_INDICATOR_OPTIONS } from '../../shared/components/flex-chart/indicators/indicator-registry';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
+import { ST_IV30_OVERLAY_INDICATOR } from '../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
 import type { ZoneMarkerVisibility } from '../utils/chart-indicators';
 import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
@@ -45,6 +46,7 @@ export const ST_EXTRA_INDICATOR_OPTIONS: IndicatorOption[] = [
   ST_ZONE_WINDOW_WEEKLY_INDICATOR,
   ST_ZONE_WINDOW_MONTHLY_INDICATOR,
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
+  ST_IV30_OVERLAY_INDICATOR,
 ];
 
 /** Indicator IDs offered in the menu per interval — a superset of
@@ -59,6 +61,9 @@ export const INDICATOR_MENU_BY_INTERVAL: Record<ChartIntervalKey, string[]> = {
     ST_ZONE_WINDOW_WEEKLY_INDICATOR.id,
     StIndicator.ST_STD_DEV_LINES,
     ST_TRIGGER_BANDS_INDICATOR.id, ST_TRIGGER_BANDS_DOTS_INDICATOR.id,
+    // #1799 — daily-grain only: iv30 is a daily series; it is hidden (never
+    // offered/selectable) on W/M — the spec-pinned non-daily decision.
+    ST_IV30_OVERLAY_INDICATOR.id,
   ],
   [ChartIntervalKey.WEEKLY]: [
     StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
@@ -84,6 +89,8 @@ export const INDICATOR_MENU_BY_INTERVAL: Record<ChartIntervalKey, string[]> = {
 const OPT_IN_INDICATOR_IDS = new Set<string>([
   ST_TRIGGER_BANDS_INDICATOR.id,
   ST_TRIGGER_BANDS_DOTS_INDICATOR.id,
+  // #1799 — enabling IV fires the getIvMetrics callable; must not fetch on first paint.
+  ST_IV30_OVERLAY_INDICATOR.id,
 ]);
 
 /** Default-on selection for an interval: the allowlist minus opt-in ids. */
@@ -225,6 +232,20 @@ export class ChartToolbarStateService {
         }
       }
       return updated;
+    });
+  }
+
+  /** Scope-bypassing set-on write to one interval's selection — used by
+   *  deep-link consumers (`?iv=1`) that must land the option regardless of
+   *  which interval is mounted (`applyIndicatorToggle` only writes in-scope
+   *  supporting keys, so a same-route re-emit in single-W/M layout would
+   *  silently drop the set-on). No-op when already selected. */
+  setIndicatorOn(key: ChartIntervalKey, optionId: string): void {
+    this.selectedIdsByInterval.update((current) => {
+      if (current[key].has(optionId)) return current;
+      const next = new Set(current[key]);
+      next.add(optionId);
+      return { ...current, [key]: next };
     });
   }
 }

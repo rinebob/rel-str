@@ -10,6 +10,7 @@ import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDotClick, 
 import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
+import { IvSeriesStore } from '../../stores/iv-series.store';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { BarsInterval } from '../../../../core/models/partner.types';
@@ -22,6 +23,7 @@ import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
   ST_TRIGGER_BANDS_INDICATOR,
 } from '../../../shared/components/flex-chart/indicators/st-trigger-bands.indicator';
+import { ST_IV30_OVERLAY_INDICATOR } from '../../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
 import {
   TRIGGER_BANDS_CHART_INDICATORS,
   TRIGGER_BANDS_CHART_INTERVALS,
@@ -144,6 +146,7 @@ describe('SignalDetailComponent — log scale toggle', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: mockHistoryStore },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -523,6 +526,7 @@ describe('SignalDetailComponent — Trigger Bands promotion (#932)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -681,6 +685,7 @@ describe('SignalDetailComponent — curation dispositions (#1805)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -799,6 +804,7 @@ describe('SignalDetailComponent — hoisted toolbar state (#1255)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => undefined, loadIfNeeded: jest.fn() } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -846,5 +852,116 @@ describe('SignalDetailComponent — hoisted toolbar state (#1255)', () => {
     toolbar.intervalChange.emit(BarsInterval.MONTHLY);
     expect(toolbarState.selectedInterval()).toBe(BarsInterval.MONTHLY);
     expect(toolbarState.activeChartInterval()).toBe(BarsInterval.MONTHLY);
+  });
+});
+
+// =============================================================================
+// IV30 overlay (#1799) — opt-in menu entry on DAILY only; enabling it fires
+// one getIvMetrics per symbol via IvSeriesStore (session-cached, in-flight
+// dedupe); the series rides `iv30Data` on the overlay config. Weekly/monthly
+// never carry it — the option is never offered there (spec-pinned "hide").
+// =============================================================================
+
+describe('SignalDetailComponent — IV30 overlay (#1799)', () => {
+  let fixture: ComponentFixture<SignalDetailComponent>;
+  let component: SignalDetailComponent;
+  let toolbarState: ChartToolbarStateService;
+  let ivRows: ReturnType<typeof signal<Record<string, { date: string; iv30: number }[]>>>;
+  let ivEnsure: jest.Mock;
+
+  const mockChartStore = {
+    symbolDataVersion: signal('v1'),
+    dailyData: signal({ bars: [bar] }),
+    weeklyData: signal({ bars: [bar] }),
+    monthlyData: signal({ bars: [bar] }),
+    loading: signal(false),
+    error: signal(null),
+    clearCharts: jest.fn(),
+    loadCharts: jest.fn(),
+  };
+
+  const mockUiState = {
+    chartLayout: signal(ChartLayout.TRIPLE),
+    fullscreen: signal(false),
+    toggleChartLayout: jest.fn(),
+    toggleFullscreen: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+    ivRows = signal<Record<string, { date: string; iv30: number }[]>>({});
+    ivEnsure = jest.fn();
+    await TestBed.configureTestingModule({
+      imports: [SignalDetailComponent],
+      providers: [
+        ChartToolbarStateService,
+        { provide: ChartStore, useValue: mockChartStore },
+        { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
+        { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => undefined, loadIfNeeded: jest.fn() } },
+        {
+          provide: IvSeriesStore,
+          useValue: {
+            ensure: ivEnsure,
+            seriesFor: (symbol: string) => ivRows()[symbol],
+            statusFor: () => undefined,
+          },
+        },
+        { provide: UiStateService, useValue: mockUiState },
+      ],
+    })
+      .overrideComponent(SignalDetailComponent, {
+        remove: { imports: [FlexChartComponent, ChartToolbarComponent, SymbolListActionsComponent] },
+        add: { imports: [MockFlexChartComponent, MockChartToolbarComponent, MockSymbolListActionsComponent] },
+      })
+      .compileComponents();
+
+    toolbarState = TestBed.inject(ChartToolbarStateService);
+    fixture = TestBed.createComponent(SignalDetailComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('manualSymbol', 'QQQ');
+    fixture.componentRef.setInput('listCatalog', []);
+    fixture.detectChanges();
+  });
+
+  function chartConfigs(): FlexChartConfig[] {
+    return fixture.debugElement
+      .queryAll(By.directive(MockFlexChartComponent))
+      .map((el) => el.componentInstance.config());
+  }
+  const dailyConfig = () => chartConfigs()[2]; // template order: weekly, monthly, daily
+  const weeklyConfig = () => chartConfigs()[0];
+  const monthlyConfig = () => chartConfigs()[1];
+  const hasIv = (cfg: FlexChartConfig) =>
+    cfg.indicators.some((i) => i.type === StIndicator.IV30_OVERLAY);
+
+  it('does not fetch while the option is off', () => {
+    expect(ivEnsure).not.toHaveBeenCalled();
+    expect(hasIv(dailyConfig())).toBe(false);
+  });
+
+  it('toggling the IV option fires the ensure gate per activation — the store dedupes the callable', () => {
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]);
+    fixture.detectChanges();
+    expect(ivEnsure).toHaveBeenCalledTimes(1);
+    expect(ivEnsure).toHaveBeenCalledWith('QQQ');
+
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]); // off
+    fixture.detectChanges();
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]); // on again
+    fixture.detectChanges();
+    expect(ivEnsure).toHaveBeenCalledTimes(2); // gate re-fires; the STORE dedupes
+  });
+
+  it('lands the iv30 overlay on the daily chart config once the series resolves — never on W/M', () => {
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]);
+    ivRows.set({ QQQ: [{ date: '2026-01-02', iv30: 0.3 }] });
+    fixture.detectChanges();
+
+    const iv = dailyConfig().indicators.find((i) => i.type === StIndicator.IV30_OVERLAY);
+    expect(iv).toBeDefined();
+    expect(iv!.pane).toBe('overlay');
+    expect(iv!.iv30Data).toHaveLength(1);
+    expect(weeklyConfig().indicators.some((i) => i.type === StIndicator.IV30_OVERLAY)).toBe(false);
+    expect(monthlyConfig().indicators.some((i) => i.type === StIndicator.IV30_OVERLAY)).toBe(false);
   });
 });

@@ -11,7 +11,7 @@
  * signal dots, and ST Trend Rider dots) are computed from the chart store data and injected
  * into the base indicator list before being passed to the flex chart component.
  */
-import { Component, inject, ChangeDetectionStrategy, output, computed, signal, input, effect, viewChildren } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy, output, computed, signal, input, effect, viewChildren, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 
 
@@ -48,9 +48,12 @@ import {
   convertTriggerBandsDotMarkers,
   bindTriggerBandsRequest,
   chartIntervalKey,
+  iv30Points,
+  ST_IV30_OVERLAY_INDICATOR,
 } from '../../utils/chart-indicators';
 import type { DotDisposition } from '../../utils/chart-indicators';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
+import { IvSeriesStore } from '../../stores/iv-series.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import type { IntervalData, SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
@@ -169,6 +172,8 @@ export class SignalDetailComponent {
    *  merged toolbar and this component's charts share one source. Provided
    *  by the hosting page component. */
   readonly toolbarState = inject(ChartToolbarStateService);
+  /** Session-cached `iv30` series for the IV overlay (#1799). */
+  private readonly ivSeriesStore = inject(IvSeriesStore);
 
   // ==========================================================================
   // Enum re-exports, inputs, outputs
@@ -457,6 +462,23 @@ export class SignalDetailComponent {
   private readonly tbDailyIntervalData = computed(() => this.triggerBandsResponse()?.intervals?.daily);
   private readonly tbWeeklyIntervalData = computed(() => this.triggerBandsResponse()?.intervals?.weekly);
 
+  /** #1799 — true while the IV overlay option is enabled. The option is
+   *  only offered on DAILY (the spec-pinned non-daily decision: hide), so
+   *  the daily selection set is the whole gate. */
+  private readonly ivOverlaySelected = computed(
+    () => this.selectedIdsByInterval()[ChartIntervalKey.DAILY].has(ST_IV30_OVERLAY_INDICATOR.id),
+  );
+
+  /** Opt-in IV series fetch — one `getIvMetrics` call per symbol per
+   *  session (IvSeriesStore dedupes + caches); fires only while the
+   *  overlay is enabled, mirroring `bindTriggerBandsRequest`. */
+  private readonly ivSeriesFetchGate = effect(() => {
+    if (!this.ivOverlaySelected()) return;
+    const symbol = this.manualSymbol();
+    if (!symbol) return;
+    untracked(() => this.ivSeriesStore.ensure(symbol));
+  });
+
   /** Derived computed signals for all backend-supplied extras (HTF windows, signal dots,
    *  uptick dots). Centralised here so daily and weekly charts share the same conversions.
    *  Must be declared after `dailyIntervalData` and `weeklyIntervalData`.
@@ -495,6 +517,10 @@ export class SignalDetailComponent {
         ? convertTriggerBandsDotMarkers(this.tbDailyIntervalData())
         : undefined,
       dotDispositions: this.dotDispositions() ?? undefined,
+      // #1799 — empty points leave the config untouched; the overlay
+      // appears when the session-cached series lands (signal-driven).
+      ivOverlay: sel.has(ST_IV30_OVERLAY_INDICATOR.id)
+        ? iv30Points(this.ivSeriesStore.seriesFor(this.manualSymbol() ?? '') ?? [])
         : undefined,
     });
   });

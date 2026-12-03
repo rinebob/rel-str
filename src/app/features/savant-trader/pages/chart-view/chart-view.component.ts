@@ -48,6 +48,8 @@ import { scanPaneMeta, type ScanRowMeta } from '../../utils/scanner-rows.util';
 import { TERMINAL_TICKET_STATUSES } from '../../services/order-ticket.types';
 import { ChartViewViewportService } from '../../services/chart-view-viewport.service';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
+import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
+import { ST_IV30_OVERLAY_INDICATOR } from '../../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
 import { ManualOrderService } from '../../services/manual-order.service';
 import { UiStateService } from '../../../../core/services/ui-state.service';
 import { ChartViewToolbarComponent } from '../../components/chart-view-toolbar/chart-view-toolbar.component';
@@ -73,6 +75,7 @@ export class ChartViewComponent implements OnInit, OnDestroy {
   private readonly ticketStore = inject(OrderTicketStore);
   readonly viewportService = inject(ChartViewViewportService);
   readonly uiStateService = inject(UiStateService);
+  private readonly toolbarState = inject(ChartToolbarStateService);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
@@ -256,6 +259,27 @@ export class ChartViewComponent implements OnInit, OnDestroy {
       )
       .subscribe((sym) => {
         if (sym) this.loadManualSymbol(sym);
+      });
+
+    // #1798/#1799 — ?iv=1 (emitted by /options/iv-rank row clicks) lands with
+    // the IV overlay already on. Set-on semantics: a param re-emit while the
+    // option is on is a no-op, never a toggle-off.
+    this.route.queryParamMap
+      .pipe(
+        map((params) => params.get('iv')),
+        distinctUntilChanged(),
+        takeUntilDestroyed(this.destroyRef),
+      )
+      .subscribe((iv) => {
+        if (iv !== '1') return;
+        // Scope-bypassing set-on: `applyIndicatorToggle` only writes
+        // in-scope intervals, so in a mounted single-W/M layout it would
+        // silently drop this. iv30 is daily-grain — the DAILY set is the
+        // only correct target regardless of what is mounted.
+        this.toolbarState.setIndicatorOn(
+          ChartIntervalKey.DAILY,
+          ST_IV30_OVERLAY_INDICATOR.id,
+        );
       });
   }
 
