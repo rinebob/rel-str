@@ -139,7 +139,7 @@ describe('computeTriggerBandsIntervalData (dev port)', () => {
     }
   });
 
-  it('short fixture: breakout dot above the upper band (16 bars — exercises the ATR recursion)', () => {
+  it('short fixture: breakout dot above the upper band (16 bars — band-edge pct anchor, #1760)', () => {
     // Mirror of canonical: bodyLows 18,17,16,17,15,17,12,14,11,13,13×6;
     // bodyHighs pinned at 20. Lower band expands at t4 → pause arms at t5 →
     // short breakout at t6; the t9+ pauses re-arm but never resolve.

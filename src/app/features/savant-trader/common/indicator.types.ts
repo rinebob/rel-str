@@ -52,7 +52,7 @@ export interface DotMarker {
   d: string;
   index: number;
   direction: 'long' | 'short';
-  y: number;
+  y: number;                    // chart y-coordinate (fixed distance off the placement anchor, or DI hist with offset — #1760)
   version: 'V1' | 'V2' | 'TS' | 'TB';
   signalType: string;
   ibs?: number | null;          // signal bar's IBS (partition-attached; null when uncomputable)

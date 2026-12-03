@@ -401,3 +401,57 @@ describe('cross-surface parity (#1727)', () => {
     }
   });
 });
+
+/**
+ * #1760 — fixed-distance dot placement off the self-owned EMA-20 centerline
+ * (replaces ATR-scaled offsets whose distance from price varied bar to bar).
+ * Line available (i ≥ 19): y = line ∓ 3% — identical on every bar, including
+ * wide-range bars that used to push dots far away. Pre-warmup: the bar's own
+ * extreme anchors at the same fixed pct.
+ */
+describe('detectZoneSignalDots — fixed-distance placement (#1760)', () => {
+  // 23 bars, closes uniform 100 → line = 100 for every post-warmup index.
+  const D23 = Array.from({ length: 23 }, (_, i) => `2026-11-${String(i + 1).padStart(2, '0')}`);
+  // Upticks at idx 20 (2→3) and 22 (2→3); the 3→2 down-delta at 21 re-arms.
+  const ZONES23 = zones([...Array(20).fill(2), 3, 2, 3], D23);
+  const HTF23 = zones(Array(23).fill(1), D23);
+  // Bar 22 is deliberately wide [70,130] — under ATR its dot sat far below
+  // the tight bar's dot; fixed-distance demands both sit identically.
+  const bars23 = D23.map((d, i) => bar(d, 100, i === 22 ? 70 : 95, i === 22 ? 130 : 105));
+
+  it('both post-warmup dots sit the same distance below the line — range-independent', () => {
+    const r = detectZoneSignalDots(ZONES23, HTF23, bars23, LONG, SHORT, { now: NOW });
+    expect(r.emitted).toHaveLength(2);
+    // line = 100 at both signal indices → both dots at 100*(1−0.03) = 97.
+    expect(r.emitted[0].y).toBeCloseTo(97);
+    expect(r.emitted[1].y).toBeCloseTo(97);
+  });
+
+  it('short dots sit the same fixed distance above the line', () => {
+    const sz = zones([...Array(20).fill(-2), -3, -2, -3], D23);
+    const shtf = zones(Array(23).fill(-1), D23);
+    const r = detectZoneSignalDots(sz, shtf, bars23, LONG, SHORT, { now: NOW });
+    expect(r.emitted).toHaveLength(2);
+    expect(r.emitted[0].y).toBeCloseTo(103);
+    expect(r.emitted[1].y).toBeCloseTo(103);
+  });
+
+  it('suppressed dots share the emitted placement (same toDot path)', () => {
+    // Widen bar 22 (close stays 100 → line stays 100) so ibs ≈ 0.43 < 0.5
+    // suppresses the second uptick; its y still = 97.
+    const b = [...bars23];
+    b[22] = bar(D23[22], 100, 70, 140); // (100−70)/70 ≈ 0.43
+    const r = detectZoneSignalDots(ZONES23, HTF23, b, LONG, SHORT, { now: NOW });
+    expect(r.emitted).toHaveLength(1);
+    expect(r.suppressed).toHaveLength(1);
+    expect(r.suppressed[0].y).toBeCloseTo(97);
+  });
+
+  it('pre-warmup bars anchor to the bar extreme at the same fixed pct', () => {
+    // 4-bar fixture — all indices pre-warmup → long y = low*(1−0.03).
+    const r = detectZoneSignalDots(LONG_ZONES, LONG_HTF, barsWithSignalClose(106), LONG, SHORT, { now: NOW });
+    expect(r.emitted).toHaveLength(1);
+    expect(r.emitted[0].y).toBeCloseTo(90 * 0.97);
+    expect(r.emitted[0].y).toBeLessThan(90);
+  });
+});

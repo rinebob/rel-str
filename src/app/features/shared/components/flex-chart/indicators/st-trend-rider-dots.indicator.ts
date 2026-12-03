@@ -41,7 +41,8 @@
  * (prod surfaces consume backend `dotMarkers`, not this function):
  *   1. LTF zone data (V1 or V2) — from calculator
  *   2. Zone V2 same-timeframe data — for ST Trend Rider window open check
- *   3. LTF price bars — for dot Y placement (high/low ± ATR offset)
+ *   3. LTF price bars — for dot Y placement (fixed distance off the
+ *      shared placement centerline, @st/dot-placement — #1760)
  */
 
 import type { IndicatorOption, PriceBar } from '../flex-chart.types';
@@ -52,6 +53,7 @@ import {
   type ZoneSignalCandidate,
 } from '@st/signal-detect';
 import { partitionByIbs, type IbsBarLike, type IbsFilterContext } from '@st/signal-filter';
+import { computeDotPlacementLine, placeSignalDotY } from '@st/dot-placement';
 
 // =============================================================================
 // 1. CHART CONFIGURATION
@@ -135,51 +137,18 @@ export interface UptickDotResult {
  *  filter. Omit the whole `ibs` argument for the unfiltered candidate set. */
 export type UptickDotsIbsFilter = IbsFilterContext;
 
-/**
- * Compute a simple ATR(14) for offset sizing — the shared dot-placement
- * yardstick (zone dots BE-side use the same seed+smoothing math).
- */
-export function computeATR(bars: PriceBar[], period = 14): number[] {
-  const atr: number[] = new Array(bars.length).fill(0);
-  if (bars.length < 2) return atr;
-
-  // True range for each bar
-  const tr: number[] = [bars[0].high - bars[0].low];
-  for (let i = 1; i < bars.length; i++) {
-    const h = bars[i].high;
-    const l = bars[i].low;
-    const pc = bars[i - 1].close;
-    tr.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
-  }
-
-  // SMA seed
-  let sum = 0;
-  for (let i = 0; i < Math.min(period, tr.length); i++) sum += tr[i];
-  const seed = sum / Math.min(period, tr.length);
-  for (let i = 0; i < period && i < bars.length; i++) atr[i] = seed;
-
-  // EMA-style smoothing
-  for (let i = period; i < bars.length; i++) {
-    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
-  }
-
-  return atr;
-}
-
-export const ATR_OFFSET_MULT = 2.5;
-
-/** Shared bar lookup + ATR offset context for dot placement. */
+/** Shared bar lookup + placement-centerline context for dot placement (#1760). */
 interface DotPlacementContext {
   barMap: Map<number, { bar: PriceBar; idx: number }>;
-  atr: number[];
+  line: (number | undefined)[];
 }
 
-/** Build the bar lookup map and ATR array used by signal dot detection. */
+/** Build the bar lookup map and placement centerline used by signal dot detection. */
 function buildDotPlacementContext(bars: PriceBar[]): DotPlacementContext {
   const barMap = new Map<number, { bar: PriceBar; idx: number }>();
   bars.forEach((bar, idx) => barMap.set(bar.x.getTime(), { bar, idx }));
-  const atr = computeATR(bars);
-  return { barMap, atr };
+  const line = computeDotPlacementLine(bars);
+  return { barMap, line };
 }
 
 /**
@@ -217,8 +186,8 @@ export function detectZoneSignalDots(
     return { emitted: [], suppressed: [] };
   }
 
-  // Build bar lookup + ATR offset context
-  const { barMap, atr } = buildDotPlacementContext(ltfBars);
+  // Build bar lookup + placement-centerline context
+  const { barMap, line } = buildDotPlacementContext(ltfBars);
 
   // Shared-engine inputs: index-aligned zone + window arrays. The HTF
   // lookup keeps the legacy most-recent-HTF≤t semantics (binary search on
@@ -260,10 +229,11 @@ export function detectZoneSignalDots(
   const toDot = (c: ZoneSignalCandidate): UptickDotPoint | null => {
     const entry = barMap.get(ltfZoneData[c.index].x.getTime());
     if (!entry) return null;
-    const offset = atr[entry.idx] * ATR_OFFSET_MULT;
+    const y = placeSignalDotY(line[entry.idx], entry.bar, c.direction);
+    if (y === null) return null;
     return {
       x: entry.bar.x,
-      y: c.direction === 'long' ? entry.bar.low - offset : entry.bar.high + offset,
+      y,
       color: c.direction === 'long' ? longColor : shortColor,
     };
   };

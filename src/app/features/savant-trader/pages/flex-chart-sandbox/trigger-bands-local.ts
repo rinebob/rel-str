@@ -27,13 +27,14 @@ import {
   TRIGGER_BANDS_SIGNAL_TYPES,
   type TriggerBandsSignalType,
 } from '@flex-chart/indicator-visuals';
+import { placeSignalDotY } from '@st/dot-placement';
 
-// LENGTH and DOT_ATR_MULT intentionally mirror `ST_TRIGGER_BANDS_LENGTH`
-// and `TRIGGER_DOT_ATR_MULT` in `functions/src/indicators/st-trigger-bands.ts`
-// and `functions/src/st-cloud-function/indicator-computation.ts` — the
-// canonical constants live in `functions/`, which the app build cannot
-// import; keep these in sync. The result interface likewise mirrors the
-// backend's return shape, which is also defined in `functions/`.
+// LENGTH intentionally mirrors `ST_TRIGGER_BANDS_LENGTH` in
+// `functions/src/indicators/st-trigger-bands.ts` — the canonical constant
+// lives in `functions/`, which the app build cannot import; keep it in
+// sync. The result interface likewise mirrors the backend's return shape,
+// which is also defined in `functions/`. Dot placement is the shared
+// module (@st/dot-placement) — no mirror needed.
 const LENGTH = 3;
 
 export interface TriggerBandsLocalResult {
@@ -135,52 +136,26 @@ export function computeStTriggerBandsLocal(bars: PriceBar[]): TriggerBandsLocalR
   };
 }
 
-/** Port of the BE `computeATR` (Wilder seed) adapted to PriceBar fields. */
-function computeAtrLocal(bars: PriceBar[], period = 14): number[] {
-  const atr: number[] = new Array(bars.length).fill(0);
-  if (bars.length < 2) return atr;
-
-  const tr: number[] = [bars[0].high - bars[0].low];
-  for (let i = 1; i < bars.length; i++) {
-    const h = bars[i].high;
-    const l = bars[i].low;
-    const pc = bars[i - 1].close;
-    tr.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
-  }
-
-  let sum = 0;
-  for (let i = 0; i < Math.min(period, tr.length); i++) sum += tr[i];
-  const seed = sum / Math.min(period, tr.length);
-  for (let i = 0; i < period && i < bars.length; i++) atr[i] = seed;
-
-  for (let i = period; i < bars.length; i++) {
-    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
-  }
-
-  return atr;
-}
-
-// Same multiplier as the callable (TRIGGER_DOT_ATR_MULT) — closer to the bar
-// than the zone dots so a TB dot and a zone dot on the same bar do not overlap.
-const DOT_ATR_MULT = 1.5;
-
 /** Breakout dots only — the pullback flags already show as band colour, and
- *  dotting every flagged bar was noise. Long dots sit just below the lower
- *  band, short dots just above the upper band — outside the envelope, never
- *  inside the channel. */
+ *  dotting every flagged bar was noise. Long dots sit a fixed pct below the
+ *  lower band, short dots the same pct above the upper band — outside the
+ *  envelope, never inside the channel. Mirrors
+ *  `generateTriggerBandsDotMarkers` (#1760: band-edge anchor through the
+ *  shared fixed-distance module). */
 function generateDotMarkersLocal(points: TriggerBandsPoint[], bars: PriceBar[]): DotMarker[] {
   if (points.length === 0 || bars.length === 0) return [];
-  const atr = computeAtrLocal(bars);
   const markers: DotMarker[] = [];
   points.forEach((p, i) => {
     const bar = bars[i];
     if (!bar) return;
-    const offset = atr[i] * DOT_ATR_MULT;
-    const push = (direction: 'long' | 'short', signalType: TriggerBandsSignalType, y: number): void => {
+    const push = (direction: 'long' | 'short', signalType: TriggerBandsSignalType, anchor: number | null): void => {
+      if (anchor === null) return;
+      const y = placeSignalDotY(anchor, bar, direction);
+      if (y === null) return;
       markers.push({ d: p.d, index: i, direction, y, version: 'TB', signalType });
     };
-    if (p.longBreakout && p.lower !== null) push('long', TRIGGER_BANDS_SIGNAL_TYPES.LONG_BREAKOUT, p.lower - offset);
-    if (p.shortBreakout && p.upper !== null) push('short', TRIGGER_BANDS_SIGNAL_TYPES.SHORT_BREAKOUT, p.upper + offset);
+    if (p.longBreakout) push('long', TRIGGER_BANDS_SIGNAL_TYPES.LONG_BREAKOUT, p.lower);
+    if (p.shortBreakout) push('short', TRIGGER_BANDS_SIGNAL_TYPES.SHORT_BREAKOUT, p.upper);
   });
   return markers;
 }
