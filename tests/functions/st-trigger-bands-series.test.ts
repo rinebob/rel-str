@@ -12,10 +12,13 @@ import {
   ChartInterval,
   IndicatorFamily,
   StrategyFamily,
-  computeATR,
   computeIndicatorSeries,
   computeSymbolIndicatorSeries,
 } from '../../functions/src/st-cloud-function/indicator-computation';
+import {
+  placeSignalDotY,
+  DOT_PLACEMENT_OFFSET_PCT,
+} from '@st/dot-placement';
 import {
   DEFAULT_INDICATORS,
   DEFAULT_STRATEGIES,
@@ -161,19 +164,17 @@ describe('dotMarkers.triggerBands', () => {
     }
   });
 
-  it('pins the exact anchor: y = band ∓ 1.5×ATR (not wick-anchored)', () => {
-    const atr = computeATR(CANONICAL);
+  it('pins the exact anchor: y = band ∓ the fixed placement pct (#1760 — not wick-anchored, not ATR)', () => {
     const pts = compute(CANONICAL).intervals.daily!.indicators.triggerBands!;
     for (const m of dots()) {
-      const expected = pts[m.index].lower! - 1.5 * atr[m.index];
+      const expected = placeSignalDotY(pts[m.index].lower!, CANONICAL[m.index], 'long')!;
       assert.ok(Math.abs(m.y - expected) < 1e-9, `y=${m.y} expected≈${expected}`);
-      // The old wick anchor (bar.l - offset) would land ~1pt lower — excluded.
-      assert.notEqual(m.y, CANONICAL[m.index].l - 1.5 * atr[m.index]);
+      // The pre-#1760 ATR offset varied with range; a bar-extreme anchor is excluded.
+      assert.notEqual(m.y, CANONICAL[m.index].l * (1 - DOT_PLACEMENT_OFFSET_PCT));
     }
-    const satr = computeATR(CANONICAL_SHORT);
     const spts = compute(CANONICAL_SHORT).intervals.daily!.indicators.triggerBands!;
     for (const m of dots(CANONICAL_SHORT)) {
-      const expected = spts[m.index].upper! + 1.5 * satr[m.index];
+      const expected = placeSignalDotY(spts[m.index].upper!, CANONICAL_SHORT[m.index], 'short')!;
       assert.ok(Math.abs(m.y - expected) < 1e-9, `y=${m.y} expected≈${expected}`);
     }
   });

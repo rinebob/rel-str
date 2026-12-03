@@ -14,6 +14,7 @@ import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/s
 import type { ZoneSignalCandidate } from '@st/signal-detect';
 import { partitionByIbs } from '@st/signal-filter';
 import type { IbsFilterContext, Partitioned } from '@st/signal-filter';
+import { computeDotPlacementLine, placeSignalDotY } from '@st/dot-placement';
 import type { OHLCV } from '@st/trend-bands';
 import type { OhlcBar } from '../common/market-data-types';
 import {
@@ -41,7 +42,7 @@ export interface DotMarker {
   d: string;                    // bar date
   index: number;                // bar index in the interval's bars array
   direction: 'long' | 'short';
-  y: number;                    // chart y-coordinate (price with ATR offset, or DI hist with offset)
+  y: number;                    // chart y-coordinate (fixed distance off the placement centerline, or DI hist with offset)
   version: 'V1' | 'V2' | 'TS' | 'TB';
   signalType: string;
   ibs?: number | null;          // signal bar's IBS (partition-attached; null when uncomputable)
@@ -404,36 +405,10 @@ export function generateZoneSignals(
   };
 }
 
-export function computeATR(bars: OhlcBar[], period = 14): number[] {
-  const atr: number[] = new Array(bars.length).fill(0);
-  if (bars.length < 2) return atr;
-
-  const tr: number[] = [bars[0].h - bars[0].l];
-  for (let i = 1; i < bars.length; i++) {
-    const h = bars[i].h;
-    const l = bars[i].l;
-    const pc = bars[i - 1].c;
-    tr.push(Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc)));
-  }
-
-  let sum = 0;
-  for (let i = 0; i < Math.min(period, tr.length); i++) sum += tr[i];
-  const seed = sum / Math.min(period, tr.length);
-  for (let i = 0; i < period && i < bars.length; i++) atr[i] = seed;
-
-  for (let i = period; i < bars.length; i++) {
-    atr[i] = (atr[i - 1] * (period - 1) + tr[i]) / period;
-  }
-
-  return atr;
-}
-
-const ATR_OFFSET_MULT = 2.5;
-
 function zoneDotsFromSignals(
   signals: IndicatorSignalMarker[],
   bars: OhlcBar[],
-  atr: number[],
+  line: (number | undefined)[],
   version: 'V1' | 'V2',
 ): DotMarker[] {
   const markers: DotMarker[] = [];
@@ -441,8 +416,8 @@ function zoneDotsFromSignals(
     const idx = signal.index;
     const bar = bars[idx];
     if (!bar) continue;
-    const offset = atr[idx] * ATR_OFFSET_MULT;
-    const y = signal.direction === 'long' ? bar.l - offset : bar.h + offset;
+    const y = placeSignalDotY(line[idx], bar, signal.direction);
+    if (y === null) continue;
     markers.push({
       d: signal.d,
       index: idx,
@@ -457,18 +432,20 @@ function zoneDotsFromSignals(
 }
 
 /** Partitioned zone signals → the {emitted,suppressed} dotMarkers payload,
- *  computing ATR once per (interval, version) instead of once per set. */
-function generateZoneDotMarkers(
+ *  computing the placement centerline once per (interval, version) instead
+ *  of once per set. #1760: placement is the shared fixed-distance line
+ *  (@st/dot-placement) — not ATR. */
+export function generateZoneDotMarkers(
   sets: ZoneSignalSets,
   bars: OhlcBar[],
   version: 'V1' | 'V2',
 ): ZoneDotMarkers {
   const empty: ZoneDotMarkers = { emitted: [], suppressed: [] };
   if (bars.length === 0) return empty;
-  const atr = computeATR(bars);
+  const line = computeDotPlacementLine(bars);
   return {
-    emitted: zoneDotsFromSignals(sets.emitted, bars, atr, version),
-    suppressed: zoneDotsFromSignals(sets.suppressed, bars, atr, version),
+    emitted: zoneDotsFromSignals(sets.emitted, bars, line, version),
+    suppressed: zoneDotsFromSignals(sets.suppressed, bars, line, version),
   };
 }
 
@@ -510,27 +487,27 @@ function computeTriggerBandsSeries(bars: OhlcBar[]): TriggerBandsPoint[] {
   }));
 }
 
-// Closer to the bar than the zone dots (ATR_OFFSET_MULT) so a Trigger Bands
-// breakout dot and a zone dot on the same bar do not overlap.
-const TRIGGER_DOT_ATR_MULT = 1.5;
-
 /** Breakout dots only — the pullback flags already show as band colour, so
- *  a dot per flagged/armed bar was noise. Long dots sit just below the
- *  lower band, short dots just above the upper band — outside the
- *  envelope, never inside the channel. */
+ *  a dot per flagged/armed bar was noise. Long dots sit a fixed pct below
+ *  the lower band, short dots the same pct above the upper band — outside
+ *  the envelope, never inside the channel. #1760: the band edge is this
+ *  family's anchor (not the zone dots' midline) — a breakout dot must stay
+ *  adjacent to the band it broke; the shared placeSignalDotY still supplies
+ *  the fixed-distance math. */
 function generateTriggerBandsDotMarkers(points: TriggerBandsPoint[], bars: OhlcBar[]): DotMarker[] {
   if (points.length === 0 || bars.length === 0) return [];
-  const atr = computeATR(bars);
   const markers: DotMarker[] = [];
   points.forEach((p, i) => {
     const bar = bars[i];
     if (!bar) return;
-    const offset = atr[i] * TRIGGER_DOT_ATR_MULT;
-    const push = (direction: 'long' | 'short', signalType: TriggerBandsSignalType, y: number): void => {
+    const push = (direction: 'long' | 'short', signalType: TriggerBandsSignalType, anchor: number | null): void => {
+      if (anchor === null) return;
+      const y = placeSignalDotY(anchor, bar, direction);
+      if (y === null) return;
       markers.push({ d: p.d, index: i, direction, y, version: 'TB', signalType });
     };
-    if (p.longBreakout && p.lower !== null) push('long', TRIGGER_BANDS_SIGNAL_TYPES.LONG_BREAKOUT, p.lower - offset);
-    if (p.shortBreakout && p.upper !== null) push('short', TRIGGER_BANDS_SIGNAL_TYPES.SHORT_BREAKOUT, p.upper + offset);
+    if (p.longBreakout) push('long', TRIGGER_BANDS_SIGNAL_TYPES.LONG_BREAKOUT, p.lower);
+    if (p.shortBreakout) push('short', TRIGGER_BANDS_SIGNAL_TYPES.SHORT_BREAKOUT, p.upper);
   });
   return markers;
 }
