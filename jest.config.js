@@ -54,6 +54,7 @@ module.exports = {
     '^@st/signal-detect$': '<rootDir>/shared/st-signal-detect.ts',
     '^@st/signal-filter$': '<rootDir>/shared/st-signal-filter.ts',
     '^@st/trend-bands$': '<rootDir>/shared/st-trend-bands.ts',
+    '^@st/two-day-bars$': '<rootDir>/shared/st-two-day-bars.ts',
     '^@st/zone$': '<rootDir>/shared/st-zone.ts',
     '^@st/zone-v2$': '<rootDir>/shared/st-zone-v2.ts',
     '^@st/types$': '<rootDir>/shared/st-types.ts',

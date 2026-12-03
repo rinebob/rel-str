@@ -41,6 +41,7 @@
       "@st/signal-detect": ["../shared/st-signal-detect.ts"],
       "@st/signal-filter": ["../shared/st-signal-filter.ts"],
       "@st/trend-bands": ["../shared/st-trend-bands.ts"],
+      "@st/two-day-bars": ["../shared/st-two-day-bars.ts"],
       "@st/zone": ["../shared/st-zone.ts"],
       "@st/zone-v2": ["../shared/st-zone-v2.ts"],
       "@st/types": ["../shared/st-types.ts"],
