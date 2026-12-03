@@ -103,6 +103,7 @@ export enum StIndicator {
   ST_STD_DEV_LINES = 'st-std-dev-lines',
   ST_ZIGZAG       = 'st-zigzag',
   ST_ANCHORED_VWAP = 'st-anchored-vwap',
+  IV30_OVERLAY    = 'st-iv30-overlay',
 }
 
 /** Time-range presets offered by chart range pill groups. Numeric members
@@ -212,6 +213,11 @@ export interface IndicatorConfig {
 
   /** Callable Trigger Bands series for ST_TRIGGER_BANDS (the renderer colours it by state; no calculator exists) */
   triggerBandData?: TriggerBandPoint[];
+
+  /** Externally-supplied `iv30` series for ST_IV30_OVERLAY (#1799) — date-keyed
+   *  values on the dedicated left-side axis (raw IV decimals, never price-
+   *  transformed); no calculator exists. */
+  iv30Data?: { x: Date; y: number }[];
 }
 
 /** Pane configuration */
