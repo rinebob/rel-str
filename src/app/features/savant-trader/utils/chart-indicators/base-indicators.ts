@@ -66,9 +66,9 @@ const INDICATORS_BY_INTERVAL: Record<ChartIntervalKey, StIndicator[]> = {
   [ChartIntervalKey.DAILY]:   [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
   [ChartIntervalKey.WEEKLY]:  [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
   [ChartIntervalKey.MONTHLY]: [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
-  // Dead key — 2D is a sandbox-eval interval never produced by
-  // chartIntervalKey() here; the entry exists for Record exhaustiveness
-  // only (the sandbox supplies its own indicator list).
+  // Not yet selectable in prod — 2D is sandbox-only until #1826 wires the
+  // prod picker; the entry pre-stages the indicator list for Record
+  // exhaustiveness (#1820 contract promotion).
   [ChartIntervalKey.TWO_DAY]: [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
 };
 

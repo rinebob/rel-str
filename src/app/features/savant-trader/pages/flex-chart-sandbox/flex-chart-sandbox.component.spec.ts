@@ -265,6 +265,15 @@ describe('FlexChartSandboxComponent', () => {
     expect(chart.chartData?.interval).toBe(BarsInterval.WEEKLY);
   });
 
+  it('2D real-data dataset stamps interval TWO_DAY, never DAILY (#1820)', async () => {
+    const { fixture, chart } = await setup();
+    fixture.nativeElement.querySelector('[data-testid="interval-two-day"]').click();
+    fixture.detectChanges();
+    // The real-mode branch spreads the daily dataset — without the
+    // re-stamp every emitted payload would claim a daily row.
+    expect(chart.chartData?.interval).toBe('TWO_DAY');
+  });
+
   it('log toggle flips config.logScale on the chart (log is the default)', async () => {
     const { fixture, chart } = await setup();
     expect(chart.config?.logScale).toBe(true);

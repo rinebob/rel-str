@@ -25,7 +25,7 @@ import type { ChartDataset } from '../../../heatmap-chart/heatmap-chart.types';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
-import type { FlexChartConfig, FlexChartBarSnap, FlexChartDotClick, FlexChartPagingState, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, FlexChartBarSnap, FlexChartDotClick, FlexChartInterval, FlexChartPagingState, IndicatorConfig, PriceBar, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
 import {
@@ -246,7 +246,7 @@ export class SignalDetailComponent {
    *  `chartData().interval` — stamped on the payload — so the map and
    *  `activeChart()` can never disagree on which chart the bounds
    *  describe. */
-  private readonly pagingStates = signal<Partial<Record<BarsInterval, FlexChartPagingState>>>({});
+  private readonly pagingStates = signal<Partial<Record<FlexChartInterval, FlexChartPagingState>>>({});
 
   /** Bounds of the chart the pager acts on — single layout's one chart,
    *  or the active cell's chart in triple (see `pager` input doc). */

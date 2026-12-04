@@ -53,7 +53,7 @@ import type {
   IndicatorParamDef,
   PriceBar,
 } from '../../../shared/components/flex-chart/flex-chart.types';
-import { ChartIntervalKey, StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
+import { ChartIntervalKey, FlexChartInterval, StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import type { ChartDebugSnapshot } from '../../../shared/components/flex-chart/services/chart-instance.types';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import {
@@ -106,18 +106,15 @@ const TWO_YEAR_BARS: Record<ChartIntervalKey, number> = {
   [ChartIntervalKey.TWO_DAY]: 252,
 };
 
-const INTERVAL_TO_BARS: Record<ChartIntervalKey, BarsInterval> = {
+const INTERVAL_TO_BARS: Record<ChartIntervalKey, FlexChartInterval> = {
   [ChartIntervalKey.DAILY]: BarsInterval.DAILY,
   [ChartIntervalKey.WEEKLY]: BarsInterval.WEEKLY,
   [ChartIntervalKey.MONTHLY]: BarsInterval.MONTHLY,
-  // No BarsInterval counterpart — dataset.interval stamps the chart's
-  // memo key AND every emitted payload (dotClick/barSnap/pagingState
-  // carry `interval`). DAILY is the honest label here: 2D bars are
-  // end-dated to real trading days, so a host joining on daily grain
-  // resolves a real bar. Inert in the sandbox — nothing binds those
-  // outputs. #1089 must decide whether BarsInterval gets a 2D member
-  // or the emitters widen to a chart-level interval type.
-  [ChartIntervalKey.TWO_DAY]: BarsInterval.DAILY,
+  // #1820 decision: BarsInterval stays data-source-pure (stored
+  // symbol-data intervals); the emitters widen to FlexChartInterval and
+  // 2D stamps 'TWO_DAY' honestly — hosts gating on DAILY must not
+  // resolve a pair-bar as a daily row.
+  [ChartIntervalKey.TWO_DAY]: 'TWO_DAY',
 };
 
 @Component({
@@ -301,7 +298,9 @@ export class FlexChartSandboxComponent implements OnDestroy {
       case ChartIntervalKey.MONTHLY: return this.chartStore.monthlyData();
       case ChartIntervalKey.TWO_DAY: {
         const daily = this.chartStore.dailyData();
-        return daily ? { ...daily, bars: this.twoDayBars() } : null;
+        // `...daily` carries interval: DAILY — re-stamp 'TWO_DAY' or every
+        // emitted payload claims a daily row for a pair-bar (#1820).
+        return daily ? { ...daily, interval: 'TWO_DAY', bars: this.twoDayBars() } : null;
       }
       default: return this.chartStore.dailyData();
     }

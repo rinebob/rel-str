@@ -20,10 +20,17 @@ export interface PriceBar {
   volume?: number;
 }
 
+/** Chart-level data interval: the data-source `BarsInterval` plus `'TWO_DAY'`,
+ *  the client-side fold of daily bars (#1820). `TWO_DAY` has no backend or
+ *  storage counterpart — 2D bars are computed in memory from daily bars.
+ *  Payload stamps carry it so a 2D chart is never confused with a daily
+ *  chart by hosts gating on `BarsInterval.DAILY`. */
+export type FlexChartInterval = BarsInterval | 'TWO_DAY';
+
 /** Chart dataset */
 export interface FlexChartDataset {
   symbol: string;
-  interval: BarsInterval;
+  interval: FlexChartInterval;
   bars: PriceBar[];
 }
 
@@ -33,7 +40,7 @@ export interface FlexChartDataset {
 export interface FlexChartBarSnap {
   index: number;
   date: string;
-  interval: BarsInterval;
+  interval: FlexChartInterval;
 }
 
 /** Scatter-dot click emitted by `dotClick` — the Syncfusion rendered-series
@@ -47,9 +54,11 @@ export interface FlexChartDotClick {
   datum: unknown;
   /** The emitting chart's data interval — hosts whose click targets are
    *  daily-grain (occurrence rows) gate on `BarsInterval.DAILY` since a
-   *  W/M dot's bar date can't join a daily row. Emission is gated on a
+   *  W/M dot's bar date can't join a daily row. A `'TWO_DAY'` stamp marks
+   *  a client-folded chart (2D bar dates are real trading days, but the
+   *  emitted bar is a pair, not a daily row). Emission is gated on a
    *  live dataset, so this is always the real interval. */
-  interval: BarsInterval;
+  interval: FlexChartInterval;
   /** #1805 — whether Shift was held at mousedown. Syncfusion's
    *  `IMouseEventArgs` carries no modifiers, so the component snapshots
    *  the native event's `shiftKey` on mousedown (which always precedes
@@ -84,7 +93,7 @@ export interface FlexChartPager {
 export interface FlexChartPagingState {
   canBack: boolean;
   canForward: boolean;
-  interval?: BarsInterval;
+  interval?: FlexChartInterval;
 }
 
 /** ST indicator type enum — single source of truth for all ST indicator type strings */
@@ -115,8 +124,9 @@ export enum ChartIntervalKey {
   DAILY   = 'daily',
   WEEKLY  = 'weekly',
   MONTHLY = 'monthly',
-  /** Rolling 2-trading-day bars aggregated client-side from daily bars.
-   *  No BarsInterval/backend counterpart — sandbox evaluation only. */
+  /** Rolling 2-trading-day bars folded client-side from daily bars.
+   *  No `BarsInterval`/backend counterpart — payloads stamp `'TWO_DAY'`
+   *  (`FlexChartInterval`). Production promotion: #1089 / #1826. */
   TWO_DAY = 'two-day',
 }
 

@@ -75,8 +75,8 @@ export const INDICATOR_MENU_BY_INTERVAL: Record<ChartIntervalKey, string[]> = {
   [ChartIntervalKey.MONTHLY]: [
     StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
   ],
-  // Never selectable here (the interval switch is BarsInterval D/W/M) —
-  // present only to keep the Record exhaustive.
+  // Not selectable here yet (the interval switch is BarsInterval D/W/M
+  // until #1826 wires 2D) — present to keep the Record exhaustive.
   [ChartIntervalKey.TWO_DAY]: [
     StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
   ],
@@ -112,8 +112,8 @@ export class ChartToolbarStateService {
     [ChartIntervalKey.DAILY]:   '50',
     [ChartIntervalKey.WEEKLY]:  '50',
     [ChartIntervalKey.MONTHLY]: '50',
-    // Never selected by the interval switch (sandbox-only interval) — present
-    // to keep the Record exhaustive.
+    // Not selectable until #1826 wires the prod picker — present to keep
+    // the Record exhaustive.
     [ChartIntervalKey.TWO_DAY]: '50',
   });
   /** The interval key the range pills display/affect. Single mode renders
