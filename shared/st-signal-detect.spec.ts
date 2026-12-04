@@ -83,6 +83,17 @@ describe('detectZoneUptickCandidates', () => {
     expect(idxDir(cs)).toEqual(['1:short', '3:short']);
     expect(cs[0].signalType).toBe('W_ST_TREND_RIDER_V2_SHORT');
   });
+
+  it("'2D' produces 2D_* signal types (#1820 promotion contract)", () => {
+    const cs = detectZoneUptickCandidates([-1, -2, -1, -3], [-1, -1, -1, -1], 'V2', '2D');
+    expect(cs[0].signalType).toBe('2D_ST_TREND_RIDER_V2_SHORT');
+    const long = detectZoneUptickCandidates([0, 2, 3], [9, 1, 1], 'V1', '2D');
+    expect(long[0].signalType).toBe('2D_ST_TREND_RIDER_V1_LONG');
+    const cross = detectZoneZeroCrossCandidates([1, -1], 'V1', '2D');
+    expect(cross[0].signalType).toBe('2D_ST_TREND_RIDER_V1_SHORT');
+    const v2Long = detectZoneZeroCrossCandidates([-1, 1], 'V2', '2D');
+    expect(v2Long[0].signalType).toBe('2D_ST_TREND_RIDER_V2_LONG');
+  });
 });
 
 describe('detectZoneZeroCrossCandidates', () => {

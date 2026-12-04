@@ -20,6 +20,12 @@
 
 export type ZoneSignalDirection = 'long' | 'short';
 
+/** Timeframes the detectors can prefix signal types for. Value-identical
+ *  to `IbsTimeframe` but semantically distinct (detection naming vs IBS
+ *  availability) — kept as its own name so neither contract's widening
+ *  silently re-scopes the other (#1820). */
+export type StDetectTimeframe = 'D' | 'W' | '2D';
+
 /** A detected-but-not-yet-filtered signal. `index` addresses the caller's
  *  zone array AND the same-indexed bars array handed to partitionByIbs. */
 export interface ZoneSignalCandidate {
@@ -46,13 +52,13 @@ export interface ZoneSignalCandidate {
  * @param windowV2  - Same-timeframe zone values per bar (index-aligned;
  *                    NaN window resets state, matching historical BE truth)
  * @param version   - 'V1' or 'V2' for signal type naming
- * @param timeframe - 'D' or 'W' for signal type prefix
+ * @param timeframe - StDetectTimeframe for signal type prefix
  */
 export function detectZoneUptickCandidates(
   ltfZone: number[],
   windowV2: number[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
 ): ZoneSignalCandidate[] {
   if (ltfZone.length < 2 || windowV2.length === 0) return [];
 
@@ -136,12 +142,12 @@ export function detectZoneUptickCandidates(
  *
  * @param ltfZone   - Zone values per LTF bar (V1: -3/+3, V2: -4/+4), NaN for null
  * @param version   - 'V1' or 'V2' for signal type naming
- * @param timeframe - 'D' or 'W' for signal type prefix
+ * @param timeframe - StDetectTimeframe for signal type prefix
  */
 export function detectZoneZeroCrossCandidates(
   ltfZone: number[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
 ): ZoneSignalCandidate[] {
   if (ltfZone.length < 2) return [];
 

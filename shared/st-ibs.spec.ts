@@ -74,6 +74,14 @@ describe('computeIbs — daily availability', () => {
     expect(computeIbs(future, 'D', { now: new Date('2026-11-24T13:00:00Z') })).toBeCloseTo(0.8, 6);
   });
 
+  it("'2D' rides the same end-of-day activation rule — developing pair suppressed pre-activation (#1820)", () => {
+    // A 2D pair bar is end-dated on daily grain — identical semantics to 'D'.
+    expect(computeIbs(bar, '2D', { now: new Date('2026-11-24T16:59:00Z') })).toBeUndefined();
+    expect(computeIbs(bar, '2D', { now: new Date('2026-11-24T17:00:00Z') })).toBeCloseTo(0.8, 6);
+    const yesterday = { ...bar, date: '2026-11-23' };
+    expect(computeIbs(yesterday, '2D', { now: new Date('2026-11-24T13:00:00Z') })).toBeCloseTo(0.8, 6);
+  });
+
   it('honors activateAtEtMin override (10:00 ET)', () => {
     expect(
       computeIbs(bar, 'D', { now: new Date('2026-11-24T15:00:00Z'), activateAtEtMin: 600 }),

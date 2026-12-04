@@ -14,6 +14,11 @@
  * Any production 2D implementation MUST chunk identically (#1089 binding
  * note) or FE/BE charts disagree — this is the shared fold both sides
  * converge on.
+ *
+ * Conformance contract (#1820): consumers MUST fold the FULL series from
+ * its first bar — never a zoomed/truncated slice. Start-anchored pairing
+ * means two series sharing the same first bar always pair identically;
+ * a slice with different parity folds one day out of phase.
  */
 
 /** Minimal bar shape — BE `OhlcBar` ({d,o,h,l,c,v?}) satisfies it. */

@@ -43,7 +43,7 @@ describe('StSignal', () => {
 
   it('pins the status + timeframe value sets', () => {
     expect(ST_SIGNAL_STATUSES).toEqual(['INTERIM', 'CONFIRMED']);
-    expect(ST_SIGNAL_TIMEFRAMES).toEqual(['D', 'W', 'M']);
+    expect(ST_SIGNAL_TIMEFRAMES).toEqual(['D', '2D', 'W', 'M']);
   });
 
   it('serializes to JSON and round-trips intact', () => {

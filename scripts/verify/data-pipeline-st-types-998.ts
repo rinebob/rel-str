@@ -79,7 +79,7 @@ const signal: StSignal = {
   updatedAt: '2026-10-14T21:00:00Z',
 };
 check('StSignal statuses', ST_SIGNAL_STATUSES, ['INTERIM', 'CONFIRMED']);
-check('StSignal timeframes', ST_SIGNAL_TIMEFRAMES, ['D', 'W', 'M']);
+check('StSignal timeframes', ST_SIGNAL_TIMEFRAMES, ['D', '2D', 'W', 'M']);
 check(
   'StSignal required keys',
   Object.keys(signal).sort(),
@@ -241,7 +241,7 @@ const instance: StStrategyInstance = {
   symbol: 'ADPT',
   optionType: OptionType.PUT,
   side: TradeSide.SHORT,
-  phases: [{ spreadType: PositionSpreadType.CASH_SECURED_PUT, targetDelta: 0.3, dteMin: 30, dteMax: 60 }],
+  phases: [{ spreadType: PositionSpreadType.CASH_SECURED_PUT, targetDelta: -0.3, dte: 60 }],
   frequency: StrategyFrequency.DAILY,
   openTimePT: '13:00',
   exitPolicies: [],

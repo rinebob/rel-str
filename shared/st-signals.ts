@@ -12,8 +12,8 @@ import { TradeSide } from './common';
 export type StSignalStatus = 'INTERIM' | 'CONFIRMED';
 export const ST_SIGNAL_STATUSES: readonly StSignalStatus[] = ['INTERIM', 'CONFIRMED'];
 
-export type StSignalTimeframe = 'D' | 'W' | 'M';
-export const ST_SIGNAL_TIMEFRAMES: readonly StSignalTimeframe[] = ['D', 'W', 'M'];
+export type StSignalTimeframe = 'D' | '2D' | 'W' | 'M';
+export const ST_SIGNAL_TIMEFRAMES: readonly StSignalTimeframe[] = ['D', '2D', 'W', 'M'];
 
 /**
  * Normalize a legacy signal direction to TradeSide. Legacy signal entries

@@ -290,7 +290,8 @@ export interface PaperTrade extends PaperTradingDocBase {
   // created by the run-completion auto-ingest; all absent on manual trades.
   /** Signal type that fired, e.g. 'D_ST_TREND_RIDER_V1_LONG'. */
   signalType?: string;
-  /** Signal timeframe — 'D' for this thread's daily-only scope.
+  /** Signal timeframe — 'D' originally; '2D' admitted under #1820 (ingest
+   *  whitelist lands in #1825).
    *  Canonical type: StSignalTimeframe (@st/signals). */
   signalTimeframe?: StSignalTimeframe;
   /** YYYY-MM-DD bar the signal fired on (dedupe component). */

@@ -12,9 +12,9 @@
  * gate a signal on. Callers treat `undefined` as "filter not applicable"
  * and let the signal through. Completed bars always return a value.
  */
-/** Bar intervals IBS availability is defined for (IMPL doc: 'D' | 'W' only —
- *  a caller holding a wider signal timeframe must narrow explicitly). */
-export type IbsTimeframe = 'D' | 'W';
+/** Bar intervals IBS availability is defined for ('D' | '2D' | 'W' — 2D is
+ *  end-dated daily grain, so it follows the D-path activation rule). */
+export type IbsTimeframe = 'D' | '2D' | 'W';
 
 export interface IbsBar {
   high: number;
@@ -100,7 +100,7 @@ export function computeIbs(
   const activateAtEtMin = ctx.activateAtEtMin ?? DEFAULT_ACTIVATE_ET_MIN;
   const activateAtWeekday = ctx.activateAtWeekday ?? DEFAULT_ACTIVATE_WEEKDAY;
 
-  if (bar.date && timeframe === 'D') {
+  if (bar.date && (timeframe === 'D' || timeframe === '2D')) {
     const et = etParts(now);
     if (bar.date === et.date && et.minutes < activateAtEtMin) return undefined;
   } else if (bar.date && timeframe === 'W') {
