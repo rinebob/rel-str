@@ -14,7 +14,7 @@ import {
   ST_SIGNALS_ROOT,
   StSymbolProfile,
 } from '../common/st-collections';
-import type { StSignal } from '@st/signals';
+import type { StSignal, StSignalTimeframe } from '@st/signals';
 
 // Response types
 
@@ -31,7 +31,7 @@ interface SignalItem {
   barDate: string;
   marketDate: string;
   runId: string;
-  timeframe: 'D' | 'W' | 'M';
+  timeframe: StSignalTimeframe;
   direction: string;
   signalType: string;
   status: 'INTERIM' | 'CONFIRMED';
@@ -41,7 +41,7 @@ interface SignalItem {
 /** Response shape for the symbol signal history callable. */
 interface SymbolSignalHistoryResponse {
   symbol: string;
-  timeframe: 'D' | 'W' | 'M';
+  timeframe: StSignalTimeframe;
   signals: SignalItem[];
 }
 

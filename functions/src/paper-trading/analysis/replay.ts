@@ -52,6 +52,7 @@ import {
   detectAllStTrendRiderSignals,
   type ZoneSignal,
 } from '../../st-cloud-function/strategies/signal-detection';
+import type { StDetectTimeframe } from '@st/signal-detect';
 import {
   evaluateVariant,
   type VariantEvalCtx,
@@ -75,7 +76,7 @@ export interface ReplayDeps {
     windowV2: number[],
     ltfBars: OHLCV[],
     version: 'V1' | 'V2',
-    timeframe: 'D' | 'W',
+    timeframe: StDetectTimeframe,
   ): ZoneSignal[];
   /** The exit-registry evaluator — injected for the same seam proof. */
   evaluateExit(ctx: VariantEvalCtx): VariantEvalResult;
@@ -89,9 +90,11 @@ const calDays = (from: string, to: string): number =>
 const num = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null;
 
-/** 'V2L' | 'V1S' — the synthetic-id tag from a Trend Rider signal type. */
+/** 'D_V2L' | '2D_V1S' | 'W_V1L' — timeframe+card tag from a Trend Rider
+ *  signal type. Timeframe stays in the tag: a D and a 2D V1L firing on
+ *  the same barDate must not collide in the synthetic tradeId. */
 const sideTag = (signalType: string): string =>
-  signalType.replace('D_ST_TREND_RIDER_', '')
+  signalType.replace('_ST_TREND_RIDER_', '_')
     .replace('_LONG', 'L')
     .replace('_SHORT', 'S');
 

@@ -11,7 +11,7 @@ import { computeStZoneV2 } from '@st/zone-v2';
 import { computeStTrendStrength } from '../indicators/st-trend-strength';
 import { computeStTriggerBands } from '../indicators/st-trigger-bands';
 import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/signal-detect';
-import type { ZoneSignalCandidate } from '@st/signal-detect';
+import type { ZoneSignalCandidate, StDetectTimeframe } from '@st/signal-detect';
 import { partitionByIbs } from '@st/signal-filter';
 import type { IbsFilterContext, Partitioned } from '@st/signal-filter';
 import { computeDotPlacementLine, placeSignalDotY } from '@st/dot-placement';
@@ -366,7 +366,7 @@ export function generateZoneSignals(
   data: IndicatorDataPoint[],
   bars: OhlcBar[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   ibsCtx: IbsFilterContext = {},
 ): ZoneSignalSets {
   const empty: ZoneSignalSets = { emitted: [], suppressed: [] };
@@ -563,7 +563,7 @@ function attachZoneSignals(
   out: SignalIntervalData,
   data: IndicatorIntervalData,
   bars: OhlcBar[],
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   htfData: IndicatorIntervalData,
   htfKey: 'weekly' | 'monthly',
   ibsCtx?: IbsFilterContext,

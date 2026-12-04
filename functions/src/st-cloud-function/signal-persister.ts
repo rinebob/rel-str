@@ -13,6 +13,7 @@ import {
   StSignalDirection,
 } from './signals';
 import { stSignalStatusFromBarStatus } from '@st/signals';
+import type { StSignalTimeframe } from '@st/signals';
 import type { StrategyOutput } from './strategies/strategy-registry';
 
 export interface SignalPersistenceResult {
@@ -32,7 +33,7 @@ export async function persistSymbolSignals(
   runId: string,
   marketDate: string,
   results: StrategyOutput[],
-  barStatusByTimeframe?: Record<'D' | 'W' | 'M', -1 | 0 | 1 | undefined>,
+  barStatusByTimeframe?: Partial<Record<StSignalTimeframe, -1 | 0 | 1>>,
 ): Promise<SignalPersistenceResult> {
   const fired = results.filter(r => r.action);
   const entries = fired.map(r => createSignalEntry(marketDate, r, barStatusByTimeframe));
@@ -75,7 +76,7 @@ export async function persistSymbolSignals(
 function createSignalEntry(
   marketDate: string,
   result: StrategyOutput,
-  barStatusByTimeframe?: Record<'D' | 'W' | 'M', -1 | 0 | 1 | undefined>,
+  barStatusByTimeframe?: Partial<Record<StSignalTimeframe, -1 | 0 | 1>>,
 ): StSignalEntry {
   const timeframe = deriveTimeframe(result.signalType);
   const barStatus = barStatusByTimeframe?.[timeframe];
@@ -93,9 +94,10 @@ function createSignalEntry(
 }
 
 /**
- * Derive timeframe ('D' | 'W' | 'M') from signalType prefix.
+ * Derive timeframe ('D' | '2D' | 'W' | 'M') from signalType prefix.
  */
-function deriveTimeframe(signalType: string): 'D' | 'W' | 'M' {
+export function deriveTimeframe(signalType: string): StSignalTimeframe {
+  if (signalType.startsWith('2D_')) return '2D';
   if (signalType.startsWith('W_')) return 'W';
   if (signalType.startsWith('M_')) return 'M';
   return 'D';

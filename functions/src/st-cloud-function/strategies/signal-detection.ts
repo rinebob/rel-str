@@ -12,7 +12,7 @@
  * Emitted/suppressed partition: @st/signal-filter (the only emit path).
  */
 import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/signal-detect';
-import type { ZoneSignalCandidate } from '@st/signal-detect';
+import type { ZoneSignalCandidate, StDetectTimeframe } from '@st/signal-detect';
 import { partitionByIbs } from '@st/signal-filter';
 import type { IbsFilterContext, Partitioned } from '@st/signal-filter';
 import { StSignalDirection } from '../signals';
@@ -54,7 +54,7 @@ function toZoneSignal(c: Partitioned<ZoneSignalCandidate>): ZoneSignal {
  * @param ltfBars   - LTF OHLCV bars — index-aligned with ltfZone; the
  *                    partition reads the signal bar's IBS from them
  * @param version   - 'V1' or 'V2' for signal type naming
- * @param timeframe - 'D' or 'W' for signal type prefix
+ * @param timeframe - StDetectTimeframe for signal type prefix
  * @param ibs       - optional IBS filter — see detectAllStTrendRiderSignals
  */
 export function detectLastBarSignals(
@@ -62,7 +62,7 @@ export function detectLastBarSignals(
   windowV2: number[],
   ltfBars: OHLCV[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   ibs?: IbsFilterContext,
 ): ZoneSignal | null {
   if (ltfZone.length < 2 || windowV2.length === 0) return null;
@@ -88,7 +88,7 @@ export function detectLastBarSignals(
  * @param windowV2  - Same-timeframe zone values per bar
  * @param ltfBars   - LTF OHLCV bars — index-aligned with ltfZone
  * @param version   - 'V1' or 'V2' for signal type naming
- * @param timeframe - 'D' or 'W' for signal type prefix
+ * @param timeframe - StDetectTimeframe for signal type prefix
  * @param ibs       - optional IBS filter: suppresses emission on bars whose
  *                    close sits in the wrong half of the range (long needs
  *                    IBS ≥ T, short ≤ 1−T). Suppression is emission-only —
@@ -102,7 +102,7 @@ export function detectAllStTrendRiderSignals(
   windowV2: number[],
   ltfBars: OHLCV[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   ibs?: IbsFilterContext,
 ): ZoneSignal[] {
   return emitZoneSignals(detectZoneUptickCandidates(ltfZone, windowV2, version, timeframe), ltfBars, timeframe, ibs);
@@ -118,14 +118,14 @@ export function detectAllStTrendRiderSignals(
  * @param ltfZone   - Zone values per LTF bar (V1: -3/+3, V2: -4/+4), NaN for null
  * @param ltfBars   - LTF OHLCV bars — index-aligned with ltfZone
  * @param version   - 'V1' or 'V2' for signal type naming
- * @param timeframe - 'D' or 'W' for signal type prefix
+ * @param timeframe - StDetectTimeframe for signal type prefix
  * @param ibs       - optional IBS filter (same semantics as the uptick path)
  */
 export function detectAllZoneZeroCrossSignals(
   ltfZone: number[],
   ltfBars: OHLCV[],
   version: 'V1' | 'V2',
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   ibs?: IbsFilterContext,
 ): ZoneSignal[] {
   return emitZoneSignals(detectZoneZeroCrossCandidates(ltfZone, version, timeframe), ltfBars, timeframe, ibs);
@@ -139,7 +139,7 @@ export function detectAllZoneZeroCrossSignals(
 function emitZoneSignals(
   candidates: ZoneSignalCandidate[],
   ltfBars: OHLCV[],
-  timeframe: 'D' | 'W',
+  timeframe: StDetectTimeframe,
   ibs?: IbsFilterContext,
 ): ZoneSignal[] {
   return partitionByIbs(candidates, ltfBars, timeframe, ibs).emitted.map(toZoneSignal);

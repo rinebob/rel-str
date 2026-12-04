@@ -9,7 +9,7 @@
 // under functions/tsconfig but not under the jest spec tsconfig, so modules
 // that transitively reach this file must not rely on it.
 import type { FieldValue, Timestamp } from 'firebase-admin/firestore';
-import type { StSignalStatus } from '@st/signals';
+import type { StSignalStatus, StSignalTimeframe } from '@st/signals';
 
 /**
  * Signal direction — whether the signal is a long or short entry.
@@ -28,6 +28,10 @@ export enum StSignalType {
   D_ST_TREND_RIDER_V1_SHORT      = 'D_ST_TREND_RIDER_V1_SHORT',
   D_ST_TREND_RIDER_V2_LONG       = 'D_ST_TREND_RIDER_V2_LONG',
   D_ST_TREND_RIDER_V2_SHORT      = 'D_ST_TREND_RIDER_V2_SHORT',
+  TWO_D_ST_TREND_RIDER_V1_LONG   = '2D_ST_TREND_RIDER_V1_LONG',
+  TWO_D_ST_TREND_RIDER_V1_SHORT  = '2D_ST_TREND_RIDER_V1_SHORT',
+  TWO_D_ST_TREND_RIDER_V2_LONG   = '2D_ST_TREND_RIDER_V2_LONG',
+  TWO_D_ST_TREND_RIDER_V2_SHORT  = '2D_ST_TREND_RIDER_V2_SHORT',
   W_ST_TREND_RIDER_V1_LONG       = 'W_ST_TREND_RIDER_V1_LONG',
   W_ST_TREND_RIDER_V1_SHORT      = 'W_ST_TREND_RIDER_V1_SHORT',
   W_ST_TREND_RIDER_V2_LONG       = 'W_ST_TREND_RIDER_V2_LONG',
@@ -47,7 +51,7 @@ export type { StSignalStatus };
  */
 export interface StSignalEntry {
   signalType: StSignalType | string;
-  timeframe: 'D' | 'W' | 'M';
+  timeframe: StSignalTimeframe;
   direction: StSignalDirection;
   status: StSignalStatus;
   barDate: string;               // YYYY-MM-DD — the bar that triggered (doc ID)

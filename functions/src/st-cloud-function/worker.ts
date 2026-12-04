@@ -117,6 +117,9 @@ export const stProcessSymbol = onTaskDispatched<SymbolJobPayload>(
       // 7. Persist signals
       const barStatusByTimeframe = {
         D: lastDailyBarStatus,
+        // '2D' pairs are end-dated on daily grain — the pair's status is
+        // its end bar's daily status (#1820).
+        '2D': lastDailyBarStatus,
         W: lastWeeklyBarStatus,
         M: lastMonthlyBarStatus,
       };

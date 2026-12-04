@@ -160,6 +160,9 @@ export class SignalDateWriter {
         updates['lastWeeklySignalDate'] = entry.barDate;
         updates['lastWeeklySignalDirection'] = entry.direction;
       } else {
+        // '2D' lands here today (else-daily) — stamping a pair-bar onto the
+        // daily gate conflates families. #1823 must decide whether 2D
+        // occurrences may overwrite same-day D gate fields before emitting.
         updates['lastDailySignalDate'] = entry.barDate;
         updates['lastDailySignalDirection'] = entry.direction;
       }
