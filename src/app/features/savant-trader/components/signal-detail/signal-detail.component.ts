@@ -48,6 +48,7 @@ import {
   convertTriggerBandsDotMarkers,
   bindTriggerBandsRequest,
   chartIntervalKey,
+  earningsMarkerInputs,
   iv30Points,
   ST_IV30_OVERLAY_INDICATOR,
 } from '../../utils/chart-indicators';
@@ -404,9 +405,15 @@ export class SignalDetailComponent {
       : interval === BarsInterval.WEEKLY
         ? this.weeklyIndicators()
         : this.monthlyIndicators();
-    return SignalDetailComponent.tripleChartConfig(
-      interval, indicators, this.rangeBars(), this.showZoomToolbar(), this.logScale(),
-    );
+    return {
+      ...SignalDetailComponent.tripleChartConfig(
+        interval, indicators, this.rangeBars(), this.showZoomToolbar(), this.logScale(),
+      ),
+      // #1800 — tooltip infra is opt-in; enable it while the IV overlay is
+      // active (daily only — the option never exists on W/M) so the
+      // earnings-marker and IV-line labels actually render.
+      showTooltips: interval === BarsInterval.DAILY && this.ivOverlaySelected(),
+    };
   });
 
   // ==========================================================================
@@ -476,7 +483,12 @@ export class SignalDetailComponent {
     if (!this.ivOverlaySelected()) return;
     const symbol = this.manualSymbol();
     if (!symbol) return;
-    untracked(() => this.ivSeriesStore.ensure(symbol));
+    untracked(() => {
+      this.ivSeriesStore.ensure(symbol);
+      // #1800 — the earnings-marker leg rides the same opt-in gate: one
+      // `getEarningsResults` per symbol, session-cached like the IV leg.
+      this.ivSeriesStore.ensureEarnings(symbol);
+    });
   });
 
   /** Derived computed signals for all backend-supplied extras (HTF windows, signal dots,
@@ -521,6 +533,11 @@ export class SignalDetailComponent {
       // appears when the session-cached series lands (signal-driven).
       ivOverlay: sel.has(ST_IV30_OVERLAY_INDICATOR.id)
         ? iv30Points(this.ivSeriesStore.seriesFor(this.manualSymbol() ?? '') ?? [])
+        : undefined,
+      // #1800 — earnings markers ride the same gate; the converter builds
+      // the finished tooltip label (date · AM/PM · quarter) wire-side.
+      ivEarnings: sel.has(ST_IV30_OVERLAY_INDICATOR.id)
+        ? earningsMarkerInputs(this.ivSeriesStore.earningsFor(this.manualSymbol() ?? '') ?? [])
         : undefined,
     });
   });
@@ -568,12 +585,14 @@ export class SignalDetailComponent {
   // ==========================================================================
 
   /** Chart config for daily chart in triple mode */
-  chartConfigDaily = computed<FlexChartConfig>(() =>
-    SignalDetailComponent.tripleChartConfig(
+  chartConfigDaily = computed<FlexChartConfig>(() => ({
+    ...SignalDetailComponent.tripleChartConfig(
       BarsInterval.DAILY, this.dailyIndicators(), this.rangeBarsDaily(),
       this.showZoomToolbar(), this.logScale(),
-    )
-  );
+    ),
+    // #1800 — same opt-in gate as the single-mode path.
+    showTooltips: this.ivOverlaySelected(),
+  }));
 
   /** Chart config for weekly chart in triple mode */
   chartConfigWeekly = computed<FlexChartConfig>(() =>

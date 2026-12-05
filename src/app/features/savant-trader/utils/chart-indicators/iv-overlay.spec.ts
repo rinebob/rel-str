@@ -6,9 +6,12 @@ import {
   buildIvOverlayConfig,
   buildIvOverlayPoints,
   computeIvAxisViewport,
+  earningsMarkerInputs,
+  EARNINGS_MARKER_Y,
   IV30_AXIS_DESCRIPTOR,
   iv30Points,
   IV30_AXIS_NAME,
+  resolveEarningsMarkers,
   ST_IV30_OVERLAY_INDICATOR,
 } from './iv-overlay';
 import type { IvOverlayPoint } from './iv-overlay';
@@ -152,5 +155,94 @@ describe('buildIvOverlayConfig — the line-series config bound to the named axi
   it('keeps the option id so menu selection state and the config stay joined', () => {
     const cfg = buildIvOverlayConfig([]);
     expect(cfg.id).toContain(ST_IV30_OVERLAY_INDICATOR.id);
+  });
+});
+
+// =============================================================================
+// Earnings markers (#1800) — wire rows → marker inputs, inputs → bar-index
+// markers on the dedicated hidden bottom-edge axis. `am` reports mark the
+// report bar itself; `pm` reports mark the NEXT trading bar (where the
+// crush lands). A marker with no qualifying bar is skipped, never clamped.
+// =============================================================================
+
+describe('earningsMarkerInputs — wire rows to marker inputs (#1800)', () => {
+  const earn = (
+    date: string, timing: 'am' | 'pm', quarter: number | null = 4, year: number | null = 2025,
+    eps: { estimate: number | null; actual: number | null } = { estimate: 0.57, actual: 0.66 },
+  ) => ({ symbol: 'QQQ', year, quarter, eps, report: { date, timing, verified: true } });
+
+  it('maps each result to {x, timing, label} — label carries date + timing + quarter + EPS', () => {
+    const inputs = earningsMarkerInputs([earn('2026-01-28', 'pm', 4, 2025)]);
+    expect(inputs).toEqual([
+      { x: toDatePt('2026-01-28'), timing: 'pm',
+        label: '2026-01-28 · PM · Q4 2025 · EPS $0.66 (est $0.57)' },
+    ]);
+  });
+
+  it('omits the quarter suffix when year or quarter is absent — never fabricates', () => {
+    const inputs = earningsMarkerInputs([earn('2026-01-28', 'am', null, null)]);
+    expect(inputs[0].label).toBe('2026-01-28 · AM · EPS $0.66 (est $0.57)');
+  });
+
+  it('null EPS halves drop rather than printing nulls; both null → no segment', () => {
+    const [a, e, n] = earningsMarkerInputs([
+      earn('2026-01-28', 'pm', 4, 2025, { estimate: null, actual: 0.66 }),
+      earn('2026-01-29', 'am', 4, 2025, { estimate: 0.57, actual: null }),
+      earn('2026-01-30', 'am', 4, 2025, { estimate: null, actual: null }),
+    ]);
+    expect(a.label).toBe('2026-01-28 · PM · Q4 2025 · EPS $0.66');
+    expect(e.label).toBe('2026-01-29 · AM · Q4 2025 · est EPS $0.57');
+    expect(n.label).toBe('2026-01-30 · AM · Q4 2025');
+  });
+
+  it('empty results → empty inputs (no markers, no error)', () => {
+    expect(earningsMarkerInputs([])).toEqual([]);
+  });
+});
+
+describe('resolveEarningsMarkers — bar resolution + bottom-edge axis (#1800)', () => {
+  const bars = ['2026-01-26', '2026-01-27', '2026-01-28', '2026-01-29', '2026-01-30'].map(bar);
+  const inp = (d: string, timing: 'am' | 'pm') =>
+    ({ x: toDatePt(d), timing, label: `${d} · ${timing.toUpperCase()}` });
+
+  it('an am report marks the report bar itself', () => {
+    const markers = resolveEarningsMarkers(bars, [inp('2026-01-28', 'am')]);
+    expect(markers).toHaveLength(1);
+    expect(markers[0].index).toBe(2);
+    expect(markers[0].y).toBe(EARNINGS_MARKER_Y);
+    expect(markers[0].label).toContain('2026-01-28');
+  });
+
+  it('a pm report marks the NEXT trading bar — where the crush lands', () => {
+    const markers = resolveEarningsMarkers(bars, [inp('2026-01-28', 'pm')]);
+    expect(markers).toHaveLength(1);
+    expect(markers[0].index).toBe(3);
+  });
+
+  it('am on a non-bar date lands on the next available bar', () => {
+    // 2026-01-31 (Sat) has no bar → first bar after.
+    const markers = resolveEarningsMarkers(bars.concat([bar('2026-02-02')]), [inp('2026-01-31', 'am')]);
+    expect(markers[0].index).toBe(5);
+  });
+
+  it('pm on the last bar is skipped — the crush bar does not exist yet (spec-pinned decision)', () => {
+    expect(resolveEarningsMarkers(bars, [inp('2026-01-30', 'pm')])).toEqual([]);
+    // …but am on the last bar still lands.
+    expect(resolveEarningsMarkers(bars, [inp('2026-01-30', 'am')])).toHaveLength(1);
+  });
+
+  it('empty inputs → empty markers', () => {
+    expect(resolveEarningsMarkers(bars, [])).toEqual([]);
+  });
+});
+
+describe('buildIvOverlayConfig — earnings leg (#1800)', () => {
+  it('carries resolved-ready earnings inputs on the same overlay config', () => {
+    const cfg = buildIvOverlayConfig(
+      iv30Points([row('2026-01-02', 0.3)]),
+      [{ x: toDatePt('2026-01-02'), timing: 'pm', label: 'x' }],
+    );
+    expect(cfg.earningsData).toHaveLength(1);
+    expect(cfg.iv30Data).toHaveLength(1);
   });
 });

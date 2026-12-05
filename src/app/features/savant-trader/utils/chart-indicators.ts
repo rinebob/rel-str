@@ -44,6 +44,7 @@ export type { TriggerBandsRequestStore } from './chart-indicators/trigger-bands-
 
 export { iv30Points, buildIvOverlayConfig } from './chart-indicators/iv-overlay';
 export { ST_IV30_OVERLAY_INDICATOR, IV30_AXIS_NAME } from './chart-indicators/iv-overlay';
+export { earningsMarkerInputs, EARNINGS_AXIS_NAME } from './chart-indicators/iv-overlay';
 
 export { createExtrasSignals } from './chart-indicators/extras-signals';
 

@@ -11,6 +11,7 @@ import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { IvSeriesStore } from '../../stores/iv-series.store';
+import type { EarningsResult } from '../../../../core/robinhood-mcp/types/robinhood-mcp.types';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { BarsInterval } from '../../../../core/models/partner.types';
@@ -146,7 +147,7 @@ describe('SignalDetailComponent — log scale toggle', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: mockHistoryStore },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
-        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -526,7 +527,7 @@ describe('SignalDetailComponent — Trigger Bands promotion (#932)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
-        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -685,7 +686,7 @@ describe('SignalDetailComponent — curation dispositions (#1805)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: mockIndicatorStore },
-        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -804,7 +805,7 @@ describe('SignalDetailComponent — hoisted toolbar state (#1255)', () => {
         { provide: ChartStore, useValue: mockChartStore },
         { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
         { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => undefined, loadIfNeeded: jest.fn() } },
-        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
         { provide: UiStateService, useValue: mockUiState },
       ],
     })
@@ -867,7 +868,9 @@ describe('SignalDetailComponent — IV30 overlay (#1799)', () => {
   let component: SignalDetailComponent;
   let toolbarState: ChartToolbarStateService;
   let ivRows: ReturnType<typeof signal<Record<string, { date: string; iv30: number }[]>>>;
+  let earnRows: ReturnType<typeof signal<Record<string, EarningsResult[]>>>;
   let ivEnsure: jest.Mock;
+  let earnEnsure: jest.Mock;
 
   const mockChartStore = {
     symbolDataVersion: signal('v1'),
@@ -890,7 +893,9 @@ describe('SignalDetailComponent — IV30 overlay (#1799)', () => {
   beforeEach(async () => {
     mockUiState.chartLayout.set(ChartLayout.TRIPLE);
     ivRows = signal<Record<string, { date: string; iv30: number }[]>>({});
+    earnRows = signal<Record<string, EarningsResult[]>>({});
     ivEnsure = jest.fn();
+    earnEnsure = jest.fn();
     await TestBed.configureTestingModule({
       imports: [SignalDetailComponent],
       providers: [
@@ -904,6 +909,9 @@ describe('SignalDetailComponent — IV30 overlay (#1799)', () => {
             ensure: ivEnsure,
             seriesFor: (symbol: string) => ivRows()[symbol],
             statusFor: () => undefined,
+            ensureEarnings: earnEnsure,
+            earningsFor: (symbol: string) => earnRows()[symbol],
+            earningsStatusFor: () => undefined,
           },
         },
         { provide: UiStateService, useValue: mockUiState },
@@ -963,5 +971,41 @@ describe('SignalDetailComponent — IV30 overlay (#1799)', () => {
     expect(iv!.iv30Data).toHaveLength(1);
     expect(weeklyConfig().indicators.some((i) => i.type === StIndicator.IV30_OVERLAY)).toBe(false);
     expect(monthlyConfig().indicators.some((i) => i.type === StIndicator.IV30_OVERLAY)).toBe(false);
+  });
+
+  // #1800 — earnings markers ride the same opt-in gate and land on the
+  // same overlay config via `earningsData` (converter-built labels).
+  it('the IV gate fires ensureEarnings too — one call per activation', () => {
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]);
+    fixture.detectChanges();
+    expect(earnEnsure).toHaveBeenCalledTimes(1);
+    expect(earnEnsure).toHaveBeenCalledWith('QQQ');
+  });
+
+  it('the tooltip master switch rides the IV toggle — off by default, on while the overlay is active (#1800)', () => {
+    expect(dailyConfig().showTooltips).toBeFalsy();
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]);
+    fixture.detectChanges();
+    expect(dailyConfig().showTooltips).toBe(true);
+    expect(weeklyConfig().showTooltips).toBeFalsy();
+    expect(monthlyConfig().showTooltips).toBeFalsy();
+  });
+
+  it('earnings rows land as earningsData on the daily overlay config — date, timing, label', () => {
+    toolbarState.applyIndicatorToggle([ST_IV30_OVERLAY_INDICATOR.id]);
+    earnRows.set({
+      QQQ: [{
+        symbol: 'QQQ', year: 2025, quarter: 4,
+        eps: { estimate: 1, actual: 1 },
+        report: { date: '2026-01-28', timing: 'pm', verified: true },
+      }],
+    });
+    fixture.detectChanges();
+
+    const iv = dailyConfig().indicators.find((i) => i.type === StIndicator.IV30_OVERLAY);
+    expect(iv!.earningsData).toEqual([
+      { x: expect.any(Date), timing: 'pm',
+        label: '2026-01-28 · PM · Q4 2025 · EPS $1.00 (est $1.00)' },
+    ]);
   });
 });

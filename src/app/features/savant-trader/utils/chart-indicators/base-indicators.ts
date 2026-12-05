@@ -8,6 +8,7 @@
 import type { IndicatorConfig, IndicatorOption } from '../../../../features/shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey, StIndicator } from '../../../../features/shared/components/flex-chart/flex-chart.types';
 import { buildIvOverlayConfig } from './iv-overlay';
+import type { EarningsMarkerInput } from '../../../../features/shared/components/flex-chart/indicators/earnings-markers.indicator';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { ST_INDICATOR_OPTIONS, buildDefaultConfig } from '../../../../features/shared/components/flex-chart/indicators/indicator-registry';
 import { ST_SIGNAL_DOTS_INDICATOR } from '../../../../features/shared/components/flex-chart/indicators/st-signal-dots.indicator';
@@ -294,9 +295,10 @@ export function addSuppressedDots(
 export function addIvOverlay(
   indicators: IndicatorConfig[],
   points: { x: Date; y: number }[],
+  earnings: EarningsMarkerInput[] = [],
 ): IndicatorConfig[] {
-  if (points.length === 0) return indicators;
-  const cfg = buildIvOverlayConfig(points);
+  if (points.length === 0 && earnings.length === 0) return indicators;
+  const cfg = buildIvOverlayConfig(points, earnings);
   return [...indicators.filter(i => i.id !== cfg.id), cfg];
 }
 
@@ -333,6 +335,11 @@ export interface ChartExtras {
    *  Only the daily interval offers the option; the store's session cache
    *  means passing points never refetches. */
   ivOverlay?: { x: Date; y: number }[];
+  /** #1800 — earnings marker inputs (date + am/pm + finished tooltip
+   *  label); resolved adapter-side onto the hidden bottom-edge axis.
+   *  Rides the same overlay config — markers mount as soon as they
+   *  arrive even while the iv30 line is still loading. */
+  ivEarnings?: EarningsMarkerInput[];
   /** #1805 — curation dispositions keyed `${d}|${signalType}` (the same
    *  identity fields each dot carries). Accepted dots stay emitted and
    *  gain a backing-ring sibling; rejected dots leave the emitted series
@@ -388,8 +395,8 @@ export function addChartExtras(
   if (extras.triggerBandsDots) {
     result = addTriggerBandsDots(result, extras.triggerBandsDots);
   }
-  if (extras.ivOverlay) {
-    result = addIvOverlay(result, extras.ivOverlay);
+  if (extras.ivOverlay || extras.ivEarnings) {
+    result = addIvOverlay(result, extras.ivOverlay ?? [], extras.ivEarnings);
   }
   return result;
 }

@@ -8,7 +8,11 @@
  * change, interval change, or re-toggle. In-flight requests dedupe, so
  * the store is safe to hit from reactive gates on every computation.
  *
- * The earnings leg (`earningsFor`) is #1800's — deferred by spec.
+ * `ensureEarnings(symbol)` is the parallel one-shot leg for the earnings
+ * markers (#1800) — one `getEarningsResults` call per symbol, session
+ * cached, in-flight deduped. The client returns a Promise; the store
+ * subscribes via `from()` so the same catchError/takeUntilDestroyed
+ * discipline applies.
  */
 import { inject, DestroyRef } from '@angular/core';
 import {
@@ -18,11 +22,13 @@ import {
   patchState,
 } from '@ngrx/signals';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { catchError, of } from 'rxjs';
+import { catchError, from, of } from 'rxjs';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
 
 import { IvMetricsService } from '../services/iv-metrics.service';
+import { RobinhoodMcpClient } from '../../../core/robinhood-mcp/robinhood-mcp-client.service';
 import type { IvMetricsRow } from '@iv-metrics/contracts';
+import type { EarningsResult } from '../../../core/robinhood-mcp/types/robinhood-mcp.types';
 
 export type IvSeriesStatus = 'loading' | 'ready' | 'error';
 
@@ -30,11 +36,16 @@ export interface IvSeriesState {
   /** Session cache — rows keyed by symbol. */
   seriesBySymbol: Record<string, IvMetricsRow[]>;
   statusBySymbol: Record<string, IvSeriesStatus>;
+  /** Earnings leg (#1800) — one `getEarningsResults` per symbol. */
+  earningsBySymbol: Record<string, EarningsResult[]>;
+  earningsStatusBySymbol: Record<string, IvSeriesStatus>;
 }
 
 const initialState: IvSeriesState = {
   seriesBySymbol: {},
   statusBySymbol: {},
+  earningsBySymbol: {},
+  earningsStatusBySymbol: {},
 };
 
 /** Request window — the callable caps spans at 10y; 9.9y stays safely
@@ -55,18 +66,21 @@ export const IvSeriesStore = signalStore(
     (
       state,
       service = inject(IvMetricsService),
+      mcp = inject(RobinhoodMcpClient),
       snackBar = inject(DsToastService),
       destroyRef = inject(DestroyRef),
     ) => {
       /** Non-reactive in-flight set — dedupe must not depend on the status
        *  patch landing before the next ensure() call. */
       const inFlight = new Set<string>();
+      const earningsInFlight = new Set<string>();
+      const normSym = (symbol: string) => symbol.trim().toUpperCase();
 
       return {
         /** Fetch the symbol's full-range iv30 series once. No-op when
          *  cached or already in flight; retries after an error. */
         ensure(symbol: string): void {
-          const sym = symbol.trim().toUpperCase();
+          const sym = normSym(symbol);
           if (!sym || inFlight.has(sym) || state.seriesBySymbol()[sym]) return;
           inFlight.add(sym);
           patchState(state, {
@@ -105,11 +119,60 @@ export const IvSeriesStore = signalStore(
         /** The cached rows for a symbol — `undefined` until resolved.
          *  Reads the state signal, so consumers recompute on arrival. */
         seriesFor(symbol: string): IvMetricsRow[] | undefined {
-          return state.seriesBySymbol()[symbol.trim().toUpperCase()];
+          return state.seriesBySymbol()[normSym(symbol)];
         },
 
         statusFor(symbol: string): IvSeriesStatus | undefined {
-          return state.statusBySymbol()[symbol.trim().toUpperCase()];
+          return state.statusBySymbol()[normSym(symbol)];
+        },
+
+        /** Fetch the symbol's earnings history once — parallel leg for the
+         *  markers (#1800). Same OPT_IN contract: no fetch on first paint;
+         *  no-op when cached or in flight; retries after an error. */
+        ensureEarnings(symbol: string): void {
+          const sym = normSym(symbol);
+          if (!sym || earningsInFlight.has(sym) || state.earningsBySymbol()[sym]) return;
+          earningsInFlight.add(sym);
+          patchState(state, {
+            earningsStatusBySymbol: { ...state.earningsStatusBySymbol(), [sym]: 'loading' },
+          });
+
+          from(mcp.getEarningsResults(sym))
+            .pipe(
+              catchError(() => {
+                patchState(state, {
+                  earningsStatusBySymbol: { ...state.earningsStatusBySymbol(), [sym]: 'error' },
+                });
+                snackBar.open(
+                  `Failed to load earnings for ${sym}`,
+                  'Dismiss',
+                  { duration: 5000 },
+                );
+                return of(null);
+              }),
+              takeUntilDestroyed(destroyRef),
+            )
+            .subscribe({
+              next: (rows) => {
+                earningsInFlight.delete(sym);
+                if (rows) {
+                  patchState(state, {
+                    earningsBySymbol: { ...state.earningsBySymbol(), [sym]: rows },
+                    earningsStatusBySymbol: { ...state.earningsStatusBySymbol(), [sym]: 'ready' },
+                  });
+                }
+              },
+            });
+        },
+
+        /** The cached earnings rows for a symbol — `undefined` until
+         *  resolved. */
+        earningsFor(symbol: string): EarningsResult[] | undefined {
+          return state.earningsBySymbol()[normSym(symbol)];
+        },
+
+        earningsStatusFor(symbol: string): IvSeriesStatus | undefined {
+          return state.earningsStatusBySymbol()[normSym(symbol)];
         },
       };
     },
