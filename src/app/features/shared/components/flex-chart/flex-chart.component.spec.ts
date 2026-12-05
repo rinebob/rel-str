@@ -11,6 +11,7 @@ import {
 } from './indicators/indicator-registry';
 import { ST_TREND_BANDS_INDICATOR } from './indicators/st-trend-bands.indicator';
 import { IV30_AXIS_NAME } from './indicators/iv30-overlay.indicator';
+import { EARNINGS_AXIS_NAME } from './indicators/earnings-markers.indicator';
 import { ChartDataAdapter } from './services/chart-data-adapter.service';
 import {
   ST_TRIGGER_BANDS_INDICATOR,
@@ -1183,6 +1184,66 @@ describe('FlexChartComponent — IV30 overlay binding (#1799)', () => {
     expect(component.iv30AxisName).toBe(IV30_AXIS_NAME);
     const adapter = fixture.debugElement.injector.get(ChartDataAdapter);
     expect(adapter.chartAxes().some((a) => a.name === component.iv30AxisName)).toBe(true);
+  });
+
+  it('the earnings-marker series yAxisName and the adapter-emitted hidden axis can never drift apart (#1800)', () => {
+    fixture.componentRef.setInput('chartData', null);
+    fixture.componentRef.setInput('config', { indicators: [] });
+    expect(component.earningsAxisName).toBe(EARNINGS_AXIS_NAME);
+    const adapter = fixture.debugElement.injector.get(ChartDataAdapter);
+    const ax = adapter.chartAxes().find((a) => a.name === component.earningsAxisName);
+    expect(ax).toBeDefined();
+    expect(ax!.visible).toBe(false); // anchor only — never chrome
+  });
+
+  // QA #1834 — named-axis series bind x to the BAR INDEX, so Syncfusion's
+  // default tooltip rendered the raw index ("1651 / 0.05"). renderTooltip
+  // re-dates the header from the bound bar and formats text per series.
+  describe('tooltipRender for named-axis series (#1800 QA)', () => {
+    const tipBars = Array.from({ length: 5 }, (_, i) => ({
+      date: `2026-01-0${i + 1}`, x: new Date(2026, 0, i + 1),
+      open: 1, high: 2, low: 0.5, close: 1.5, volume: 1,
+    }));
+    // Real args shape: pointIndex is a POSITION in series.dataSource (not
+    // the bar index), args.point is the internal Points object (no datum
+    // fields); the datum comes from series.dataSource[pointIndex].
+    const argsFor = (name: string, dataSource: Record<string, unknown>[], pointIndex: number) => ({
+      series: { name, type: 'Scatter', dataSource },
+      point: { index: pointIndex },
+      data: { pointIndex, pointY: dataSource[pointIndex].y },
+      text: '', headerText: '',
+    });
+
+    it('earnings marker → header is the bar date, text is the finished label', () => {
+      fixture.componentRef.setInput('chartData', { symbol: 'AAPL', interval: 'D', bars: tipBars });
+      fixture.componentRef.setInput('config', { indicators: [] });
+      const args = argsFor('Earnings', [{ index: 2, y: 0.05, label: '2026-01-28 · PM · Q4 2025' }], 0);
+      component.onTooltipRender(args as never);
+      expect(args.text).toBe('2026-01-28 · PM · Q4 2025');
+      expect(args.headerText).toBe('Jan 3, 2026'); // the crush bar, not the report date
+    });
+
+    it('iv30 line → header is the bar date, text is a formatted percent', () => {
+      fixture.componentRef.setInput('chartData', { symbol: 'AAPL', interval: 'D', bars: tipBars });
+      fixture.componentRef.setInput('config', { indicators: [] });
+      const args = argsFor('IV30', [{ index: 1, y: 0.30 }], 0);
+      component.onTooltipRender(args as never);
+      expect(args.text).toBe('IV30: 30.0%');
+      expect(args.headerText).toBe('Jan 2, 2026');
+    });
+
+    it('dataSource position ≠ bar index — a marker mid-array resolves its own bar', () => {
+      fixture.componentRef.setInput('chartData', { symbol: 'AAPL', interval: 'D', bars: tipBars });
+      fixture.componentRef.setInput('config', { indicators: [] });
+      // Two dataSource entries; the second sits on bar 4.
+      const args = argsFor('Earnings', [
+        { index: 0, y: 0.05, label: 'early' },
+        { index: 4, y: 0.05, label: 'late' },
+      ], 1);
+      component.onTooltipRender(args as never);
+      expect(args.text).toBe('late');
+      expect(args.headerText).toBe('Jan 5, 2026'); // bars[4], not bars[1]
+    });
   });
 
   // #1799 QA — the named IV axis gets the same visible-window fit the price

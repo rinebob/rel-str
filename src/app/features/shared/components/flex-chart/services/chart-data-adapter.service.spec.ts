@@ -709,7 +709,7 @@ describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
       indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
     }).chartAxes();
     expect(without).toHaveLength(withIv.length);
-    const ivAxis = withIv[withIv.length - 1];
+    const ivAxis = withIv.find((a) => a.name === 'iv30YAxis')!;
     expect(ivAxis.name).toBe('iv30YAxis');
     // Left side — opposed to the price axis, which owns the right.
     expect(ivAxis.opposedPosition).toBe(false);
@@ -721,14 +721,15 @@ describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
   });
 
   it('hides the axis chrome when no IV series is bound and shows it when active', () => {
-    const idle = setupAdapter(data, { indicators: [] }).chartAxes().at(-1)!;
+    const idle = setupAdapter(data, { indicators: [] }).chartAxes()
+      .find((a) => a.name === 'iv30YAxis')!;
     expect(idle.visible).toBe(false);
     expect(idle.labelFormat).toBe('');
     expect(idle.lineStyle.width).toBe(0);
 
     const active = setupAdapter(data, {
       indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])],
-    }).chartAxes().at(-1)!;
+    }).chartAxes().find((a) => a.name === 'iv30YAxis')!;
     expect(active.visible).toBe(true);
     expect(active.labelFormat).toBe('{value}');
     expect(active.lineStyle.width).toBe(1);
@@ -743,8 +744,9 @@ describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
     adapter.connect(signal(data), config.asReadonly(), viewport.asReadonly());
 
     const first = adapter.chartAxes();
-    expect(first.at(-1)!.minimum).toBe(0.2);
-    expect(first.at(-1)!.maximum).toBe(0.45);
+    const firstIv = first.find((a) => a.name === 'iv30YAxis')!;
+    expect(firstIv.minimum).toBe(0.2);
+    expect(firstIv.maximum).toBe(0.45);
 
     // Untracked read — a viewport-only change must NOT re-emit the axes
     // array (the per-frame fit is written imperatively by the facade).
@@ -757,8 +759,9 @@ describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
     config.set({ indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])] });
     const reapplied = adapter.chartAxes();
     expect(reapplied).not.toBe(first);
-    expect(reapplied.at(-1)!.minimum).toBe(0.1);
-    expect(reapplied.at(-1)!.maximum).toBe(0.5);
+    const reIv = reapplied.find((a) => a.name === 'iv30YAxis')!;
+    expect(reIv.minimum).toBe(0.1);
+    expect(reIv.maximum).toBe(0.5);
   });
 
   it('ivOverlaySeries joins iv30Data onto bar indices with null gaps — and bypasses the price/log transform', () => {
@@ -789,5 +792,57 @@ describe('ChartDataAdapter — IV30 overlay (#1799)', () => {
     expect(BESPOKE_MAIN_PANE_INDICATORS.has(StIndicator.IV30_OVERLAY)).toBe(true);
     const empty = setupAdapter(data, { indicators: [] });
     expect(empty.ivOverlaySeries()).toEqual([]);
+  });
+});
+
+// =============================================================================
+// ChartDataAdapter — earnings markers axis + series (#1800)
+// =============================================================================
+
+describe('ChartDataAdapter — earnings markers (#1800)', () => {
+  const data = makeBars(5); // 2026-01-01 .. 2026-01-05
+  // Bars use local-midnight construction (makeBars) — mirror it; a UTC
+  // `new Date('YYYY-MM-DD')` parses a day-early offset under PT.
+  const earn = (d: string, timing: 'am' | 'pm') => ({
+    x: new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10)),
+    timing, label: `${d} · ${timing.toUpperCase()}`,
+  });
+  const cfgWithEarnings = (earnings: { x: Date; timing: 'am' | 'pm'; label: string }[]): IndicatorConfig => ({
+    ...makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }]),
+    earningsData: earnings,
+  });
+
+  it('always emits the hidden earningsYAxis on the main-pane row — fixed 0..1 bounds, never visible', () => {
+    const axes = setupAdapter(data, { indicators: [] }).chartAxes();
+    const ax = axes.find((a) => a.name === 'earningsYAxis')!;
+    expect(ax).toBeDefined();
+    expect(ax.visible).toBe(false);
+    expect(ax.minimum).toBe(0);
+    expect(ax.maximum).toBe(1);
+    expect(ax.rowIndex).toBe(4); // main-pane row — same as iv30YAxis
+    expect(ax.majorGridLines.width).toBe(0);
+
+    // …and stays hidden even when markers are bound — it is an anchor, not chrome.
+    const bound = setupAdapter(data, { indicators: [cfgWithEarnings([earn('2026-01-02', 'am')])] })
+      .chartAxes().find((a) => a.name === 'earningsYAxis')!;
+    expect(bound.visible).toBe(false);
+    expect(bound.minimum).toBe(0);
+    expect(bound.maximum).toBe(1);
+  });
+
+  it('earningsMarkerSeries resolves config earningsData onto bar indices at the bottom-anchor y', () => {
+    const adapter = setupAdapter(data, {
+      indicators: [cfgWithEarnings([earn('2026-01-02', 'am'), earn('2026-01-03', 'pm')])],
+    });
+    expect(adapter.earningsMarkerSeries()).toEqual([
+      { index: 1, y: 0.05, label: '2026-01-02 · AM' },
+      { index: 3, y: 0.05, label: '2026-01-03 · PM' }, // pm → next trading bar
+    ]);
+  });
+
+  it('is empty without an IV30_OVERLAY config or earnings data — markers ride the overlay', () => {
+    expect(setupAdapter(data, { indicators: [] }).earningsMarkerSeries()).toEqual([]);
+    expect(setupAdapter(data, { indicators: [makeIvConfig([{ x: new Date(2026, 0, 2), y: 0.3 }])] })
+      .earningsMarkerSeries()).toEqual([]);
   });
 });

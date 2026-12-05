@@ -24,6 +24,11 @@ import {
   IV30_AXIS_DESCRIPTOR,
   type IvOverlayPoint,
 } from '../indicators/iv30-overlay.indicator';
+import {
+  EARNINGS_AXIS_DESCRIPTOR,
+  resolveEarningsMarkers,
+  type EarningsMarkerPoint,
+} from '../indicators/earnings-markers.indicator';
 import { toLogAxis } from '@flex-chart/scale-math';
 import type { ChartYAxisViewport } from '../store/chart-viewport.store';
 
@@ -478,13 +483,31 @@ export class ChartDataAdapter {
    *  its own named axis (`iv30YAxis`), not the log price axis. Empty when no
    *  IV30_OVERLAY indicator is configured or the config carries no data.
    */
+  /** The IV30 overlay's config when present — shared lookup for the
+   *  overlay series and its earnings-marker leg (#1800). */
+  private readonly ivOverlayConfig = computed(
+    () => this.config()?.indicators.find((i) => i.type === StIndicator.IV30_OVERLAY),
+  );
+
   ivOverlaySeries = computed<IvOverlayPoint[]>(() => {
     const data = this.chartData();
-    const cfg = this.config();
     if (!data || data.bars.length === 0) return [];
-    const ivConfig = cfg.indicators.find((i) => i.type === StIndicator.IV30_OVERLAY);
+    const ivConfig = this.ivOverlayConfig();
     if (!ivConfig?.iv30Data?.length) return [];
     return buildIvOverlayPoints(data.bars, ivConfig.iv30Data, this.dateToIndex());
+  });
+
+  /** Earnings markers (#1800) — the overlay config's `earningsData` resolved
+   *  onto bar indices (`am` → report bar, `pm` → next trading bar, else skip)
+   *  and anchored to the hidden `earningsYAxis` (min 0 / max 1) so markers pin
+   *  to the pane bottom regardless of data ranges. Empty without an
+   *  IV30_OVERLAY config or earnings data. */
+  earningsMarkerSeries = computed<EarningsMarkerPoint[]>(() => {
+    const data = this.chartData();
+    if (!data || data.bars.length === 0) return [];
+    const ivConfig = this.ivOverlayConfig();
+    if (!ivConfig?.earningsData?.length) return [];
+    return resolveEarningsMarkers(data.bars, ivConfig.earningsData);
   });
 
   /** Fixed set of lower-pane slot IDs — always emitted so Syncfusion never sees a
@@ -584,6 +607,28 @@ export class ChartDataAdapter {
       rangePadding: 'None' as const,
       plotOffsetTop: 8,
       plotOffsetBottom: 8,
+      stripLines: [],
+    });
+
+    // #1800 — hidden bottom-edge axis for the earnings markers. Dedicated
+    // so markers pin to pane-bottom regardless of data ranges (the IV
+    // axis's windowed fit could clip y=0 whenever its min >0). Always
+    // emitted like iv30YAxis — shape-stability, never chrome.
+    axes.push({
+      ...EARNINGS_AXIS_DESCRIPTOR,
+      valueType: 'Double' as const,
+      minimum: 0,
+      maximum: 1,
+      rowIndex: this.lowerPanes().length,
+      visible: false,
+      labelFormat: '',
+      labelStyle: { color: palette.axisText },
+      majorGridLines: { width: 0, color: palette.gridLine },
+      lineStyle: { width: 0, color: palette.axisLine },
+      crosshairTooltip: { enable: false },
+      rangePadding: 'None' as const,
+      plotOffsetTop: 0,
+      plotOffsetBottom: 0,
       stripLines: [],
     });
     return axes;

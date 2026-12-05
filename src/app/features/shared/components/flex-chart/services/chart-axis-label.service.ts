@@ -114,6 +114,32 @@ export class ChartAxisLabelService {
    *  primary-pane series bind the default axis. */
   renderTooltip(args: ITooltipRenderEventArgs): void {
     const series = args.series as { yAxisName?: string; type?: string; name?: string };
+
+    // Named-axis overlay series (#1799 IV30, #1800 earnings markers): x is
+    // the BAR INDEX, so Syncfusion's default tooltip renders the raw index
+    // number ("1651 / 0.05") — found in QA #1834. `args.point` is the
+    // internal Points object, not the datum — the datum is recovered via
+    // the series' own dataSource at `pointIndex` (a dataSource position,
+    // NOT the bar index). Header is re-dated from the datum's bar; text is
+    // written explicitly — finished label for markers, formatted % for IV.
+    if (series.name === 'Earnings' || series.name === 'IV30') {
+      const datum = args.data?.pointIndex !== undefined
+        ? (args.series?.dataSource as Array<Record<string, unknown>> | undefined)?.[args.data.pointIndex]
+        : undefined;
+      const bar = typeof datum?.index === 'number' ? this.chartData()?.bars[datum.index] : undefined;
+      if (bar) {
+        args.headerText = bar.x.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+      }
+      if (series.name === 'Earnings') {
+        const label = datum?.label ?? args.data?.pointText;
+        if (typeof label === 'string' && label) args.text = label;
+      } else {
+        const y = Number(datum?.y ?? args.data?.pointY);
+        if (!Number.isNaN(y)) args.text = `IV30: ${(y * 100).toFixed(1)}%`;
+      }
+      return;
+    }
+
     if (!this.config().logScale || series.yAxisName) return;
 
     const point = args.point;

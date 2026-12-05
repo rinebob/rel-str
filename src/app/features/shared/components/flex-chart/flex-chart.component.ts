@@ -61,6 +61,7 @@ import {
 } from './services/chart-data-adapter.service';
 import type { ChartDebugSnapshot, SfAxisLabelRenderArgs, SfChartInstance } from './services/chart-instance.types';
 import { IV30_AXIS_NAME } from './indicators/iv30-overlay.indicator';
+import { EARNINGS_AXIS_NAME } from './indicators/earnings-markers.indicator';
 import { ChartAxisLabelService } from './services/chart-axis-label.service';
 import { ChartSyncOverlayComponent } from './components/chart-sync-overlay.component';
 
@@ -246,6 +247,9 @@ export class FlexChartComponent implements OnDestroy, FlexChartPager {
    *  (`iv30YAxis` — the right is the price axis's). */
   ivOverlaySeries = this.dataAdapter.ivOverlaySeries;
   readonly iv30AxisName = IV30_AXIS_NAME;
+  // #1800 — earnings markers: scatter on the hidden bottom-edge axis.
+  earningsMarkerSeries = this.dataAdapter.earningsMarkerSeries;
+  readonly earningsAxisName = EARNINGS_AXIS_NAME;
   lowerPanes = this.dataAdapter.lowerPanes;
   chartAxes = this.dataAdapter.chartAxes;
   chartRows = this.dataAdapter.chartRows;

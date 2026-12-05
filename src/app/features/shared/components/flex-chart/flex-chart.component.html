@@ -282,6 +282,26 @@
           </e-series>
         }
 
+        <!-- Earnings markers (#1800) — bar-index scatter on the hidden
+             `earningsYAxis` (min 0 / max 1): am reports mark the report
+             bar, pm reports the next trading bar. `y` is the constant
+             bottom-anchor; the tooltip text arrives via `label`. -->
+        @if (earningsMarkerSeries().length > 0) {
+          <e-series
+            [dataSource]="earningsMarkerSeries()"
+            type="Scatter"
+            xName="index"
+            yName="y"
+            [yAxisName]="earningsAxisName"
+            name="Earnings"
+            tooltipMappingName="label"
+            [fill]="palette().seriesLine"
+            [marker]="{ visible: true, shape: 'Triangle', width: 8, height: 8 }"
+            [enableTooltip]="true"
+            [animation]="noAnimation">
+          </e-series>
+        }
+
         <!-- Dynamic lower panes -->
         @for (pane of lowerPanes(); track pane.id) {
           @for (indicator of pane.series; track indicator.id) {

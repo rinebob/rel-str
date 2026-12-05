@@ -8,6 +8,7 @@ import type { BarsInterval } from '../../../../core/models/partner.types';
 import type { ChartAppearance } from '@flex-chart/theme';
 import type { BandSeriesData } from './indicators/st-trend-bands.indicator';
 import type { TriggerBandPoint } from './indicators/st-trigger-bands.indicator';
+import type { EarningsMarkerInput } from './indicators/earnings-markers.indicator';
 
 /** Price bar data point */
 export interface PriceBar {
@@ -228,6 +229,12 @@ export interface IndicatorConfig {
    *  values on the dedicated left-side axis (raw IV decimals, never price-
    *  transformed); no calculator exists. */
   iv30Data?: { x: Date; y: number }[];
+
+  /** Externally-supplied earnings marker inputs for ST_IV30_OVERLAY (#1800) —
+   *  date + am/pm timing + finished tooltip label; bar resolution happens
+   *  adapter-side by first-bar >=/> scan (`dateToIndex` is exact-match
+   *  only and can't express next-trading-bar semantics). */
+  earningsData?: EarningsMarkerInput[];
 }
 
 /** Pane configuration */
