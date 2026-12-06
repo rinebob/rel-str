@@ -182,6 +182,7 @@ const scripts: VerifyScript[] = [
     needsAdc: true,
   },
   { name: 'paper-trading trade-exits contracts', file: 'paper-trading-contracts-665.ts', needsAccount: false },
+  { name: 'signal-expression contracts', file: 'paper-trading-signal-expr-contracts-1842.ts', needsAccount: false },
   {
     name: 'swing config library',
     file: 'swing-analysis-misc-fixes-605-config-library.ts',
@@ -419,6 +420,13 @@ const scripts: VerifyScript[] = [
     // Dry leg only — `--live` (real SA calls) runs manually; see the .md.
     name: 'iv-metrics callables (dry handler seam)',
     file: 'iv-metrics-1737.ts',
+    needsAccount: false,
+  },
+  {
+    // Dry leg only — `--live` (SA calls + Firestore + RH executor) runs
+    // manually; see the .md.
+    name: 'iv-metrics-ui FE seams (dry contracts/gate/intersect/deep-link)',
+    file: 'iv-metrics-ui.ts',
     needsAccount: false,
   },
   {
