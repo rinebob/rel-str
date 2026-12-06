@@ -70,7 +70,7 @@ const initialState: IvRankState = {
 
 /** Missing/absent values sink last in BOTH directions — an absent rank
  *  is not a zero. */
-function compareRows(
+export function compareRows(
   a: IvRankDisplayRow,
   b: IvRankDisplayRow,
   field: IvRankTableSortField,
@@ -90,6 +90,29 @@ function compareRows(
       ? av.localeCompare(bv, undefined, { sensitivity: 'base' })
       : (av as number) - (bv as number);
   return dir === 'asc' ? c : -c;
+}
+
+/**
+ * Members ∩ snapshot — the displayRows seam. Only members WITH a snapshot
+ * row render (membership-scoped intersect): non-member snapshot rows and
+ * no-data members are both dropped. Snapshot symbols normalize to
+ * uppercase at lookup — the contract doesn't pin wire casing; display
+ * rows carry the member's canonical casing, not the wire's.
+ * Exported for the #1801 verify script's offline + live legs.
+ */
+export function intersectRankRows(
+  snapshotRows: readonly IvRankRow[],
+  listMembers: readonly string[],
+): IvRankDisplayRow[] {
+  const bySymbol = new Map(
+    snapshotRows.map((r) => [r.symbol.toUpperCase(), r] as const),
+  );
+  const rows: IvRankDisplayRow[] = [];
+  for (const sym of listMembers) {
+    const row = bySymbol.get(sym);
+    if (row) rows.push({ ...row, symbol: sym });
+  }
+  return rows;
 }
 
 // ── Store ────────────────────────────────────────────────────────────────────
@@ -115,21 +138,10 @@ export const IvRankStore = signalStore(
   withComputed((state) => ({
     /** Members ∩ snapshot — only members WITH a snapshot row render
      *  (membership-scoped intersect). Non-member snapshot rows and
-     *  no-data members are both dropped; the header shows coverage.
-     *  Snapshot symbols normalize to uppercase at lookup — the contract
-     *  doesn't pin wire casing. */
-    displayRows: computed<IvRankDisplayRow[]>(() => {
-      const bySymbol = new Map(
-        state.rows().map((r) => [r.symbol.toUpperCase(), r] as const),
-      );
-      const rows: IvRankDisplayRow[] = [];
-      for (const sym of state.listMembers()) {
-        const row = bySymbol.get(sym);
-        // Display rows carry the member's canonical casing, not the wire's.
-        if (row) rows.push({ ...row, symbol: sym });
-      }
-      return rows;
-    }),
+     *  no-data members are both dropped; the header shows coverage. */
+    displayRows: computed<IvRankDisplayRow[]>(() =>
+      intersectRankRows(state.rows(), state.listMembers()),
+    ),
   })),
 
   withComputed((state) => ({

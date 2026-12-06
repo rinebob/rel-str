@@ -14,9 +14,10 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { Router } from '@angular/router';
 
-import { IvRankComponent } from './iv-rank.component';
+import { IvRankComponent, IV_RANK_COLUMNS, ivRankCellText, ivRankRowDeepLink } from './iv-rank.component';
 import { IvRankStore, type IvRankDisplayRow } from '../../stores/iv-rank.store';
 import { AppRoutes } from '../../../../core/common/interfaces';
+import { IV_RANK_WINDOWS } from '@iv-metrics/contracts';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -219,5 +220,21 @@ describe('IvRankComponent', () => {
 
     expect(el(fixture).querySelector('.empty-table-message')).toBeTruthy();
     expect(el(fixture).querySelectorAll('tbody tr')).toHaveLength(0);
+  });
+
+  it('exported seams — IV_RANK_COLUMNS gates + ivRankCellText + ivRankRowDeepLink (#1801 verify leg)', () => {
+    // The verify script exercises these module-scope seams directly; the
+    // component delegates to them. Column contract: 1 + 3 per window.
+    expect(IV_RANK_COLUMNS).toHaveLength(1 + IV_RANK_WINDOWS.length * 3);
+    const rank30 = IV_RANK_COLUMNS.find((c) => c.field === 'ivRank30')!;
+    expect(rank30.gateNField).toBe('ivN30');
+    expect(rank30.gateMinN).toBe(2);
+    const pct30 = IV_RANK_COLUMNS.find((c) => c.field === 'ivPct30')!;
+    expect(pct30.gateMinN).toBe(1);
+    // Gate floor + absent + formatting through the seam itself.
+    expect(ivRankCellText(row('AAA', { ivN30: 1, ivRank30: 55 }), rank30)).toBe('—');
+    expect(ivRankCellText(row('AAA'), rank30)).toBe('40');
+    expect(ivRankCellText(row('AAA', { ivRank30: 40.25 }), rank30)).toBe('40.3');
+    expect(ivRankRowDeepLink('QQQ')).toEqual({ symbol: 'QQQ', iv: 1 });
   });
 });

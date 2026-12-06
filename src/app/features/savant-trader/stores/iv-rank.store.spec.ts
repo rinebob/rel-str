@@ -33,7 +33,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { of, throwError } from 'rxjs';
 
-import { IvRankStore } from './iv-rank.store';
+import { intersectRankRows, IvRankStore } from './iv-rank.store';
 import { IvMetricsService } from '../services/iv-metrics.service';
 import { SymbolListStore } from './symbol-list.store';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
@@ -129,6 +129,19 @@ describe('IvRankStore', () => {
     expect(store.error()).toBeTruthy();
     expect(store.loading()).toBe(false);
     expect(store.rows()).toEqual([]);
+  });
+
+  it('intersectRankRows (exported seam): uppercase lookup, canonical casing, drops both directions', () => {
+    // #1801 — the verify script exercises this seam offline + live.
+    const out = intersectRankRows(
+      [
+        { ...rankRow('zzz'), symbol: 'zzz' },  // wire casing ≠ member casing
+        rankRow('AAA'),
+      ],
+      ['AAA', 'ZZZ', 'NOROW'],
+    );
+    expect(out.map((r) => r.symbol)).toEqual(['AAA', 'ZZZ']); // member order + casing
+    expect(out[1].ivN360).toBeDefined();                      // wire row fields carried
   });
 
   it('displayRows intersects the snapshot with PRIMARY ∪ SECONDARY membership', () => {

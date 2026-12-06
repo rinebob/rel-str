@@ -21,7 +21,7 @@ import { AppRoutes } from '../../../../core/common/interfaces';
 
 /** Column descriptor — the 13-column contract pinned by the spec:
  *  symbol + ivRank{W}/ivPct{W}/ivN{W} for each window. */
-interface ColumnDef {
+export interface IvRankColumnDef {
   field: IvRankTableSortField;
   label: string;
   /** The gating ivN field for rank/pct columns; null for symbol/N. */
@@ -30,14 +30,42 @@ interface ColumnDef {
   gateMinN?: number;
 }
 
-const COLUMNS: ColumnDef[] = [
+export const IV_RANK_COLUMNS: IvRankColumnDef[] = [
   { field: 'symbol', label: 'Symbol' },
-  ...IV_RANK_WINDOWS.flatMap((w: IvRankWindow): ColumnDef[] => [
+  ...IV_RANK_WINDOWS.flatMap((w: IvRankWindow): IvRankColumnDef[] => [
     { field: `ivRank${w}`, label: `ivRank${w}`, gateNField: `ivN${w}`, gateMinN: 2 },
     { field: `ivPct${w}`, label: `ivPct${w}`, gateNField: `ivN${w}`, gateMinN: 1 },
     { field: `ivN${w}`, label: `ivN${w}` },
   ]),
 ];
+
+/**
+ * Cell text — a gated rank/pct renders `—` below its ivN floor or when
+ * absent; symbol/N always render. The ivN{W} gate contract:
+ * ivRank{W} trustworthy only when ivN{W} >= 2, ivPct{W} when ivN{W} > 0.
+ * Exported for the #1801 verify script.
+ */
+export function ivRankCellText(row: IvRankDisplayRow, col: IvRankColumnDef): string {
+  if (col.field === 'symbol') return row.symbol;
+  const v = row[col.field];
+  if (v === undefined || v === null) return '—';
+  if (col.gateNField && col.gateMinN !== undefined) {
+    const n = (row[col.gateNField] as number | undefined) ?? 0;
+    if (n < col.gateMinN) return '—';
+  }
+  return typeof v === 'number'
+    ? (v % 1 === 0 ? String(v) : v.toFixed(1))
+    : String(v);
+}
+
+/**
+ * Row-click deep-link args — chart-view consumes `?symbol=X&iv=1` by
+ * set-on'ing the IV30 overlay on DAILY (#1799). Exported so the verify
+ * script pins the emitted args against the consume-side contract.
+ */
+export function ivRankRowDeepLink(symbol: string): { symbol: string; iv: number } {
+  return { symbol, iv: 1 };
+}
 
 @Component({
   selector: 'app-iv-rank',
@@ -51,7 +79,7 @@ export class IvRankComponent implements OnInit {
   readonly store = inject(IvRankStore);
   private readonly router = inject(Router);
 
-  readonly columns = COLUMNS;
+  readonly columns = IV_RANK_COLUMNS;
 
   ngOnInit(): void {
     this.store.load();
@@ -70,24 +98,14 @@ export class IvRankComponent implements OnInit {
     return this.store.sortDir() === 'asc' ? '↑' : '↓';
   }
 
-  /** Cell text — a gated rank/pct renders `—` below its ivN floor or
-   *  when absent; symbol/N always render. */
-  cellText(row: IvRankDisplayRow, col: ColumnDef): string {
-    if (col.field === 'symbol') return row.symbol;
-    const v = row[col.field];
-    if (v === undefined || v === null) return '—';
-    if (col.gateNField && col.gateMinN !== undefined) {
-      const n = (row[col.gateNField] as number | undefined) ?? 0;
-      if (n < col.gateMinN) return '—';
-    }
-    return typeof v === 'number'
-      ? (v % 1 === 0 ? String(v) : v.toFixed(1))
-      : String(v);
+  /** Cell text — delegates to the module-scope seam (verify script). */
+  cellText(row: IvRankDisplayRow, col: IvRankColumnDef): string {
+    return ivRankCellText(row, col);
   }
 
   onRowClick(row: IvRankDisplayRow): void {
     this.router.navigate(['/' + AppRoutes.CHART_VIEW], {
-      queryParams: { symbol: row.symbol, iv: 1 },
+      queryParams: ivRankRowDeepLink(row.symbol),
     });
   }
 }
