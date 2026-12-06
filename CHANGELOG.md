@@ -1,5 +1,12 @@
 # Changelog
 
+## [2026-12-05]
+
+### Added
+- [SA IV Data] 1737-1801_FE-IMPL-IMP-VOL: FE iv-metrics seams exported for offline verification (Thread #1785, Blueprint #1796) — `intersectRankRows`/`compareRows` from `iv-rank.store`; `IV_RANK_COLUMNS`/`ivRankCellText`/`ivRankRowDeepLink` from `iv-rank.component` (`ColumnDef`→`IvRankColumnDef`); pure extractions, spec-pinned identical
+- [SA IV Data] 1737-1801_FE-IMPL-IMP-VOL: scripts/verify/iv-metrics-ui — dry 39 offline checks through the real seams (contract gates, ivN floors, intersect, `?iv=1`, marker/overlay converters); `--live` 11 checks (callPartnerIvRank + st-symbol-lists intersect, callPartnerIvMetrics QQQ, get_earnings_results AAPL + QQQ-empty) via the local RH executor; guide + run-all/README registration
+- [SA IV Data] 1737-1801_DOCS-IMP-VOL: CODE-REVIEW (PASS) + UAT (Complete, QA #1850) + AS-BUILT — Topic #1737 closeout; Blueprint #1796 + Thread #1785 resolve
+
 ## [2026-12-03]
 
 ### Added
