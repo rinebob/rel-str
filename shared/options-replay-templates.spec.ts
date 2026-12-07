@@ -30,6 +30,8 @@ import {
   REPLAY_TEMPLATE_SHAPES,
   REPLAY_TEMPLATES,
   REPLAY_VARIANTS,
+  SIGNAL_EXPRESSION_VARIANT_LISTS,
+  validateSignalExpressionLists,
   validateVariantLegs,
   validateVariantRegistry,
   type TemplateShape,
@@ -505,5 +507,52 @@ describe('options-replay-templates', () => {
       const errs = validateVariantLegs([optLeg(), optLeg({ dte: 30 }), optLeg()]);
       expect(errs).toEqual(['leg 2: duplicate of leg 0']);
     });
+  });
+});
+
+describe('SIGNAL_EXPRESSION_VARIANT_LISTS (#1829)', () => {
+  it('pins the curated debit-only lists per direction', () => {
+    expect(SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.LONG]).toEqual(['cds-45-40-15', 'lc-30-20']);
+    expect(SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.SHORT]).toEqual(['pds-45-40-15', 'lp-45-30']);
+  });
+
+  it('validateSignalExpressionLists returns empty for the shipped lists', () => {
+    // THE drift guard — a list edit pointing at a renamed/credit/off-grid
+    // variant fails here, not in a live fill.
+    expect(validateSignalExpressionLists()).toEqual([]);
+  });
+
+  it('flags an unresolvable variant id', () => {
+    const errs = validateSignalExpressionLists({ long: ['xx-99-99'], short: [] });
+    expect(errs.some((e) => e.includes('xx-99-99') && e.includes('resolve'))).toBe(true);
+  });
+
+  it('flags an empty side list', () => {
+    const errs = validateSignalExpressionLists({ long: [], short: ['lp-45-30'] });
+    expect(errs.some((e) => e.includes('long') && e.includes('empty'))).toBe(true);
+  });
+
+  it('flags a duplicate id within a list', () => {
+    const errs = validateSignalExpressionLists({
+      long: ['lc-30-20', 'lc-30-20'],
+      short: ['lp-45-30'],
+    });
+    expect(errs.some((e) => e.includes('lc-30-20') && e.includes('duplicate'))).toBe(true);
+  });
+
+  it('flags a non-debit (credit/undefined-risk) variant', () => {
+    const errs = validateSignalExpressionLists({
+      long: ['pcs-45-20-5'],
+      short: ['lp-45-30'],
+    });
+    expect(errs.some((e) => e.includes('pcs-45-20-5') && e.includes('debit'))).toBe(true);
+  });
+
+  it('flags a stock-leg (covered-call) variant', () => {
+    const errs = validateSignalExpressionLists({
+      long: ['cov-45-20'],
+      short: ['lp-45-30'],
+    });
+    expect(errs.some((e) => e.includes('cov-45-20'))).toBe(true);
   });
 });

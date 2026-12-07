@@ -351,6 +351,32 @@ describe('StOrderTicketWriter transitions (#1002)', () => {
     assert.equal((stored(PATH) as StOrderTicket).state, 'filled');
   });
 
+  it('staged → unfillable stamps lastError + terminalAt (#1829)', async () => {
+    const { db, stored } = createFakeDb();
+    const w = writerFor(db);
+    const id = await seeded(db);
+    const res = await w.markUnfillable(
+      id,
+      { category: 'no_match', message: 'no pick at coordinate on signal day' },
+      NOW,
+    );
+    assert.equal(res.applied, true);
+    const doc = stored(PATH) as StOrderTicket;
+    assert.equal(doc.state, 'unfillable');
+    assert.equal(doc.lastError?.category, 'no_match');
+    assert.equal(doc.terminalAt, NOW);
+  });
+
+  it('unfillable is terminal — a later fill is rejected', async () => {
+    const { db, stored } = createFakeDb();
+    const w = writerFor(db);
+    const id = await seeded(db);
+    await w.markUnfillable(id, { category: 'no_chain', message: 'no chain' }, NOW);
+    const res = await w.markFilled(id, { averagePrice: 2.5, filledQty: 4, filledAt: NOW }, NOW);
+    assert.equal(res.applied, false, 'static-history miss can never heal');
+    assert.equal((stored(PATH) as StOrderTicket).state, 'unfillable');
+  });
+
   it('submitted → expired stamps terminalAt', async () => {
     const { db, stored } = createFakeDb();
     const w = writerFor(db);

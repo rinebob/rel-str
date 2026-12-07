@@ -10,6 +10,7 @@
  * InstrumentType enums — these are the canonical spellings per #984.
  */
 import type { StMode } from './st-types';
+import type { OptionLeg } from './options-replay-contracts';
 import type { SignalExpressionTemplate } from './paper-trading-contracts';
 import type { OrderTicketTrackingFields } from './screenshot-capture-contracts';
 export type { StMode } from './st-types';
@@ -28,9 +29,10 @@ export const ST_TICKET_ORIGIN_TYPES: readonly StTicketOriginType[] = [
  */
 export type StTicketState =
   | 'staged' | 'submitted' | 'cancel_pending' | 'filled' | 'cancelled'
-  | 'expired' | 'failed';
+  | 'expired' | 'failed' | 'unfillable';
 export const ST_TICKET_STATES: readonly StTicketState[] = [
-  'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired', 'failed',
+  'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired',
+  'failed', 'unfillable',
 ];
 
 /** Broker-facing direction (orders buy/sell; positions are long/short). */
@@ -98,6 +100,16 @@ export interface StTicketTerms {
   /** Contract-selection recipe carried by staged expression tickets until
    *  the fill pass resolves a real contract (was PaperTrade.expressionTemplate). */
   expressionTemplate?: SignalExpressionTemplate;
+  /** Multi-leg recipe frozen at emit — the ticket IS the pending expression
+   *  (signal fan-out, #1829). Same shape as a registry variant's option legs;
+   *  present ⇒ a signal-expression ticket (discriminates vs expressionTemplate). */
+  expressionLegs?: OptionLeg[];
+  /** Registry variant the legs snapshotted from — provenance/display only;
+   *  the fill path resolves `expressionLegs` verbatim, never re-derives. */
+  expressionVariantId?: string;
+  /** Signal bar date (YYYY-MM-DD) the expression enters at — pick-doc/live
+   *  branch selection keys on this vs the pass's marketDate. */
+  signalDate?: string;
   /** Option-expression code resolved at fill time ('EQ' | 'CSP' | 'LC' | ...). */
   expression?: string;
   /** Shares/contracts — mutually exclusive with dollarAmount. */
@@ -259,7 +271,10 @@ export function validateStTicketTerms(terms: StTicketTerms): void {
   }
   // Option-quantized orders must be integral: an explicit option instrument,
   // or an expressionTemplate ticket (whose contract resolves to options).
-  const optionLike = instrument === 'option' || terms.expressionTemplate != null;
+  const optionLike =
+    instrument === 'option' ||
+    terms.expressionTemplate != null ||
+    (terms.expressionLegs?.length ?? 0) > 0;
   if (quantity != null && optionLike && !Number.isInteger(quantity)) {
     throw new Error('ticket terms: option quantity must be a positive integer');
   }

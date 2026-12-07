@@ -70,6 +70,9 @@ const STATE_TO_STATUS: Record<StTicketState, OrderTicketStatus> = {
   cancelled: OrderTicketStatus.CANCELLED,
   expired: OrderTicketStatus.EXPIRED,
   failed: OrderTicketStatus.FAILED,
+  // Terminal signal-expression miss (#1829) — displays as failed; the BE
+  // never writes unfillable from an FE-originated ticket.
+  unfillable: OrderTicketStatus.FAILED,
 };
 
 const SOURCE_TO_ORIGIN: Record<OrderSource, StTicketOriginType> = {

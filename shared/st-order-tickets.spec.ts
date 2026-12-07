@@ -13,7 +13,10 @@ import {
   mapOrderSourceToOriginType,
   validateStTicketTerms,
   StOrderTicket,
+  StTicketState,
+  StTicketTerms,
 } from './st-order-tickets';
+import { OptionType } from './options-common';
 import { ST_MODES } from './st-types';
 import { SIGNAL_EXPRESSION_TEMPLATES } from './paper-trading-contracts';
 import { TradeSide } from './common';
@@ -61,7 +64,8 @@ describe('StOrderTicket value sets', () => {
 
   it('ticket states cover staging through terminal, incl. failed', () => {
     expect(ST_TICKET_STATES).toEqual([
-      'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired', 'failed',
+      'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired',
+      'failed', 'unfillable',
     ]);
   });
 
@@ -165,6 +169,16 @@ describe('validateStTicketTerms', () => {
   it('allows fractional share quantity but requires integral option quantity (#1003)', () => {
     expect(() => validateStTicketTerms({ symbol: 'KMEM', side: 'sell', instrument: 'equity', quantity: 0.5 })).not.toThrow();
     expect(() => validateStTicketTerms({ symbol: 'SPY', side: 'buy', instrument: 'option', quantity: 1.5 })).toThrow(/positive integer/);
+    // expressionLegs tickets resolve to option contracts — integral too
+    // (signal fan-out, #1829).
+    expect(() => validateStTicketTerms({
+      symbol: 'ADPT',
+      side: 'buy',
+      quantity: 1.5,
+      expressionLegs: [{
+        kind: 'option', type: OptionType.CALL, targetDelta: 0.4, dte: 45, side: TradeSide.LONG,
+      }],
+    })).toThrow(/positive integer/);
     // expressionTemplate tickets resolve to option contracts — integral even
     // without an explicit instrument tag (pending-expression tickets carry none).
     expect(() => validateStTicketTerms({
@@ -177,5 +191,31 @@ describe('validateStTicketTerms', () => {
     for (const dollarAmount of [0, -100, NaN, Infinity]) {
       expect(() => validateStTicketTerms({ symbol: 'ADPT', side: 'buy', dollarAmount })).toThrow(/positive and finite/);
     }
+  });
+});
+
+describe('signal-expression ticket terms (#1829)', () => {
+  it('carries the frozen multi-leg recipe + provenance + sizing fields', () => {
+    const terms: StTicketTerms = {
+      symbol: 'QQQ',
+      side: 'buy',
+      dollarAmount: 1000,
+      expressionLegs: [
+        { kind: 'option', type: OptionType.CALL, targetDelta: 0.4, dte: 45, side: TradeSide.LONG },
+        { kind: 'option', type: OptionType.CALL, targetDelta: 0.15, dte: 45, side: TradeSide.SHORT },
+      ],
+      expressionVariantId: 'cds-45-40-15',
+      signalDate: '2026-11-20',
+      expression: 'CDS',
+    };
+    expect(terms.expressionLegs).toHaveLength(2);
+    expect(terms.expressionVariantId).toBe('cds-45-40-15');
+    expect(terms.signalDate).toBe('2026-11-20');
+    expect(() => validateStTicketTerms(terms)).not.toThrow();
+  });
+
+  it('unfillable is a legal StTicketState value', () => {
+    const state: StTicketState = 'unfillable';
+    expect(ST_TICKET_STATES).toContain(state);
   });
 });

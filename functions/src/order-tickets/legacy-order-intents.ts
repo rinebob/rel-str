@@ -92,7 +92,7 @@ export function paperTradeStateSettle(tradeStatus: string): StTicketState | unde
 }
 
 export const TERMINAL_STATES: ReadonlySet<StTicketState> = new Set([
-  'filled', 'cancelled', 'expired', 'failed',
+  'filled', 'cancelled', 'expired', 'failed', 'unfillable',
 ]);
 
 /**

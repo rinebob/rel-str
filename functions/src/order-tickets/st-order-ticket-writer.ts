@@ -28,6 +28,7 @@ import { logger as defaultLogger } from 'firebase-functions/v2';
 import { db as defaultDb } from '../firebase-admin-init';
 import { ST_ORDER_TICKETS_ROOT } from '../common/st-collections';
 import { isAlreadyExists } from '../common/firestore-utils';
+import { assertProdWritesAllowed } from '../common/prod-write-guard';
 import { stTicketId } from '@st/ids';
 import {
   validateStTicketTerms,
@@ -61,6 +62,7 @@ export type StOrderTicketEmitter = Pick<
   | 'markFilled'
   | 'markFailed'
   | 'markCancelled'
+  | 'markUnfillable'
   | 'markSubmitted'
   | 'markCancelPending'
   | 'markExpired'
@@ -118,6 +120,10 @@ const ALLOWED_FROM: Record<Exclude<StTicketState, 'staged'>, StTicketState[]> = 
   filled: ['staged', 'submitted', 'cancel_pending', 'cancelled', 'failed', 'filled'],
   expired: ['submitted', 'cancel_pending'],
   failed: ['staged', 'submitted', 'cancel_pending'],
+  // Terminal static-miss verdict (#1829): a staged signal-expression
+  // ticket whose recipe can't resolve at its pinned date can never heal —
+  // distinct from 'failed' (a retryable fault).
+  unfillable: ['staged'],
 };
 
 export class StOrderTicketWriter {
@@ -125,6 +131,9 @@ export class StOrderTicketWriter {
   private readonly log: StOrderTicketWriterLogger;
 
   constructor(deps: StOrderTicketWriterDeps = {}) {
+    if (deps.db === undefined) {
+      assertProdWritesAllowed('st-order-ticket-writer');
+    }
     this.db = deps.db ?? defaultDb;
     this.log = deps.logger ?? defaultLogger;
   }
@@ -264,6 +273,16 @@ export class StOrderTicketWriter {
   /** submitted/cancel_pending → expired (TIF expired at the broker). */
   markExpired(ticketId: string, now: string): Promise<StTicketTransitionResult> {
     return this.transition(ticketId, 'expired', { terminalAt: now }, now);
+  }
+
+  /** staged → unfillable — terminal miss verdict (#1829). Stamps
+   *  lastError (miss reason) + terminalAt; no outgoing transitions. */
+  markUnfillable(
+    ticketId: string,
+    error: StTicketError,
+    now: string,
+  ): Promise<StTicketTransitionResult> {
+    return this.transition(ticketId, 'unfillable', { lastError: error, terminalAt: now }, now);
   }
 
   /**

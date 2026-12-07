@@ -388,6 +388,7 @@ describe('fromStOrderTicket', () => {
     ['cancelled', OrderTicketStatus.CANCELLED],
     ['expired', OrderTicketStatus.EXPIRED],
     ['failed', OrderTicketStatus.FAILED],
+    ['unfillable', OrderTicketStatus.FAILED],
   ])('maps state %s → status', (state, expected) => {
     const t = fromStOrderTicket({ ...CANONICAL_LIVE, state: state as StOrderTicket['state'] });
     expect(t.status).toBe(expected);
@@ -398,7 +399,7 @@ describe('fromStOrderTicket', () => {
     expect(t.status).toBe(OrderTicketStatus.PAPER);
   });
 
-  it.each(['filled', 'cancelled', 'failed', 'expired'] as const)(
+  it.each(['filled', 'cancelled', 'failed', 'expired', 'unfillable'] as const)(
     'maps mode:paper + %s to PAPER — paper docs never enter the live queue as requeueable rows (#1015)',
     (state) => {
       const t = fromStOrderTicket({ ...CANONICAL_LIVE, mode: 'paper', state });

@@ -594,6 +594,68 @@ export function getTemplateShape(id: string): TemplateShape | undefined {
 }
 
 // ==========================
+// Signal fan-out lists (#1829)
+// ==========================
+
+/**
+ * Curated per-direction default lists — the registry variants an accepted
+ * signal fans out into staged expression tickets for (one ticket per
+ * entry). Debit structures only (defined-risk: max loss = debit paid).
+ * `validateSignalExpressionLists` is the drift guard — a renamed id,
+ * a credit/naked/neutral variant, a stock-leg variant, a duplicate, or an
+ * empty side fails the spec, not a live fill.
+ */
+export const SIGNAL_EXPRESSION_VARIANT_LISTS = {
+  [TradeSide.LONG]: ['cds-45-40-15', 'lc-30-20'],
+  [TradeSide.SHORT]: ['pds-45-40-15', 'lp-45-30'],
+} as const satisfies Record<TradeSide, readonly string[]>;
+
+/** Defined-risk structures — max loss = debit paid. Signal fan-out lists
+ *  admit only these; credit/naked/neutral/stock-leg structures are out. */
+const SIGNAL_DEBIT_STRUCTURES: ReadonlySet<string> = new Set([
+  'long-call',
+  'long-put',
+  'call-debit-spread',
+  'put-debit-spread',
+]);
+
+/**
+ * Drift guard for `SIGNAL_EXPRESSION_VARIANT_LISTS` — every id resolves
+ * to a real registry variant, no duplicates, non-empty per side, and
+ * every resolved variant is debit-only with option legs only. Runs in
+ * the shared spec so a bad list edit fails the suite.
+ */
+export function validateSignalExpressionLists(
+  lists: Record<TradeSide, readonly string[]> = SIGNAL_EXPRESSION_VARIANT_LISTS,
+  variants: readonly ReplayVariant[] = REPLAY_VARIANTS,
+): string[] {
+  const errs: string[] = [];
+  for (const side of [TradeSide.LONG, TradeSide.SHORT] as const) {
+    const ids = lists[side] ?? [];
+    if (ids.length === 0) {
+      errs.push(`${side}: list is empty`);
+      continue;
+    }
+    ids.forEach((id, i) => {
+      const where = `${side}[${i}] '${id}'`;
+      if (ids.indexOf(id) !== i) errs.push(`${where}: duplicate id`);
+      const v = variants.find((x) => x.id === id);
+      if (!v) {
+        errs.push(`${where}: does not resolve to a registry variant`);
+        return;
+      }
+      if (v.structure == null || !SIGNAL_DEBIT_STRUCTURES.has(v.structure)) {
+        errs.push(`${where}: structure '${String(v.structure)}' is not debit-only`);
+      }
+      if (v.legs.some((l) => l.kind !== 'option')) {
+        errs.push(`${where}: carries a non-option leg`);
+      }
+    });
+  }
+  return errs;
+}
+
+// ==========================
 // Registry validator (#1494)
 // ==========================
 
