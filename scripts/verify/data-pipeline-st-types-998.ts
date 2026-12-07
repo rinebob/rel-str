@@ -120,7 +120,8 @@ const ticket: StOrderTicket = {
   updatedAt: '2026-10-14T21:00:00Z',
 };
 check('StTicketState value set', ST_TICKET_STATES, [
-  'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired', 'failed',
+  'staged', 'submitted', 'cancel_pending', 'filled', 'cancelled', 'expired',
+  'failed', 'unfillable',
 ]);
 check('StTicketOriginType value set', ST_TICKET_ORIGIN_TYPES, [
   'signal', 'program', 'manual', 'management',
