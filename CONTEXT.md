@@ -84,6 +84,11 @@ _Avoid_: Category, tag, bucket
 
 An order ticket whose `runId` or `marketDate` does not match the currently viewed run. Shown dimmed in the UI. Clicking accept on a stale ticket replaces it with a fresh ticket for the current run.
 
+## Unfillable
+
+The terminal verdict on a staged paper order ticket whose pinned recipe can never resolve — a static-history miss (e.g., `no_chain`/`no_match` when a signal-expression ticket's pick-doc cell doesn't exist for its `signalDate`). Distinct from `failed`, which is a retryable fault: a staged ticket with a transient error stays staged for the next fill pass, while `unfillable` settles permanently (no outgoing transitions; the FE displays it as FAILED). Signal-expression tickets are the only current producers.
+_Avoid_: rejected (that's a user decision, not a fill verdict), dead (informal), failed (reserved for retryable faults)
+
 ## Standing Exit Authorization
 
 Permission to perform predefined risk-reducing actions when an exit policy condition occurs, including managing a protective stop and exiting a position.
