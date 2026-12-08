@@ -102,6 +102,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1714 | `strat-manage-settlement-1714.ts` | position-grain settlement sweep — zombie (no-instance) + signal-disjoint + multi-leg partial-assignment + held-shares mark on real SDS closes (scratch docs, needs ADC) | [strat-manage-settlement-1714.md](strat-manage-settlement-1714.md) |
 | #1715 | `strat-manage-exit-scan-1715.ts` | 2 PM scan → EOD finalizer — fresh/terminal prior carry (no duplicate eval), SA-series fallback, settled-position finalize (series + intrinsic), orphan carry, same-day idempotence (scratch docs, needs ADC) | [strat-manage-exit-scan-1715.md](strat-manage-exit-scan-1715.md) |
 | #1862 | `options-enabled-symbol-fields-1862.ts` | StSymbol `optionsEnabled`/`optionsEnabledSyncedAt` contract — `FieldValue.delete()` sentinel surface + clear/flag patch shapes (instant, read-only, no env) | [options-enabled-symbol-fields-1862.md](options-enabled-symbol-fields-1862.md) |
+| #1863 | `options-enabled-symbols-rules-1863.ts` | `st-config` read allow-list += `optionsEnabledSymbols` — docId list membership in `allow read`, siblings retained, `rhCredentialCanary` admission modes kept distinct, per-user fallthrough preserved (instant, read-only, no env) | [options-enabled-symbols-rules-1863.md](options-enabled-symbols-rules-1863.md) |
 
 ## Order across tasks
 
@@ -173,6 +174,7 @@ npx tsx scripts/verify/{script-name}.ts
 72. **#1714** — `strat-manage-settlement-1714.ts` (position-grain settlement sweep: zombie no-instance trade settles, signal-source untouched, 2-leg spread partial assignment → shares at short strike, held-shares mark vs own-symbol close; scratch docs + real SDS closes — needs ADC)
 73. **#1715** — `strat-manage-exit-scan-1715.ts` (2 PM scan → EOD finalizer: fresh/terminal priors carry with zero fetches, stale/missing records re-eval via SA series, settled positions finalize via series or own-expiry intrinsic, orphan carry, same-day rerun is pure carry; scratch docs + real SDS closes — needs ADC)
 75. **#1862** — `options-enabled-symbol-fields-1862.ts` (StSymbol optionsEnabled contract surface: `FieldValue.delete()` sentinel exists on the installed SDK + clear/flag patch shapes carry the right payloads; instant, read-only, no env)
+76. **#1863** — `options-enabled-symbols-rules-1863.ts` (st-config read allow-list += optionsEnabledSymbols: docId list membership in `allow read`, status/autoPaper retained, rhCredentialCanary admission modes kept distinct, per-user fallthrough preserved; instant, read-only, no env)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

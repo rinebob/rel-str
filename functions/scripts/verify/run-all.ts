@@ -92,6 +92,7 @@ const scripts = [
   'strat-manage-settlement-1714.ts',
   'strat-manage-exit-scan-1715.ts',
   'options-enabled-symbol-fields-1862.ts',
+  'options-enabled-symbols-rules-1863.ts',
 ];
 
 let passed = 0;
