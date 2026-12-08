@@ -11,6 +11,9 @@
 - [Options-Enabled Symbols] 1831-1861_SHARED-IMPL-OPTIONS: `st-config/optionsEnabledSymbols` contract in `@st/collections` — doc-id constant + `StOptionsEnabledSymbolsDoc` `{symbols, updatedAt, source}` + functions barrel re-export + spec pins (Blueprint #1858, task #1861)
 - [Options-Enabled Symbols] 1831-1861_SHARED-CHORE-OPTIONS: verify script — contract literal/path/barrel parity (9 checks, no credentials) + task guide + run-all registration
 - [Options-Enabled Symbols] 1831-1861_DOCS-OPTIONS: PRD (Approved) + IMPL/TEST ×3 areas (SHARED Complete) + CODE-REVIEW (PASS — 3 axes, 2 nits) + UAT (Complete, QA #1873 — S1–S4 green) + changelog
+- [Options-Enabled Symbols] 1831-1862_BE-IMPL-OPTIONS: `StSymbol.optionsEnabled`/`optionsEnabledSyncedAt` mirror fields + `StSymbolPatch` delete-sentinel union — `?: true`/`true | FieldValue` so the absent-means-disabled invariant is compile-enforced and clears never write `false` (`promotion.rejectReason` precedent) + node:test spec (5 cases) (Blueprint #1859, task #1862)
+- [Options-Enabled Symbols] 1831-1862_BE-CHORE-OPTIONS: verify script — `FieldValue.delete()` sentinel surface on the installed firebase-admin + clear/flag patch shapes (6 checks, no credentials) + task guide + README/run-all registration
+- [Options-Enabled Symbols] 1831-1862_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes, 1 minor foreign-hunk staging note, 2 nits) + UAT (Complete, QA #1874 — S1–S5 green) + changelog
 
 ## [2026-12-05]
 
