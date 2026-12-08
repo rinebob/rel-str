@@ -19,6 +19,7 @@ import type {
 import { parseOccContractId, StrategyFrequency } from '@options/common';
 import { TradeSide } from '@common';
 import { db } from '../../../firebase-admin-init';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { strategyInstanceDailyAnalysisRef } from '../strategy-instance-repository';
 import { LATEST_DAILY_ANALYSIS_DOC_ID } from '../pricing/overnight-simulation-writer';
 import { evaluateOpenGates } from './open-pass-gates';
@@ -137,6 +138,7 @@ function createDefaultDailyAnalysisReader(): DailyAnalysisReader {
 
 function createDefaultOpenPassResultWriter(): OpenPassResultWriter {
   return async (instanceId, _date, result) => {
+    assertProdWritesAllowed('open-pass.writeResult');
     await strategyInstanceDailyAnalysisRef(instanceId, db)
       .doc(LATEST_DAILY_ANALYSIS_DOC_ID)
       .set({ openPassResult: result }, { merge: true });

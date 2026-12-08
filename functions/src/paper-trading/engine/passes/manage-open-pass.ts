@@ -44,6 +44,7 @@ import {
 } from './contract-list-writer';
 import { selectOptionContract } from '../../../common/option-contract-selection';
 import { calendarDaysBetween } from '../../../common/pt-date-utils';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { db } from '../../../firebase-admin-init';
 import { ST_SIGNALS_ROOT } from '../../../common/st-collections';
 import { evaluateOpenGates } from './open-pass-gates';
@@ -147,6 +148,7 @@ async function defaultWriteResult(
   instanceId: string,
   result: ManageOpenPassResult,
 ): Promise<void> {
+  assertProdWritesAllowed('manage-open-pass.writeResult');
   await strategyInstanceDailyAnalysisRef(instanceId, db)
     .doc('latest')
     .set({ manageOpenPassResult: result }, { merge: true });
@@ -156,6 +158,7 @@ async function defaultStampLastFiredAt(
   instanceId: string,
   at: string,
 ): Promise<void> {
+  assertProdWritesAllowed('manage-open-pass.stampLastFiredAt');
   await strategyInstanceRef(instanceId, db).set(
     { lastFiredAt: at, updatedAt: at },
     { merge: true },

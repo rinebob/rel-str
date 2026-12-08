@@ -88,6 +88,7 @@ import { aggregateExitType } from '../../../options-analysis/aggregate';
 import { callPartnerHistoricalOptionsContractV2 } from '../../../options-contract-proxy';
 import { getCachedBarsFromSymbolData } from '../../../st-cloud-function/data-loader';
 import { calendarDaysBetween } from '../../../common/pt-date-utils';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { listActiveManageInstances } from '../manage-instance-reader';
 import type { ActiveManageInstances, RunnableManageInstance } from '../manage-instance-reader';
 import { listAllPositions } from '../position-repository';
@@ -247,6 +248,7 @@ async function defaultReadResultDoc(docId: string): Promise<AnalysisResultDoc | 
 }
 
 async function defaultWriteResultDoc(docId: string, doc: AnalysisResultDoc): Promise<void> {
+  assertProdWritesAllowed('manage-exit-scan-pass.writeResultDoc');
   await db.collection(ST_OPTIONS_ANALYSIS_RESULTS_ROOT).doc(docId).set(doc);
 }
 
@@ -254,6 +256,7 @@ async function defaultWriteResult(
   instanceId: string,
   result: ManageExitScanResult,
 ): Promise<void> {
+  assertProdWritesAllowed('manage-exit-scan-pass.writeResult');
   await strategyInstanceDailyAnalysisRef(instanceId, db)
     .doc('latest')
     .set({ manageExitScanResult: result }, { merge: true });

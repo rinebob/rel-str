@@ -70,6 +70,7 @@ import type { ResolvedLegContract } from './manage-open-pass';
 import type { RhMcpToolCaller } from '../rh-mcp-shapes';
 import { MCP_PREFIX, extractEquityPrice } from '../rh-mcp-shapes';
 import { calendarDaysBetween } from '../../../common/pt-date-utils';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { createLogger } from '../logging';
 
 const logger = createLogger('ContractListWriter');
@@ -191,6 +192,7 @@ export function prodContractListWriterDeps(
 ): ContractListWriterDeps {
   return {
     async upsertDoc(instanceId, fn) {
+      assertProdWritesAllowed('contract-list-writer.upsertDoc');
       const ref = db.collection(ST_OPTIONS_CONTRACT_LISTS_ROOT).doc(instanceId);
       await db.runTransaction(async (tx) => {
         const snap = await tx.get(ref);

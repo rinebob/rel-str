@@ -33,6 +33,7 @@
  */
 
 import { FieldValue, db } from '../../firebase-admin-init';
+import { assertProdWritesAllowed } from '../../common/prod-write-guard';
 import type { Transaction } from 'firebase-admin/firestore';
 import {
   PaperTradingKind,
@@ -173,7 +174,10 @@ export interface StatsIncrementDeps {
 }
 
 const defaultDeps: StatsIncrementDeps = {
-  runTransaction: (work) => db.runTransaction(work),
+  runTransaction: (work) => {
+    assertProdWritesAllowed('stats-increments.runTransaction');
+    return db.runTransaction(work);
+  },
 };
 
 /**

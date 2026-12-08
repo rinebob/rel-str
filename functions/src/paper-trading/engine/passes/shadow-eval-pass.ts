@@ -57,6 +57,7 @@ import {
   getMarketDatePT,
   normalizeMarketDate,
 } from '../../../common/pt-date-utils';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { orderPriceForLiquidationValue } from '../../ledger';
 import { carryFirstFire, isTerminalRecord } from '../analysis-record-utils';
 import { createLogger } from '../logging';
@@ -302,6 +303,7 @@ async function defaultReadResultDoc(docId: string): Promise<AnalysisResultDoc | 
 }
 
 async function defaultWriteResultDoc(docId: string, doc: AnalysisResultDoc): Promise<void> {
+  assertProdWritesAllowed('shadow-eval-pass.writeResultDoc');
   await db
     .collection(ST_OPTIONS_ANALYSIS_RESULTS_ROOT)
     .doc(docId)

@@ -21,6 +21,7 @@ import type { PaperAccount, PaperMark, PaperTrade } from '@paper-trading/contrac
 import { buildAccountId, buildRawQuoteId } from '@paper-trading/ids';
 import { db } from '../../firebase-admin-init';
 import { calendarDaysBetween } from '../../common/pt-date-utils';
+import { assertProdWritesAllowed } from '../../common/prod-write-guard';
 import { paperDocRef, paperItemsRef } from '../collections';
 import { applyEntryFill, computeExitPnl, positionValue, signedCashDelta } from '../ledger';
 import { CaptureEvent } from '@screenshot-capture/contracts';
@@ -183,6 +184,7 @@ export async function createPosition(
   rawQuote: RawQuote,
   positionId?: string,
 ): Promise<Position> {
+  assertProdWritesAllowed('position-repository.createPosition');
   const id = positionId ?? `${position.instanceId}-${position.openDate}`;
   const instance = await getInstance(position.instanceId);
   if (!instance) {
@@ -250,6 +252,7 @@ export async function createManagePosition(
   instance: Pick<ManageInstance, 'id' | 'userId' | 'variant'>,
   positionId?: string,
 ): Promise<Position> {
+  assertProdWritesAllowed('position-repository.createManagePosition');
   const id = positionId ?? `${position.instanceId}-${position.openDate}`;
   const now = new Date().toISOString();
   const paperLegs = legs.map(positionLegToPaper);
@@ -302,6 +305,7 @@ export async function writeRawQuote(
   positionId: string,
   rawQuote: RawQuote,
 ): Promise<void> {
+  assertProdWritesAllowed('position-repository.writeRawQuote');
   const now = new Date().toISOString();
   const doc = rawQuoteToDoc(
     positionId,
@@ -326,6 +330,7 @@ export async function markPositionLegs(
   update: PositionMarkUpdate,
   rawQuote: RawQuote,
 ): Promise<void> {
+  assertProdWritesAllowed('position-repository.markPositionLegs');
   const now = new Date().toISOString();
   const rqDoc = rawQuoteToDoc(
     positionId,
@@ -370,6 +375,7 @@ export async function markPositionSettled(
   legOutcomes: LegOutcomeUpdate[],
   dailyUpdate?: DailyUpdate,
 ): Promise<void> {
+  assertProdWritesAllowed('position-repository.markPositionSettled');
   const now = new Date().toISOString();
   let settledTrade: PaperTrade | undefined;
   // Hoisted for the post-commit stats increment — the same signed premium
@@ -563,6 +569,7 @@ export async function markHeldSharesPosition(
   update: { unrealizedPnl?: number; currentValueAsOf?: string },
   dailyUpdate: DailyUpdate,
 ): Promise<void> {
+  assertProdWritesAllowed('position-repository.markHeldSharesPosition');
   const now = new Date().toISOString();
   await db.runTransaction(async (txn) => {
     const ref = tradeRef(positionId);

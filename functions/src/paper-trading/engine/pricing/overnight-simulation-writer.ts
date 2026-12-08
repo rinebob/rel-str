@@ -11,6 +11,7 @@
  */
 
 import { db } from '../../../firebase-admin-init';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import { strategyInstanceDailyAnalysisRef } from '../strategy-instance-repository';
 import type { OvernightDeltaSimulation } from '@options-strategy-engine/contracts';
 
@@ -24,6 +25,7 @@ export type OvernightSimulationWriter = (
 
 export function createDefaultOvernightSimulationWriter(): OvernightSimulationWriter {
   return async (instanceId, date, simulation) => {
+    assertProdWritesAllowed('overnight-simulation-writer');
     const dailyAnalysisCol = strategyInstanceDailyAnalysisRef(instanceId, db);
 
     const payload = { overnightDeltaSimulation: simulation };

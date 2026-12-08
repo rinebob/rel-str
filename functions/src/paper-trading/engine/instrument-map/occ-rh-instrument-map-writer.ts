@@ -6,6 +6,7 @@
 import type { OptionContractRef, OccRhInstrumentMapEntry } from '@options-strategy-engine/contracts';
 import { db } from '../../../firebase-admin-init';
 import { OPTIONS_RH_INSTRUMENT_MAP_COLLECTION } from '../collections';
+import { assertProdWritesAllowed } from '../../../common/prod-write-guard';
 import type { OccRhInstrumentMapWriter } from './occ-rh-instrument-map-types';
 
 function addMonths(date: Date, months: number): Date {
@@ -49,6 +50,7 @@ export function buildOccRhInstrumentMapEntry(
 
 export function createDefaultOccRhInstrumentMapWriter(): OccRhInstrumentMapWriter {
   return async (entry) => {
+    assertProdWritesAllowed('occ-rh-instrument-map-writer');
     await db
       .collection(OPTIONS_RH_INSTRUMENT_MAP_COLLECTION)
       .doc(entry.occId)

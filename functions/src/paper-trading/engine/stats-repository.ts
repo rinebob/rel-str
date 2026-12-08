@@ -15,6 +15,7 @@ import { PaperTradingKind } from '@paper-trading/contracts';
 import type { PaperStats } from '@paper-trading/contracts';
 import { buildStatsId } from '@paper-trading/ids';
 import { db } from '../../firebase-admin-init';
+import { assertProdWritesAllowed } from '../../common/prod-write-guard';
 import { paperDocRef } from '../collections';
 import { computeMaxDrawdown, computeStatsFromPositions } from './stats-utils';
 import type {
@@ -107,6 +108,7 @@ export const defaultStatsDeps: StatsRepositoryDependencies = {
     stats: StrategyStats,
     point: EquityCurvePoint,
   ) => {
+    assertProdWritesAllowed('stats-repository.writeStatsAtomically');
     const now = new Date().toISOString();
     const ref = statsDocRef(scope);
     await db.runTransaction(async (txn) => {
