@@ -23,9 +23,11 @@
  *      `stats/ALL` doc to its pre-run snapshot — the pass increments it.
  *
  * Usage (from functions/ dir):
- *   npx tsx scripts/verify/paper-trading-engine-open-1247.ts
+ *   ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-engine-open-1247.ts
  *
- * Requires: ADC (rel-str). No RH MCP needed — the order placer is a stub.
+ * Requires: ADC (rel-str) + ALLOW_PROD_WRITES=1 (the pass writes prod via
+ * default deps on purpose; the prod-write guard refuses otherwise).
+ * No RH MCP needed — the order placer is a stub.
  */
 
 import { db } from '../../src/firebase-admin-init';

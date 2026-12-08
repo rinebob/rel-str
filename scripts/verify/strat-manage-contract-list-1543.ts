@@ -216,6 +216,7 @@ async function main() {
       appendContractListRows: async (_inst, lgs, _md) => {
         appended.push(lgs.map((l) => l.contract.contractID));
       },
+      stampLastFiredAt: async () => {},
       now: () => new Date('2026-02-02T20:00:00Z'),
     });
     check('open succeeded', result.skipped, false);
@@ -233,6 +234,7 @@ async function main() {
       appendContractListRows: async () => {
         throw new Error('firestore write failed');
       },
+      stampLastFiredAt: async () => {},
       now: () => new Date('2026-02-02T20:00:00Z'),
     });
     check('append failure tolerated — open still succeeds', result2.skipped, false);

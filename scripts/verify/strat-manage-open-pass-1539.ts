@@ -225,6 +225,8 @@ async function main(): Promise<void> {
       writeResult: async (_id, r) => {
         writes.push(r);
       },
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
       // capture the instance doc patch by wrapping Firestore-less writeResult
       // — lastFiredAt is asserted below via the returned result shape
       now: () => new Date('2026-02-02T20:00:00Z'),
@@ -250,6 +252,8 @@ async function main(): Promise<void> {
       listInstancePositions: async () => [openPosition(MARKET_DATE)],
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('dedup: same-day open skipped', [result.skipped, result.skipReason], [true, 'already_opened_today']);
 
@@ -258,6 +262,8 @@ async function main(): Promise<void> {
       listInstancePositions: async () => [],
       getPosition: async () => openPosition(MARKET_DATE),
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('dedup: deterministic-id pre-check', [stale.skipped, stale.skipReason], [true, 'already_opened_today']);
 
@@ -266,6 +272,8 @@ async function main(): Promise<void> {
       listInstancePositions: async () => [openPosition('2026-01-30'), openPosition('2026-01-29')],
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('cap: maxOpenPositions blocks', [capped.skipped, capped.skipReason], [true, 'max_open_positions']);
 }
@@ -278,6 +286,8 @@ async function main(): Promise<void> {
       listInstancePositions: async () => [],
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('signal: flat without fresh signal', [noSignal.skipped, noSignal.skipReason], [true, 'no_fresh_signal']);
 
@@ -289,6 +299,8 @@ async function main(): Promise<void> {
       getPosition: async () => null,
       createPosition: create as never,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('signal: opens on fresh signal', [withSignal.skipped, created.length], [false, 1]);
 }
@@ -303,6 +315,8 @@ async function main(): Promise<void> {
       listInstancePositions: async () => [],
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check('failure: no_contracts skip', [noChain.skipped, noChain.skipReason], [true, 'no_contracts']);
 
@@ -327,6 +341,8 @@ async function main(): Promise<void> {
           listInstancePositions: async () => [],
           getPosition: async () => null,
           writeResult: async () => {},
+          appendContractListRows: async () => {},
+          stampLastFiredAt: async () => {},
         },
       );
     } catch (err) {
@@ -348,6 +364,8 @@ async function main(): Promise<void> {
         writeResult: async (_id, r) => {
           errWrites.push(r);
         },
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       });
     } catch {
       rethrew = true;
@@ -375,6 +393,8 @@ async function main(): Promise<void> {
       getPosition: async () => null,
       createPosition: fakeCreate().create as never,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     check(
       'exclusion: same-Δ legs pick distinct contracts',
@@ -393,6 +413,7 @@ async function main(): Promise<void> {
         stamps.push(`${id}@${at}`);
       },
       writeResult: async () => {},
+      appendContractListRows: async () => {},
       now: () => new Date('2026-02-02T20:00:00Z'),
     });
     check('bookkeeping: lastFiredAt stamped via dep', stamps, [

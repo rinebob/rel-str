@@ -16,9 +16,11 @@
  *      `{SYM}-{YYMMDD}-sig-{expr}-{exp}-{strike}-{NN}` trades → OPEN.
  *   5. Asserts no place_\* / review_\* tool calls occurred anywhere.
  *
- * Requires ADC + local RH MCP OAuth + NODE_OPTIONS ipv4 preload.
+ * Requires ADC + local RH MCP OAuth + NODE_OPTIONS ipv4 preload +
+ * ALLOW_PROD_WRITES=1 (deliberate prod writes; the prod-write guard
+ * refuses otherwise).
  * Run from functions/:
- *   npx tsx scripts/verify/paper-trading-signal-order-564.ts
+ *   ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-signal-order-564.ts
  */
 
 import { db } from '../../src/firebase-admin-init';

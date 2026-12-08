@@ -28,9 +28,11 @@
  * pass is re-run, and stats-src-MANUAL is deleted if the increments
  * minted it (the recompute doesn't write scopes with zero trades).
  *
- * Run:    cd functions && npx tsx scripts/verify/paper-trading-stats-increments-1563.ts
+ * Run:    cd functions && ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-stats-increments-1563.ts
  * Prereq: Application Default Credentials with Firestore access
- *         (gcloud auth application-default login). No RH OAuth needed.
+ *         (gcloud auth application-default login) + ALLOW_PROD_WRITES=1
+ *         (deliberate prod writes; the prod-write guard refuses otherwise).
+ *         No RH OAuth needed.
  */
 
 import {

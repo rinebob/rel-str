@@ -7,8 +7,10 @@
  * through the migrated repositories, checks P&L parity, and cleans up all
  * documents it created (old and new collections).
  *
- * Requires ADC + NODE_OPTIONS ipv4 preload. Run from functions/:
- *   npx tsx scripts/verify/paper-trading-engine-migration-562.ts
+ * Requires ADC + NODE_OPTIONS ipv4 preload + ALLOW_PROD_WRITES=1 (this
+ * script deliberately writes prod; the prod-write guard refuses otherwise).
+ * Run from functions/:
+ *   ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-engine-migration-562.ts
  */
 
 import { db } from '../../src/firebase-admin-init';

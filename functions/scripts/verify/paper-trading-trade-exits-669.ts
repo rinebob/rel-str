@@ -22,9 +22,11 @@
  * finally block, so the script is safe to re-run.
  *
  * Usage (from functions/ dir):
- *   npx tsx scripts/verify/paper-trading-trade-exits-669.ts
+ *   ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-trade-exits-669.ts
  *
- * Requires Application Default Credentials. Firestore project: rel-str.
+ * Requires Application Default Credentials + ALLOW_PROD_WRITES=1
+ * (createPosition writes prod; the prod-write guard refuses otherwise).
+ * Firestore project: rel-str.
  *
  * PASS: every CHECK prints OK and the script exits 0, docs cleaned up.
  * FAIL: a CHECK prints FAIL with detail; exit 1; cleanup still attempted.

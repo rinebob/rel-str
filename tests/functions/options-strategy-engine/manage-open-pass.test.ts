@@ -124,6 +124,8 @@ describe('runManageOpenPass — daily trigger', () => {
       createPosition: create as never,
       writeResult,
       now: () => new Date('2026-02-02T20:00:00Z'),
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
 
     assert.equal(result.skipped, false);
@@ -168,6 +170,8 @@ describe('runManageOpenPass — daily trigger', () => {
       listInstancePositions: async () => open,
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     assert.equal(result.skipped, true);
     assert.equal(result.skipReason, 'already_opened_today');
@@ -192,6 +196,8 @@ describe('runManageOpenPass — daily trigger', () => {
       listInstancePositions: async () => [],
       getPosition: async () => existing,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     assert.equal(result.skipped, true);
     assert.equal(result.skipReason, 'already_opened_today');
@@ -220,6 +226,8 @@ describe('runManageOpenPass — daily trigger', () => {
       getPosition: async () => null,
       createPosition: create as never,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     assert.equal(r1.skipped, false);
 
@@ -232,6 +240,8 @@ describe('runManageOpenPass — daily trigger', () => {
         listInstancePositions: async () => [pos('2026-01-30'), pos('2026-01-29')],
         getPosition: async () => null,
         writeResult: async () => {},
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       },
     );
     assert.equal(r2.skipped, true);
@@ -251,6 +261,8 @@ describe('runManageOpenPass — daily trigger', () => {
       listInstancePositions: async () => [],
       getPosition: async () => null,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     assert.equal(result.skipped, true);
     assert.equal(result.skipReason, 'no_contracts');
@@ -274,6 +286,8 @@ describe('runManageOpenPass — daily trigger', () => {
       getPosition: async () => null,
       createPosition: create as never,
       writeResult: async () => {},
+      appendContractListRows: async () => {},
+      stampLastFiredAt: async () => {},
     });
     assert.equal(result.skipped, false);
     assert.deepEqual(result.legsResolved, [
@@ -296,6 +310,8 @@ describe('runManageOpenPass — daily trigger', () => {
         writeResult: async (_id, r) => {
           writes.push(r);
         },
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       }),
       /already exists/,
     );
@@ -316,6 +332,7 @@ describe('runManageOpenPass — daily trigger', () => {
       },
       writeResult: async () => {},
       now: () => new Date('2026-02-02T20:00:00Z'),
+      appendContractListRows: async () => {},
     });
     assert.deepEqual(stamps, [
       { id: 'QQQ-CDS-30-50-40-ALL', at: '2026-02-02T20:00:00.000Z' },
@@ -333,6 +350,7 @@ describe('runManageOpenPass — daily trigger', () => {
         throw new Error('firestore down');
       },
       writeResult: async () => {},
+      appendContractListRows: async () => {},
     });
     assert.equal(result.skipped, false);
     assert.equal(created.length, 1);
@@ -357,6 +375,8 @@ describe('runManageOpenPass — daily trigger', () => {
         listInstancePositions: async () => [],
         getPosition: async () => null,
         writeResult: async () => {},
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       }),
       /stock leg/,
     );
@@ -377,6 +397,8 @@ describe('runManageOpenPass — signal trigger', () => {
         getPosition: async () => null,
         createPosition: create as never,
         writeResult: async () => {},
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       },
     );
     assert.equal(result.skipped, true);
@@ -401,6 +423,8 @@ describe('runManageOpenPass — signal trigger', () => {
         getPosition: async () => null,
         createPosition: create as never,
         writeResult: async () => {},
+        appendContractListRows: async () => {},
+        stampLastFiredAt: async () => {},
       },
     );
     assert.equal(result.skipped, false);
@@ -549,6 +573,7 @@ describe('runManageOpenPass — contract-list seam', () => {
       appendContractListRows: async (_inst, legs, md) => {
         appended.push({ legs: legs as never, md });
       },
+      stampLastFiredAt: async () => {},
     });
 
     assert.equal(appended.length, 1);
@@ -574,6 +599,7 @@ describe('runManageOpenPass — contract-list seam', () => {
         appendContractListRows: async () => {
           appended++;
         },
+        stampLastFiredAt: async () => {},
       },
     );
     assert.equal(appended, 0);
@@ -593,6 +619,7 @@ describe('runManageOpenPass — contract-list seam', () => {
       appendContractListRows: async () => {
         throw new Error('firestore write failed');
       },
+      stampLastFiredAt: async () => {},
     });
 
     assert.equal(result.skipped, false);
@@ -623,6 +650,7 @@ describe('runManageOpenPass — contract-list reconcile', () => {
       appendContractListRows: async (_inst, legs, _md) => {
         appended.push(legs.map((l) => ({ contractID: l.contract.contractID, mark: l.contract.mark })));
       },
+      stampLastFiredAt: async () => {},
     });
 
     assert.equal(result.skipReason, 'already_opened_today');
@@ -648,6 +676,7 @@ describe('runManageOpenPass — contract-list reconcile', () => {
       appendContractListRows: async () => {
         appended++;
       },
+      stampLastFiredAt: async () => {},
     });
     assert.equal(appended, 0);
   });

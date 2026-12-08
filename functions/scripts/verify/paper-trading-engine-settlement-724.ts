@@ -18,10 +18,12 @@
  *   4. Cleans up all scratch docs and verifies deletion.
  *
  * Usage (from functions/ dir):
- *   npx tsx scripts/verify/paper-trading-engine-settlement-724.ts
+ *   ALLOW_PROD_WRITES=1 npx tsx scripts/verify/paper-trading-engine-settlement-724.ts
  *
- * Requires: ADC (rel-str). No RH MCP needed — the brokerage outcome
- * checker is optional and a far-OTM put expires worthless either way.
+ * Requires: ADC (rel-str) + ALLOW_PROD_WRITES=1 (the settlement pass
+ * writes prod via markPositionSettled; the prod-write guard refuses
+ * otherwise). No RH MCP needed — the brokerage outcome checker is
+ * optional and a far-OTM put expires worthless either way.
  */
 
 import { db } from '../../src/firebase-admin-init';
