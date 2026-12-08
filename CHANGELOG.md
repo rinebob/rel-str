@@ -22,6 +22,11 @@
 - [Options-Enabled Symbols] 1831-1865_BE-IMPL-OPTIONS: `options-enabled-sync.ts` — the single writer for both mirror artifacts: `computeWritePlan`/`parseModeArgs` pure seams + add/`--remove` CLI + single `WriteBatch` (flag merge-sets, `FieldValue.delete()` clears, whole-doc `st-config/optionsEnabledSymbols` with `source:'manual'`, 500-op guard) + `DRY_RUN` plan-only mode; `--from-sa` parses but defers transport to #1867 + node:test diff-table spec (20 cases)
 - [Options-Enabled Symbols] 1831-1865_BE-CHORE-OPTIONS: verify script — seam self-test (FAIL-loud) + real add/remove `DRY_RUN` legs vs prod (ghost skipped, report shape, zero writes) + `--from-sa` deferral pin (16 checks, needs ADC, read-only) + task guide + README/run-all registration
 - [Options-Enabled Symbols] 1831-1865_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes in-context, 3 nits) + UAT (Complete, QA #1898 — S1–S4 green) + changelog
+- [Interpolated OHLC Options] 1852-1854_FE-IMPL-OPTIONS: interpolated-OHLC candles on /options/chart (pre-blueprint Stream A) — candle kind in series builder (bull/bear shadeColor, mark fallback) + ParsedObservation open/high/low + response ohlcMethod/ohlcDisclaimer/contractLength envelope + chartOhlcDisclaimer overlay deduped across focused + plotted
+- [Interpolated OHLC Options] 1852-1885_SHARED-IMPL-OPTIONS: spread-contracts rewritten to verified SA batch/OHLC wire — mark/bid/ask strings, all-or-nothing OHLC, SpreadBatchRequest/Item/Response {index,ok} envelope, SpreadErrorCode + spec pins; dead types kept @deprecated until #1889/#1893
+- [Interpolated OHLC Options] 1852-1885_FE-IMPL-OPTIONS: PlottedEntry → PlottedContractEntry | PlottedSpreadEntry union + isSpreadEntry + PlottedSeriesResponse; PlottedContract.id record key; entry.contractId identity reads → c.id; producers tightened to PlottedContractEntry[]
+- [Interpolated OHLC Options] 1852-1885_SHARED-CHORE-OPTIONS: verify script — spread batch + plotted-entry contracts (16 checks, no credentials) + task guide + README/run-all registration
+- [Interpolated OHLC Options] 1852-1885_DOCS-OPTIONS: PRD (Approved) + IMPL/TEST ×3 areas + CODE-REVIEW (PASS — 3 axes) + UAT (Complete, QA #1895 — S1–S5 green) + changelog
 
 ## [2026-12-05]
 
