@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-08]
+
+### Fixed
+- [Strategy Manager] 137-1855_BE-BUG-STRAT-MANAGE: prod-write guard + instrumentation at every default-seam write boundary (Blueprint #1536; BUG #1855) — `assertProdWritesAllowed(caller)` refuses prod Firestore writes unless `K_SERVICE` (Cloud Run), `FIRESTORE_EMULATOR_HOST`, or `ALLOW_PROD_WRITES=1`; guarded `position-repository` ×6, `contract-list-writer.upsertDoc`, pass default writers in manage-open/manage-exit-scan/shadow-eval/open passes, `stats-increments`, `stats-repository`, `overnight-simulation-writer`, `occ-rh-instrument-map-writer`; root cause = parameterless `initializeApp()` ADC → prod + optional dep seams defaulting to real impls → under-injected tests wrote prod invisibly (36 fixture rows + fake `lastFiredAt` on `QQQ-CDS-30-50-40-ALL`); `StOrderTicketWriter` ctor guard already shipped under a7ac7add (#1842)
+- [Strategy Manager] 137-1855_BE-BUG-STRAT-MANAGE: close the leaked seams — `appendContractListRows`/`stampLastFiredAt`/`writeResult` no-op stubs across manage-open-pass spec (18 callsites) + strat-manage verify scripts (13 callsites); `ALLOW_PROD_WRITES=1` opt-in documented on the 7 deliberately-live verify scripts
+
+### Added
+- [Strategy Manager] 137-1855_DOCS-STRAT-MANAGE: CODE-REVIEW (PASS — 3 axes + coverage sweep; minors: foreign-task hunks flagged for hunk-staging, ctor-vs-write-time guard asymmetry, opt-in env name) + UAT (Complete, QA #1856 — S1–S7 green; prod cleanup verified live + user-confirmed in picker) + changelog
+
 ## [2026-12-05]
 
 ### Added
