@@ -155,13 +155,16 @@ export interface StSymbolPromotion {
 /** Merge-patch onto st-symbols/{symbol}. `promotion` merges as a nested
  *  map (merge:true deep-merges — omitting a key does NOT remove it), so
  *  `rejectReason` accepts the FieldValue delete sentinel for stale-key
- *  cleanup on the rejected→retry and →enrolled transitions. */
-export type StSymbolPatch = Omit<Partial<StSymbol>, 'promotion'> & {
+ *  cleanup on the rejected→retry and →enrolled transitions.
+ *  `optionsEnabled` accepts the same sentinel — the flag is present only
+ *  when `true`, so clears delete the key rather than writing `false`. */
+export type StSymbolPatch = Omit<Partial<StSymbol>, 'promotion' | 'optionsEnabled'> & {
   promotion?: {
     requestedAt: string;
     status: StSymbolPromotion['status'];
     rejectReason?: string | FieldValue;
   };
+  optionsEnabled?: true | FieldValue;
 };
 
 export interface StSymbol {
@@ -172,6 +175,13 @@ export interface StSymbol {
   source?: StSymbolSource;
   /** Present only on ST-initiated promotes (promoteToTracked) — absent on SA onboarding. */
   promotion?: StSymbolPromotion;
+  /** Mirror of SA's optionsEnabled flag — present only when true (absent =
+   *  disabled/never-flagged, matching SA semantics where a missing field
+   *  matches neither =true nor =false). `true`, not `boolean`, so the type
+   *  itself refuses a persisted `false`. Written by options-enabled-sync. */
+  optionsEnabled?: true;
+  /** ISO timestamp of the last sync run that stamped/cleared the flag. */
+  optionsEnabledSyncedAt?: string;
   lastAnalyzedAt?: Timestamp | FieldValue;
   // Denormalized signal gate fields (written by worker on each signal)
   lastDailySignalDate?: string;   // YYYY-MM-DD
