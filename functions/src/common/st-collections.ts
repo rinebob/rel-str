@@ -32,6 +32,7 @@ export {
   ST_CONFIG_STATUS_DOC,
   ST_CONFIG_RH_CREDENTIAL_CANARY_DOC,
   SIGNAL_REVIEW_CONFIG_DOC,
+  ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC,
   stConfigDocPath,
   ST_JOBS_SUBCOLLECTION_NAME,
   StPaperTradingKind,
@@ -48,7 +49,11 @@ export {
   stScannerProposalsPath,
   stScannerProposalDocPath,
 } from '@st/collections';
-export type { StPaperTradingPathKind, StScannerKind } from '@st/collections';
+export type {
+  StPaperTradingPathKind,
+  StScannerKind,
+  StOptionsEnabledSymbolsDoc,
+} from '@st/collections';
 
 /** UTC cron for the nightly ST Cloud Scheduler (6 PM PT Mon-Fri in PDT). */
 export const ST_SCHEDULE_CRON = '0 1 * * 2-6';

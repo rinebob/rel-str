@@ -73,6 +73,21 @@ export const ST_CONFIG_RH_CREDENTIAL_CANARY_DOC = 'rhCredentialCanary';
  *  `lastOpenedAt` stamps (SignalReviewStateDoc, Thread #1117). */
 export const SIGNAL_REVIEW_CONFIG_DOC = 'signalReview';
 
+/** Doc id for the options-enabled symbols mirror under st-config — the SA
+ *  `optionsEnabled=true` set intersected with ST's onboarded universe,
+ *  maintained by functions/scripts/options-enabled-sync.ts (#1831). */
+export const ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC = 'optionsEnabledSymbols';
+
+/** st-config/optionsEnabledSymbols — dropdown read model for the
+ *  OPTIONS_ENABLED pseudo-filter. `symbols` is sorted/deduped/uppercase;
+ *  `source` records which script mode last wrote it. */
+export interface StOptionsEnabledSymbolsDoc {
+  symbols: string[];
+  /** ISO timestamp of the last sync run that wrote this doc. */
+  updatedAt: string;
+  source: 'manual' | 'sa-reconcile';
+}
+
 /** `st-config/{docId}` — hosts heterogeneous singletons/user docs (status, autoPaper, {uid} trading config). */
 export function stConfigDocPath(docId: string): string {
   return `${ST_CONFIG_ROOT}/${docId}`;

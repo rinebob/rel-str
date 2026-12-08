@@ -7,6 +7,7 @@
 import {
   ST_BACKTEST_PERMUTATIONS_ROOT,
   ST_BACKTEST_RUNS_ROOT,
+  ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC,
   ST_CONFIG_ROOT,
   ST_CONFIG_STATUS_DOC,
   SIGNAL_REVIEW_CONFIG_DOC,
@@ -40,7 +41,9 @@ import {
   stScannerProposalsPath,
   stOptionsContractListDocId,
   stOptionsAnalysisResultDocId,
+  stConfigDocPath,
 } from './st-collections';
+import type { StOptionsEnabledSymbolsDoc } from './st-collections';
 import {
   PaperTradingKind,
 } from './paper-trading-ids';
@@ -252,6 +255,33 @@ describe('st-scanner anchored paths', () => {
       'st-scanner/latest-runs/items/quality-large',
     );
     expect(stScannerLatestRunDocPath('quality-large').split('/').length % 2).toBe(0);
+  });
+});
+
+describe('st-config options-enabled mirror doc (#1831)', () => {
+  it('pins the optionsEnabledSymbols doc id', () => {
+    expect(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC).toBe('optionsEnabledSymbols');
+    // A st-config doc id is a single path segment — never a path.
+    expect(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC.split('/')).toHaveLength(1);
+  });
+
+  it('stConfigDocPath composes the singleton doc path (even segments)', () => {
+    expect(stConfigDocPath(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC)).toBe(
+      'st-config/optionsEnabledSymbols',
+    );
+    expect(
+      stConfigDocPath(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC).split('/').length % 2,
+    ).toBe(0);
+  });
+
+  it('StOptionsEnabledSymbolsDoc carries the mirror shape', () => {
+    const doc = {
+      symbols: ['AAPL', 'MSFT', 'QQQ'],
+      updatedAt: '2026-12-07T00:00:00Z',
+      source: 'sa-reconcile',
+    } satisfies StOptionsEnabledSymbolsDoc;
+    expect(doc.symbols).toContain('QQQ');
+    expect(doc.source).toBe('sa-reconcile');
   });
 });
 
