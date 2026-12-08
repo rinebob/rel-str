@@ -27,6 +27,12 @@ export interface HistoricalOptionsContractV2Observation {
   theta?: string;
   vega?: string;
   rho?: string;
+  /** BSM-interpolated OHLC — all three present or all absent on an
+   *  observation (absent = not interpolable that date). `mark` remains the
+   *  observed close; never present these as traded prices. */
+  open?: string;
+  high?: string;
+  low?: string;
 }
 
 /** A (openDate, contractId) pair from a Contract List row or pasted input.
@@ -52,6 +58,11 @@ export interface PartnerHistoricalOptionsContractV2Response {
   startDate: string;
   endDate: string;
   series: HistoricalOptionsContractV2Observation[];
+  /** Interpolation envelope — always present on success; detect actual OHLC
+   *  coverage per observation, not from these fields. */
+  ohlcMethod?: 'interpolated';
+  ohlcDisclaimer?: string;
+  contractLength?: string;
 }
 
 /** Request shape for the getHistoricalOptionsContract callable. */

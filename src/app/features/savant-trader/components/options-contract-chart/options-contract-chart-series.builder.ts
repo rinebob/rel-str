@@ -31,6 +31,16 @@ export interface ChartPoint {
   value: number | null;
 }
 
+/** One aligned candle slot — `close` is the observed mark; the O/H/L are the
+ *  interpolated model values. All-null entries are empty points (Gap mode). */
+export interface ChartCandle {
+  date: string;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+}
+
 export interface SpanMarker {
   contractId: string;
   index: number;
@@ -54,12 +64,22 @@ export interface ChartSeriesSpec {
    *  hovered series straight off this field, so spec order is free to
    *  reorder for z-ordering. Absent on underlying/pane roles. */
   contractId?: string;
-  type: 'Line' | 'Column';
+  type: 'Line' | 'Column' | 'Candle';
   name: string;
   dataSource: unknown[];
   xName: string;
   yName: string;
   yAxisName?: string;
+  /** Candle field names — used instead of yName when type='Candle' (the
+   *  spec carries both; Syncfusion ignores the inapplicable one). */
+  open?: string;
+  high?: string;
+  low?: string;
+  close?: string;
+  bearFillColor?: string;
+  bullFillColor?: string;
+  enableSolidCandles?: boolean;
+  columnWidth?: number;
   width?: number;
   dashArray?: string;
   fill?: string;
@@ -91,6 +111,15 @@ const PLOTTED_COLORS = [MARK_COLOR, ...MULTI_SERIES_PALETTE.slice(1)];
 
 export const plottedSeriesColor = (index: number): string =>
   PLOTTED_COLORS[index % PLOTTED_COLORS.length];
+
+/** Darken a #rrggbb color toward black for a contract's down candles —
+ *  each contract keeps one hue family, up solid / down shaded, so multi-
+ *  contract candles stay color-matched to their chips. */
+export function shadeColor(hex: string, factor: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = (shift: number) => Math.round(((n >> shift) & 0xff) * factor);
+  return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, '0')}`;
+}
 
 const NO_MARKER = { visible: false };
 const NO_ANIMATION = { enable: false };
@@ -136,6 +165,9 @@ export function unionAxisLabels(labels: readonly string[], spans: readonly SpanM
 export interface SeriesBuildInput {
   contracts: readonly PlottedChartContract[];
   alignedMarks: ChartPoint[][];
+  /** Same alignment as alignedMarks — a contract renders as candles when its
+   *  slice carries any real candle, otherwise the Line mark spec stands. */
+  alignedCandles: ChartCandle[][];
   underlying: ChartPoint[];
   markers: SpanMarker[];
   showUnderlying: boolean;
@@ -155,16 +187,46 @@ export function buildSeriesCollection(input: SeriesBuildInput): ChartSeriesSpec[
 
   const marks: ChartSeriesSpec[] = input.contracts.map((c, i) => {
     const dimmed = hi != null && c.contractId !== hi;
+    const color = plottedSeriesColor(i);
+    const candles = input.alignedCandles[i] ?? [];
+    // Candle when the response carries interpolated OHLC — the Line mark
+    // stays the fallback for mark-only series (degraded responses, and
+    // item types like spreads that have no OHLC at all).
+    if (candles.some((p) => p.open != null)) {
+      return {
+        role: 'mark',
+        contractId: c.contractId,
+        type: 'Candle' as const,
+        name: c.label,
+        dataSource: candles,
+        xName: 'date',
+        yName: '',
+        open: 'open',
+        high: 'high',
+        low: 'low',
+        close: 'close',
+        // Syncfusion's names are inverted: bearFillColor paints the UP
+        // candle (open <= close), bullFillColor the DOWN one.
+        bearFillColor: color,
+        bullFillColor: shadeColor(color, 0.55),
+        enableSolidCandles: true,
+        columnWidth: 0.9,
+        fill: color,
+        opacity: dimmed ? DIM_OPACITY : 1,
+        animation: NO_ANIMATION,
+        emptyPointSettings: GAPS,
+      };
+    }
     return {
       role: 'mark',
       contractId: c.contractId,
-      type: 'Line',
+      type: 'Line' as const,
       name: c.label,
       dataSource: input.alignedMarks[i],
       xName: 'date',
       yName: 'value',
       width: c.contractId === hi ? 3 : 2,
-      fill: plottedSeriesColor(i),
+      fill: color,
       opacity: dimmed ? DIM_OPACITY : 1,
       marker: NO_MARKER,
       animation: NO_ANIMATION,

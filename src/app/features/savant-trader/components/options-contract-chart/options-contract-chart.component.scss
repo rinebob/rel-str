@@ -150,3 +150,14 @@ ejs-chart {
   border-left: 1px solid color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
   border-right: 1px solid color-mix(in srgb, var(--mat-sys-primary) 35%, transparent);
 }
+
+.ohlc-disclaimer {
+  position: absolute;
+  bottom: 4px;
+  left: 8px;
+  z-index: 5;
+  max-width: 70%;
+  font: 10px/1.4 Roboto, Arial, sans-serif;
+  color: var(--mat-sys-on-surface-variant);
+  pointer-events: none;
+}

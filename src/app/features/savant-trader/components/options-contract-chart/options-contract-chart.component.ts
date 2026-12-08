@@ -24,6 +24,7 @@ import {
   ISharedTooltipRenderEventArgs,
   LineSeriesService,
   ColumnSeriesService,
+  CandleSeriesService,
   CategoryService,
   ZoomService,
   ScrollBarService,
@@ -57,6 +58,7 @@ import {
   buildSeriesCollection,
   type PlottedChartContract,
   type ChartPoint,
+  type ChartCandle,
   type ChartSeriesSpec,
 } from './options-contract-chart-series.builder';
 
@@ -70,6 +72,7 @@ export type { PlottedChartContract, ChartSeriesSpec };
   providers: [
     LineSeriesService,
     ColumnSeriesService,
+    CandleSeriesService,
     CategoryService,
     ZoomService,
     ScrollBarService,
@@ -94,6 +97,9 @@ export class OptionsContractChartComponent implements OnDestroy {
   showVolumeOI = input(false);
   /** Contract id to emphasize — dims every other mark/marker series. */
   highlightedContractId = input<string | null>(null);
+  /** Interpolated-OHLC disclosure — rendered as a chart footnote whenever
+   *  candles (BSM model values, not traded prices) are on screen. */
+  ohlcDisclaimer = input<string | null>(null);
   /** Data-window (shared tooltip) placement — floats with the cursor,
    *  pinned to the chart's upper-left corner, or off entirely. */
   tooltipMode = input<'float' | 'anchor' | 'hidden'>('float');
@@ -151,6 +157,26 @@ export class OptionsContractChartComponent implements OnDestroy {
     );
   });
 
+  /** Candle payloads aligned to the union axis — one slot per label, null
+   *  OHLC where the contract lacks a date or the date isn't interpolable.
+   *  `close` is the observed mark. */
+  readonly alignedCandles = computed<ChartCandle[][]>(() => {
+    const labels = this.axisLabels();
+    return this.plottedSeries().map((c) => {
+      const byDate = new Map(c.points.map((p) => [p.date, p]));
+      return labels.map((date) => {
+        const p = byDate.get(date);
+        return {
+          date,
+          open: p?.open ?? null,
+          high: p?.high ?? null,
+          low: p?.low ?? null,
+          close: p?.mark ?? null,
+        };
+      });
+    });
+  });
+
   /** Underlying bars aligned to the union axis by date. */
   readonly underlyingData = computed<ChartPoint[]>(() => {
     const labels = this.axisLabels();
@@ -199,8 +225,19 @@ export class OptionsContractChartComponent implements OnDestroy {
       const pad = Math.abs(underlyingRange.min) > 0 ? Math.abs(underlyingRange.min) * 0.1 : 0.5;
       underlyingRange = { min: underlyingRange.min - pad, max: underlyingRange.max + pad };
     }
+    // The mark axis must cover candle wicks/bodies too — a contract in
+    // candle mode contributes low..close..high (mark can sit outside the
+    // interpolated range), a line contract just its mark value.
+    const candles = this.alignedCandles();
+    const isCandle = candles.map((c) => c.some((p) => p.open != null));
     const markRange =
-      minMaxInRange(range, labels.length, (i) => marks.map((m) => m[i]?.value)) ?? underlyingRange;
+      minMaxInRange(range, labels.length, (i) =>
+        marks.flatMap((m, ci) =>
+          isCandle[ci]
+            ? [candles[ci][i]?.low, candles[ci][i]?.close, candles[ci][i]?.high]
+            : [m[i]?.value],
+        ),
+      ) ?? underlyingRange;
 
     const field = (f: Exclude<keyof ParsedObservation, 'date'>) =>
       scalar((i) => single[i]?.[f] ?? null);
@@ -385,6 +422,7 @@ export class OptionsContractChartComponent implements OnDestroy {
     buildSeriesCollection({
       contracts: this.plottedSeries(),
       alignedMarks: this.alignedMarks(),
+      alignedCandles: this.alignedCandles(),
       underlying: this.underlyingData(),
       markers: this.markerSpans(),
       showUnderlying: this.showUnderlying(),
@@ -465,8 +503,17 @@ export class OptionsContractChartComponent implements OnDestroy {
     this.plottedSeries().forEach((c, i) => {
       if (!c.points.length) return;
       const at = Math.max(0, nearestIndexByDate(date, c.points.map((p) => p.date)));
-      const mark = c.points[at]?.mark;
-      rows.push({ key: c.label, value: mark == null ? '—' : `$${mark.toFixed(2)}`, color: plottedSeriesColor(i) });
+      const p = c.points[at];
+      // Candle items show the full OHLC tuple; mark-only items keep the
+      // single-value row (line fallback covers degraded responses/spreads).
+      const money = (n: number | null | undefined) => (n == null ? '—' : `$${n.toFixed(2)}`);
+      const value =
+        p?.open != null
+          ? `O ${money(p.open)} H ${money(p.high)} L ${money(p.low)} C ${money(p.mark)}`
+          : p?.mark == null
+            ? '—'
+            : money(p.mark);
+      rows.push({ key: c.label, value, color: plottedSeriesColor(i) });
     });
     const bars = this.underlyingBars();
     const dated = bars.filter((b): b is OHLCDatum & { date: string } => !!b.date);
@@ -755,15 +802,24 @@ export class OptionsContractChartComponent implements OnDestroy {
 
   /** Span-marker rows relabel to "{label} strike" — the series keys carry
    *  the contract label, but marker series names are internal
-   *  (`__span__{contractId}`) and would leak as tooltip keys. */
+   *  (`__span__{contractId}`) and would leak as tooltip keys. Candle rows
+   *  have no point.y — rebuild them from the candle's OHLC tuple. */
   onSharedTooltipRender(args: ISharedTooltipRenderEventArgs): void {
     const labels = new Map(this.plottedSeries().map((c) => [c.contractId, c.label]));
+    const money = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? `$${v.toFixed(2)}` : '—');
     args.series?.forEach((s, i) => {
       const name = (s as { name?: string }).name ?? '';
-      if (!name.startsWith(MARKER_NAME_PREFIX)) return;
-      const label = labels.get(name.slice(MARKER_NAME_PREFIX.length));
-      if (label && args.text?.[i] != null) {
-        args.text[i] = args.text[i].replace(name, `${label} strike`);
+      if (name.startsWith(MARKER_NAME_PREFIX)) {
+        const label = labels.get(name.slice(MARKER_NAME_PREFIX.length));
+        if (label && args.text?.[i] != null) {
+          args.text[i] = args.text[i].replace(name, `${label} strike`);
+        }
+        return;
+      }
+      if ((s as { type?: string }).type === 'Candle' && args.text?.[i] != null) {
+        const p = args.point?.[i] as
+          { open?: unknown; high?: unknown; low?: unknown; close?: unknown } | undefined;
+        args.text[i] = `${name}: O ${money(p?.open)} H ${money(p?.high)} L ${money(p?.low)} C ${money(p?.close)}`;
       }
     });
   }

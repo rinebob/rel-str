@@ -12,7 +12,8 @@ import type { ParsedObservation } from '../../utils/contract-observation.utils';
 import type { OHLCDatum } from '../../../shared/types/rs.interfaces';
 
 const obs = (date: string, mark: number | null, extra: Partial<ParsedObservation> = {}): ParsedObservation => ({
-  date, mark, bid: null, ask: null, volume: null, openInterest: null,
+  date, mark, open: null, high: null, low: null, bid: null, ask: null,
+  volume: null, openInterest: null,
   iv: null, delta: null, gamma: null, theta: null, vega: null, rho: null,
   ...extra,
 });
@@ -193,6 +194,63 @@ describe('OptionsContractChartComponent', () => {
       fixture.detectChanges();
 
       expect(markSeries().every((s) => s.opacity === 1 && s.width === 2)).toBe(true);
+    });
+  });
+
+  describe('interpolated-OHLC candles', () => {
+    const ohlcObs = (date: string, open: number, high: number, low: number, mark: number) =>
+      obs(date, mark, { open, high, low });
+
+    it('renders a Candle mark series when a contract carries OHLC', () => {
+      const a = contract({ points: [ohlcObs('2025-11-03', 9, 12, 8, 10), ohlcObs('2025-11-04', 10, 13, 9, 11)] });
+      setInputs([a], ['2025-11-03', '2025-11-04']);
+      fixture.detectChanges();
+
+      const marks = markSeries();
+      expect(marks.length).toBe(1);
+      const candle = marks[0];
+      expect(candle.type).toBe('Candle');
+      expect(candle.open).toBe('open');
+      expect(candle.high).toBe('high');
+      expect(candle.low).toBe('low');
+      expect(candle.close).toBe('close');
+      // Mark is the observed close; the interpolated fields fill the rest.
+      // The span marker's expiration endpoint unions into the axis as a
+      // null (gap) slot.
+      expect(candle.dataSource).toEqual([
+        { date: '2025-11-03', open: 9, high: 12, low: 8, close: 10 },
+        { date: '2025-11-04', open: 10, high: 13, low: 9, close: 11 },
+        { date: '2026-01-16', open: null, high: null, low: null, close: null },
+      ]);
+      // Inverted Syncfusion naming: bearFillColor paints the UP candle.
+      expect(candle.bearFillColor).toBeTruthy();
+      expect(candle.bullFillColor).toBeTruthy();
+      expect(candle.emptyPointSettings?.mode).toBe('Gap');
+    });
+
+    it('pads candle slots with nulls for missing dates', () => {
+      const a = contract({ points: [ohlcObs('2025-11-03', 9, 12, 8, 10)] });
+      setInputs([a], ['2025-11-03', '2025-11-04']);
+      fixture.detectChanges();
+
+      expect(markSeries()[0].dataSource).toEqual([
+        { date: '2025-11-03', open: 9, high: 12, low: 8, close: 10 },
+        { date: '2025-11-04', open: null, high: null, low: null, close: null },
+        { date: '2026-01-16', open: null, high: null, low: null, close: null },
+      ]);
+    });
+
+    it('mixes candles and lines — mark-only contracts stay Line', () => {
+      const a = contract({ points: [ohlcObs('2025-11-03', 9, 12, 8, 10)] });
+      const b = contract({
+        contractId: 'QQQ260220P00580000', label: 'B', strike: 580, expiration: '2026-02-20',
+        points: [obs('2025-11-03', 5)],
+      });
+      setInputs([a, b], ['2025-11-03']);
+      fixture.detectChanges();
+
+      const types = markSeries().map((s) => s.type);
+      expect(types).toEqual(['Candle', 'Line']);
     });
   });
 
@@ -404,6 +462,21 @@ describe('OptionsContractChartComponent', () => {
       fixture.detectChanges();
 
       expect(component.axisRanges()!.underlying.max).toBeGreaterThanOrEqual(900);
+    });
+
+    it('mark range covers candle wicks, not just closes', () => {
+      const a = contract({
+        points: [
+          obs('2025-11-03', 10, { open: 9, high: 30, low: 4 }),
+          obs('2025-11-04', 12, { open: 11, high: 25, low: 6 }),
+        ],
+      });
+      setInputs([a], ['2025-11-03', '2025-11-04']);
+      fixture.detectChanges();
+
+      const ranges = component.axisRanges()!;
+      expect(ranges.mark.min).toBe(4);
+      expect(ranges.mark.max).toBe(30);
     });
 
     it('underlying range covers marker strikes when no bars are loaded', () => {

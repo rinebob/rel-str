@@ -29,6 +29,10 @@
     <div class="dw-date" [style.left.px]="tag.left">{{ tag.date }}</div>
   }
 
+  @if (ohlcDisclaimer(); as disclaimer) {
+    <div class="ohlc-disclaimer">{{ disclaimer }}</div>
+  }
+
   @if (pinnedWindow(); as win) {
     <div class="dw-panel">
       <div class="dw-header">{{ win.date }}</div>

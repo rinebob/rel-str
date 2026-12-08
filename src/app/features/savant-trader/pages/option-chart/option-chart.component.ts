@@ -354,6 +354,19 @@ export class OptionChartComponent implements OnInit, OnDestroy {
     this.plottedChartSeries().some((c) => c.openDate != null),
   );
 
+  /** Interpolated-OHLC disclosure text — deduped across the focused
+   *  contract and every loaded plotted contract (the chart footnote must
+   *  show whenever any rendered candle is a BSM model value). */
+  readonly chartOhlcDisclaimer = computed(() => {
+    const texts = new Set<string>();
+    const single = this.store.contractData()?.ohlcDisclaimer;
+    if (single) texts.add(single);
+    for (const c of Object.values(this.store.plottedContracts())) {
+      if (c.data?.ohlcDisclaimer) texts.add(c.data.ohlcDisclaimer);
+    }
+    return texts.size ? [...texts].join(' ') : null;
+  });
+
   /** Category axis — rendered dates only; the chart unions in the marker
    *  endpoints itself. The set view uses the store's union across contracts
    *  extended by chartPadDays (the +Nd buttons pad the label domain — same

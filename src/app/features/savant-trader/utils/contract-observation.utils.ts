@@ -16,6 +16,11 @@ export function chainContracts(
 export interface ParsedObservation {
   date: string;
   mark: number | null;
+  /** Interpolated OHLC (BSM model values at the underlier's daily OHL) —
+   *  all three present or all absent; `mark` is the candle's close. */
+  open: number | null;
+  high: number | null;
+  low: number | null;
   bid: number | null;
   ask: number | null;
   volume: number | null;
@@ -46,6 +51,9 @@ export function parseObservations(series: HistoricalOptionsContractV2Observation
   return series.map((obs) => ({
     date: obs.date,
     mark: parseNumOrNull(obs.mark),
+    open: parseNumOrNull(obs.open),
+    high: parseNumOrNull(obs.high),
+    low: parseNumOrNull(obs.low),
     bid: parseNumOrNull(obs.bid),
     ask: parseNumOrNull(obs.ask),
     volume: parseNumOrNull(obs.volume),
@@ -73,7 +81,8 @@ export function padObservations(baseObs: ParsedObservation[], padDays: number): 
   if (padDays <= 0 || baseObs.length === 0) return baseObs;
 
   const nullObs = (date: string): ParsedObservation => ({
-    date, mark: null, bid: null, ask: null, volume: null, openInterest: null,
+    date, mark: null, open: null, high: null, low: null,
+    bid: null, ask: null, volume: null, openInterest: null,
     iv: null, delta: null, gamma: null, theta: null, vega: null, rho: null,
   });
 
