@@ -47,6 +47,11 @@ const scripts: VerifyScript[] = [
   { name: 'st- type shapes', file: 'data-pipeline-st-types-998.ts', needsAccount: false },
   { name: 'st- id builders + mappers', file: 'data-pipeline-st-ids-999.ts', needsAccount: false },
   {
+    name: 'optionsEnabledSymbols contract',
+    file: 'options-enabled-symbols-1861.ts',
+    needsAccount: false,
+  },
+  {
     name: 'design-system package skeleton',
     file: 'design-system-package-1034.ts',
     needsAccount: false,
