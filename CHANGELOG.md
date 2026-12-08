@@ -8,6 +8,9 @@
 
 ### Added
 - [Strategy Manager] 137-1855_DOCS-STRAT-MANAGE: CODE-REVIEW (PASS — 3 axes + coverage sweep; minors: foreign-task hunks flagged for hunk-staging, ctor-vs-write-time guard asymmetry, opt-in env name) + UAT (Complete, QA #1856 — S1–S7 green; prod cleanup verified live + user-confirmed in picker) + changelog
+- [Options-Enabled Symbols] 1831-1861_SHARED-IMPL-OPTIONS: `st-config/optionsEnabledSymbols` contract in `@st/collections` — doc-id constant + `StOptionsEnabledSymbolsDoc` `{symbols, updatedAt, source}` + functions barrel re-export + spec pins (Blueprint #1858, task #1861)
+- [Options-Enabled Symbols] 1831-1861_SHARED-CHORE-OPTIONS: verify script — contract literal/path/barrel parity (9 checks, no credentials) + task guide + run-all registration
+- [Options-Enabled Symbols] 1831-1861_DOCS-OPTIONS: PRD (Approved) + IMPL/TEST ×3 areas (SHARED Complete) + CODE-REVIEW (PASS — 3 axes, 2 nits) + UAT (Complete, QA #1873 — S1–S4 green) + changelog
 
 ## [2026-12-05]
 
