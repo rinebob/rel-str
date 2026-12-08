@@ -101,6 +101,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1695 | `gh-lifecycle-issue-map-1695.ts` | issue-number map — index emit + tree sync + resolveLifecycleIssue (DRY fixture deps; `--live` real parent-chain walk + seeded doc read) | [gh-lifecycle-issue-map-1695.md](gh-lifecycle-issue-map-1695.md) |
 | #1714 | `strat-manage-settlement-1714.ts` | position-grain settlement sweep — zombie (no-instance) + signal-disjoint + multi-leg partial-assignment + held-shares mark on real SDS closes (scratch docs, needs ADC) | [strat-manage-settlement-1714.md](strat-manage-settlement-1714.md) |
 | #1715 | `strat-manage-exit-scan-1715.ts` | 2 PM scan → EOD finalizer — fresh/terminal prior carry (no duplicate eval), SA-series fallback, settled-position finalize (series + intrinsic), orphan carry, same-day idempotence (scratch docs, needs ADC) | [strat-manage-exit-scan-1715.md](strat-manage-exit-scan-1715.md) |
+| #1862 | `options-enabled-symbol-fields-1862.ts` | StSymbol `optionsEnabled`/`optionsEnabledSyncedAt` contract — `FieldValue.delete()` sentinel surface + clear/flag patch shapes (instant, read-only, no env) | [options-enabled-symbol-fields-1862.md](options-enabled-symbol-fields-1862.md) |
 
 ## Order across tasks
 
@@ -171,6 +172,7 @@ npx tsx scripts/verify/{script-name}.ts
 71. **#1652** — `paper-trading-signal-review-retire-1652.ts` (auto-mint retire: `st-config/autoPaper.enabled==false` post-flip + zero non-accept-flow SIGNAL trades + real gate → skipped/disabled; DRY fixture deps — `--live` needs ADC, read-only)
 72. **#1714** — `strat-manage-settlement-1714.ts` (position-grain settlement sweep: zombie no-instance trade settles, signal-source untouched, 2-leg spread partial assignment → shares at short strike, held-shares mark vs own-symbol close; scratch docs + real SDS closes — needs ADC)
 73. **#1715** — `strat-manage-exit-scan-1715.ts` (2 PM scan → EOD finalizer: fresh/terminal priors carry with zero fetches, stale/missing records re-eval via SA series, settled positions finalize via series or own-expiry intrinsic, orphan carry, same-day rerun is pure carry; scratch docs + real SDS closes — needs ADC)
+75. **#1862** — `options-enabled-symbol-fields-1862.ts` (StSymbol optionsEnabled contract surface: `FieldValue.delete()` sentinel exists on the installed SDK + clear/flag patch shapes carry the right payloads; instant, read-only, no env)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

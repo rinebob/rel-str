@@ -91,6 +91,7 @@ const scripts = [
   'gh-lifecycle-issue-map-1695.ts',
   'strat-manage-settlement-1714.ts',
   'strat-manage-exit-scan-1715.ts',
+  'options-enabled-symbol-fields-1862.ts',
 ];
 
 let passed = 0;
