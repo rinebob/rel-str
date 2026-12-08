@@ -91,8 +91,9 @@ export class SpreadChartComponent {
       // Build a date→price map for this spread
       const priceMap = new Map<string, number>();
       for (const obs of spread.series) {
-        if (Number.isFinite(obs.price)) {
-          priceMap.set(obs.date, obs.price);
+        const p = obs.price;
+        if (p != null && Number.isFinite(p)) {
+          priceMap.set(obs.date, p);
         }
       }
 
