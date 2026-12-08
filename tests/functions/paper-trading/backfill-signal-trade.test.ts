@@ -40,6 +40,8 @@ import { applyEntryFill, applyExitFill, type EntryFillInput, type ExitFillInput 
 import { backfillSignalTrade, type BackfillSignalTradeDeps } from '../../../functions/src/paper-trading/passes/backfill-signal-trade';
 import { handleGeneratePaperSignalTrades, type GeneratePaperSignalTradesDeps } from '../../../functions/src/paper-trading/signal-trade-callables';
 import { replaySignalToRow } from '../../../functions/src/paper-trading/analysis/replay';
+import { SIGNAL_EXPRESSION_VARIANT_LISTS, getReplayVariant } from '../../../shared/options-replay-templates';
+import type { EmitPositionGroupInput } from '../../../functions/src/position-groups/st-position-group-writer';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -79,8 +81,10 @@ interface Store {
   accounts: Map<string, PaperAccount>;
   backfillCommits: { tradeId: string; update: Record<string, unknown> }[];
   ticketsEmitted: Record<string, unknown>[];
-  ticketsFilled: string[];
+  ticketsFilled: { ticketId: string; fill: { filledQty?: number } }[];
   ticketsFailed: string[];
+  groupsCreated: EmitPositionGroupInput[];
+  fillCalls: { ticketIds: string[]; marketDate: string }[];
   entryInputs: EntryFillInput[];
   exitInputs: ExitFillInput[];
 }
@@ -89,6 +93,11 @@ function makeDeps(opts: {
   signal?: StSignal | null;
   bars?: OhlcBar[];
   ticketsFail?: boolean;
+  groupsFail?: boolean;
+  noGroups?: boolean;
+  fillThrows?: boolean;
+  noFill?: boolean;
+  now?: string;
 }) {
   const store: Store = {
     trades: new Map(),
@@ -97,6 +106,8 @@ function makeDeps(opts: {
     ticketsEmitted: [],
     ticketsFilled: [],
     ticketsFailed: [],
+    groupsCreated: [],
+    fillCalls: [],
     entryInputs: [],
     exitInputs: [],
   };
@@ -134,8 +145,8 @@ function makeDeps(opts: {
         store.ticketsEmitted.push(input as unknown as Record<string, unknown>);
         return `pap_${input.idSeed}`;
       },
-      markFilled: async (ticketId: string) => {
-        store.ticketsFilled.push(ticketId);
+      markFilled: async (ticketId: string, fill: { filledQty?: number }) => {
+        store.ticketsFilled.push({ ticketId, fill });
         return { applied: true, ticketId, to: 'filled' as const };
       },
       markFailed: async (ticketId: string) => {
@@ -143,7 +154,25 @@ function makeDeps(opts: {
         return { applied: true, ticketId, to: 'failed' as const };
       },
     } satisfies NonNullable<BackfillSignalTradeDeps['tickets']>,
-    now: () => new Date('2026-02-01T12:00:00Z'),
+    ...(opts.noGroups
+      ? {}
+      : {
+          groups: {
+            create: async (input: EmitPositionGroupInput) => {
+              store.groupsCreated.push(input);
+              return opts.groupsFail ? null : 'QQQM-260105-grp-01';
+            },
+          },
+        }),
+    ...(opts.noFill
+      ? {}
+      : {
+          fillSignalExpressionTickets: async (ticketIds: string[], marketDate: string) => {
+            store.fillCalls.push({ ticketIds, marketDate });
+            if (opts.fillThrows) throw new Error('fill module down');
+          },
+        }),
+    now: () => new Date(opts.now ?? '2026-02-01T12:00:00Z'),
   };
   return { deps, store };
 }
@@ -276,8 +305,8 @@ describe('backfillSignalTrade', () => {
     const t8 = minted.variantRuns.find((r) => r.variantKey === 'trailing-8')!;
     assert.equal(t8.state, 'ACTIVE');
     assert.equal(t8.workingState.highWaterMark, 106);
-    // unrealizedPnl stamped from the last mark: (106 - 100) * 1 share.
-    assert.equal(minted.unrealizedPnl, 6);
+    // unrealizedPnl stamped from the last mark: (106 - 100) * 10 shares ($1000/close).
+    assert.equal(minted.unrealizedPnl, 60);
     // Leg mark + lastMarkedAt walked to the final bar (the resume seam's
     // walked discriminator lives on lastMarkedAt).
     assert.equal(minted.legs[0].lastMark, 106);
@@ -485,7 +514,7 @@ describe('backfillSignalTrade', () => {
     };
     const res = await backfillSignalTrade(PICK, deps);
     assert.equal(res.status, 'error');
-    assert.equal(store.ticketsEmitted.length, 1);
+    assert.equal(store.ticketsEmitted.length, 3); // pick + 2 staged expression
     assert.equal(store.ticketsFilled.length, 1);
     assert.equal(store.ticketsFailed.length, 0);
   });
@@ -589,7 +618,7 @@ describe('backfillSignalTrade', () => {
     const bars = [bar(BAR_DATE, 100), bar('2026-01-06', 101)];
     const { deps, store } = makeDeps({ bars });
     await backfillSignalTrade(PICK, deps);
-    assert.equal(store.ticketsEmitted.length, 1);
+    assert.equal(store.ticketsEmitted.length, 3); // pick + 2 staged expression
     const t = store.ticketsEmitted[0] as {
       auto: boolean; idSeed: string; origin: { type: string; signalId: string };
     };
@@ -597,7 +626,7 @@ describe('backfillSignalTrade', () => {
     assert.equal(t.idSeed, tradeIdFor());
     assert.equal(t.origin.type, 'signal');
     assert.equal(t.origin.signalId, stSignalOccurrenceId(SYM, BAR_DATE, SIG_TYPE));
-    assert.deepEqual(store.ticketsFilled, [`pap_${tradeIdFor()}`]);
+    assert.deepEqual(store.ticketsFilled.map((x) => x.ticketId), [`pap_${tradeIdFor()}`]);
   });
 
   it('still mints when the ticket emit fails (fail-soft)', async () => {
@@ -660,8 +689,243 @@ describe('backfillSignalTrade', () => {
     // Same return, same exit reason (the mirror names the closer).
     assert.equal(minted.governingVariant, row.exitReason);
     const expectedRet = ((90 - 100) / 100) * 100;
-    assert.ok(Math.abs(minted.realizedPnl - expectedRet) < 1e-9); // qty=1 share, multiplier=1
+    const qty = 1000 / 100; // $1000 fractional sizing
+    assert.ok(Math.abs(minted.realizedPnl - (90 - 100) * qty) < 1e-9);
     assert.ok(Math.abs((row.tradeRetPct ?? 0) - expectedRet) < 1e-9);
+  });
+});
+
+// ── signal-expression fan-out (task #1843) ──────────────────────────────────
+
+describe('backfillSignalTrade — signal-expression fan-out (#1843)', () => {
+  const SIG_ID = signalDedupeKey(SYM, SIG_TYPE, BAR_DATE);
+  const OCC_ID = stSignalOccurrenceId(SYM, BAR_DATE, SIG_TYPE);
+  const GROUP_ID = 'QQQM-260105-grp-01';
+  const EXPR_IDS = SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.LONG].map(
+    (v) => `pap_${SIG_ID}:${v}`,
+  );
+  const BARS = [bar(BAR_DATE, 100), bar('2026-01-06', 101)];
+
+  const exprTickets = (store: Store) =>
+    store.ticketsEmitted.filter(
+      (t) => (t.terms as { expressionVariantId?: string })?.expressionVariantId,
+    );
+
+  it('mints one position group covering equity + expression members', async () => {
+    const { deps, store } = makeDeps({ bars: BARS });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.groupsCreated.length, 1);
+    const g = store.groupsCreated[0];
+    assert.equal(g.symbol, SYM);
+    assert.equal(g.mode, 'paper');
+    assert.equal(g.userId, AUTO_PAPER_USER_ID);
+    assert.deepEqual(g.origin, { type: 'signal', signalId: OCC_ID });
+    assert.deepEqual(g.memberTicketIds, [`pap_${tradeIdFor()}`, ...EXPR_IDS]);
+    assert.deepEqual(g.memberTradeIds, [tradeIdFor()]);
+    assert.deepEqual(g.rollups, { openCount: 1, closedCount: 0 });
+    assert.equal(g.idDate.getTime(), new Date(`${BAR_DATE}T12:00:00Z`).getTime());
+  });
+
+  it('links members to the group — origin.positionGroupId on tickets, dims/trade carry the id', async () => {
+    const { deps, store } = makeDeps({ bars: BARS });
+    await backfillSignalTrade(PICK, deps);
+    assert.equal(store.ticketsEmitted.length, 3);
+    for (const t of store.ticketsEmitted) {
+      assert.equal((t.origin as { positionGroupId?: string }).positionGroupId, GROUP_ID);
+    }
+    assert.equal(
+      (store.entryInputs[0].dims as { positionGroupId?: string }).positionGroupId,
+      GROUP_ID,
+    );
+    assert.equal(store.trades.get(tradeIdFor())!.positionGroupId, GROUP_ID);
+  });
+
+  it('mints fractional equity qty — 1000 / signal-bar close', async () => {
+    const { deps, store } = makeDeps({ bars: [bar(BAR_DATE, 102), bar('2026-01-06', 103)] });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    const qty = 1000 / 102;
+    const entry = store.entryInputs[0];
+    assert.ok(Math.abs(entry.order.quantity - qty) < 1e-9);
+    assert.ok(Math.abs(entry.legs[0].quantity - qty) < 1e-9);
+    assert.ok(Math.abs(entry.fill.quantity - qty) < 1e-9);
+    const pick = store.ticketsEmitted[0] as { terms: { quantity: number } };
+    assert.ok(Math.abs(pick.terms.quantity - qty) < 1e-9);
+    // markFilled follows the ledger quantity, not the recomputed one.
+    assert.ok(Math.abs(store.ticketsFilled[0].fill.filledQty! - qty) < 1e-9);
+  });
+
+  it('stages one expression ticket per LONG list entry — frozen recipe terms', async () => {
+    const { deps, store } = makeDeps({ bars: BARS });
+    await backfillSignalTrade(PICK, deps);
+    const staged = exprTickets(store);
+    assert.equal(staged.length, 2);
+    SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.LONG].forEach((variantId, i) => {
+      const t = staged[i] as {
+        idSeed: string;
+        auto: boolean;
+        terms: Record<string, unknown>;
+        signalContext?: { signalType: string; barDate: string };
+      };
+      assert.equal(t.idSeed, `${SIG_ID}:${variantId}`);
+      assert.equal(t.auto, false); // curated accept, not an automated capture
+      assert.equal(t.terms.symbol, SYM);
+      assert.equal(t.terms.side, 'buy'); // signal lists are debit structures
+      assert.equal(t.terms.instrument, 'option');
+      assert.equal(t.terms.dollarAmount, 1000);
+      assert.equal(t.terms.quantity, undefined);
+      assert.equal(t.terms.expressionVariantId, variantId);
+      assert.equal(t.terms.signalDate, BAR_DATE);
+      // The fill path resolves legs verbatim — stamped as stored in the registry.
+      assert.deepEqual(t.terms.expressionLegs, getReplayVariant(variantId)!.legs);
+      assert.equal(t.signalContext?.signalType, SIG_TYPE);
+      assert.equal(t.signalContext?.barDate, BAR_DATE);
+    });
+    // Staged, never filled inline — only the equity pick ticket fills.
+    assert.deepEqual(store.ticketsFilled.map((x) => x.ticketId), [`pap_${tradeIdFor()}`]);
+  });
+
+  it('SHORT mirror — pds-45-40-15 + lp-45-30 stage under the SHORT list', async () => {
+    const pick: SignalPick = {
+      symbol: SYM,
+      signalBarDate: BAR_DATE,
+      signalType: 'D_ST_TREND_RIDER_V2_SHORT',
+    };
+    const { deps, store } = makeDeps({
+      signal: makeSignal({ signalType: pick.signalType, direction: TradeSide.SHORT }),
+      bars: [bar(BAR_DATE, 100), bar('2026-01-06', 99)],
+    });
+    const res = await backfillSignalTrade(pick, deps);
+    assert.equal(res.status, 'created');
+    const sigId = signalDedupeKey(SYM, pick.signalType, BAR_DATE);
+    assert.deepEqual(
+      exprTickets(store).map((t) => (t.terms as { expressionVariantId: string }).expressionVariantId),
+      [...SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.SHORT]],
+    );
+    assert.deepEqual(store.groupsCreated[0].memberTicketIds, [
+      `pap_${tradeIdFor(pick)}`,
+      ...SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.SHORT].map((v) => `pap_${sigId}:${v}`),
+    ]);
+  });
+
+  it('drains just-staged ids inline when signalDate < today', async () => {
+    const { deps, store } = makeDeps({ bars: BARS });
+    await backfillSignalTrade(PICK, deps);
+    assert.equal(store.fillCalls.length, 1);
+    assert.deepEqual(store.fillCalls[0].ticketIds, EXPR_IDS);
+    assert.equal(store.fillCalls[0].marketDate, '2026-02-01'); // PT market date, not UTC
+  });
+
+  it('same-day signals stay staged — the noon-PT pass owns today', async () => {
+    const { deps, store } = makeDeps({
+      bars: [bar(BAR_DATE, 100)],
+      now: `${BAR_DATE}T20:00:00Z`, // PT market date == signalBarDate
+    });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.fillCalls.length, 0);
+  });
+
+  it('drain failure is best-effort — accept stays created, tickets stay staged', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, fillThrows: true });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.fillCalls.length, 1); // invoked, then threw
+    assert.equal(store.ticketsFailed.length, 0);
+    assert.equal(store.trades.get(tradeIdFor())!.status, PaperTradeStatus.OPEN);
+  });
+
+  it('group create failure is fail-soft — the mint succeeds ungrouped', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, groupsFail: true });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.ticketsEmitted.length, 3);
+    for (const t of store.ticketsEmitted) {
+      assert.equal((t.origin as { positionGroupId?: string }).positionGroupId, undefined);
+    }
+    assert.equal(store.trades.get(tradeIdFor())!.positionGroupId, undefined);
+    // Staged ids don't depend on the group — the drain still runs.
+    assert.equal(store.fillCalls.length, 1);
+  });
+
+  it('no groups dep — pre-#1843 callers mint ungrouped', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, noGroups: true });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.groupsCreated.length, 0);
+    assert.equal(store.ticketsEmitted.length, 3);
+  });
+
+  it('resume re-supplies identical member ids — create() adopts, emits dedupe', async () => {
+    const bars = [bar(BAR_DATE, 100), bar('2026-01-06', 102), bar('2026-01-07', 103)];
+    const { deps, store } = makeDeps({ bars });
+    const realCommit = deps.commitBackfill;
+    deps.commitBackfill = async () => {
+      throw new Error('quota exceeded');
+    };
+    const first = await backfillSignalTrade(PICK, deps);
+    assert.equal(first.status, 'error');
+    assert.equal(store.fillCalls.length, 0); // drain only runs past the commit
+
+    deps.commitBackfill = realCommit;
+    const second = await backfillSignalTrade(PICK, deps);
+    assert.equal(second.status, 'created');
+
+    // Run 1 already minted the group + stamped dims.positionGroupId — the
+    // resume adopts the trade's stored id rather than re-creating.
+    assert.equal(store.groupsCreated.length, 1);
+    // Re-emitted under the same idSeeds — the writer dedupes on the doc id.
+    const seeds = (emitted: Record<string, unknown>[]) => emitted.map((t) => t.idSeed).sort();
+    assert.deepEqual(seeds(store.ticketsEmitted.slice(3)), seeds(store.ticketsEmitted.slice(0, 3)));
+    assert.equal(store.fillCalls.length, 1); // only the completed run drains
+  });
+
+  it('pre-#1843 doc resume — group minted on resume, id stamped via commitBackfill', async () => {
+    // A mint-seeded doc from before the fan-out shipped: entry fill at the
+    // signal bar (SDS_BARS) but no dims.positionGroupId.
+    const bars = [bar(BAR_DATE, 100), bar('2026-01-06', 101)];
+    const { deps, store } = makeDeps({ bars });
+    await deps.applyEntryFill({
+      userId: AUTO_PAPER_USER_ID,
+      tradeId: tradeIdFor(),
+      order: { side: TradeSide.LONG, type: 'MARKET', quantity: 10 },
+      legs: [
+        {
+          kind: 'share',
+          side: TradeSide.LONG,
+          quantity: 10,
+          multiplier: 1,
+          entryMark: 100,
+          lastMark: 100,
+        },
+      ],
+      fill: {
+        fillId: `entry-${tradeIdFor()}`,
+        role: 'entry',
+        date: BAR_DATE,
+        price: 100,
+        quantity: 10,
+        quoteSource: OptionQuoteSource.SDS_BARS,
+      },
+      underlyingClose: 100,
+      dims: {
+        source: PaperTradeSource.SIGNAL,
+        symbol: SYM,
+        expression: EQUITY_TRADE_DESC,
+        governingVariant: DEFAULT_TRAILING_STOP_KEY,
+        variantKeys: [...CURATED_VARIANT_KEYS],
+        signalId: SIG_ID,
+        governingPolicy: CURATED_GOVERNING_POLICY,
+      },
+      now: '2026-01-05T21:00:00Z',
+    });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    // The group mint ran on resume (no stored id to adopt).
+    assert.equal(store.groupsCreated.length, 1);
+    // …and the commit stamped the id onto the pre-existing doc.
+    assert.equal(store.trades.get(tradeIdFor())!.positionGroupId, GROUP_ID);
   });
 });
 

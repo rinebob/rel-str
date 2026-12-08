@@ -280,6 +280,9 @@ export interface CommitBackfilledTradeUpdate {
   governingVariant: string;
   lastMarkedAt: string;
   unrealizedPnl?: number;
+  /** Group id stamped on resume of a doc minted before the accept fan-out
+   *  (#1843) — fresh mints carry it via `dims.positionGroupId` at entry. */
+  positionGroupId?: string;
 }
 
 /**

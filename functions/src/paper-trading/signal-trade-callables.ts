@@ -42,6 +42,7 @@ import {
 } from './repository';
 import { getCachedBarsFromSymbolData } from '../st-cloud-function/data-loader';
 import { StOrderTicketWriter } from '../order-tickets/st-order-ticket-writer';
+import { StPositionGroupWriter } from '../position-groups/st-position-group-writer';
 import { backfillSignalTrade } from './passes/backfill-signal-trade';
 
 // ── Deps ──────────────────────────────────────────────────────────────────
@@ -138,6 +139,7 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
   const db = adminDb;
   const ledger = ledgerDeps(db);
   const tickets = new StOrderTicketWriter({ db });
+  const groups = new StPositionGroupWriter({ db });
   return {
     getBars: async (symbol) =>
       (await getCachedBarsFromSymbolData(symbol, getMarketDatePT())).dailyBars,
@@ -154,6 +156,10 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
         commitBackfill: (tradeId, update) =>
           commitBackfilledTrade(db, tradeId, update, new Date().toISOString()),
         tickets,
+        groups,
+        // fillSignalExpressionTickets: wired in #1844 when the pick-doc
+        // fill module lands — absent dep leaves backdated accepts staged
+        // for the noon-PT expressionFillPass.
         now: () => new Date(),
       }),
   };

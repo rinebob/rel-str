@@ -43,6 +43,23 @@
  *   `markFailed`; after the entry exists the ticket stays filled — the
  *   ledger is the truth. An `already exists` race does no transition at
  *   all (the winning mint owns markFilled).
+ *
+ * Signal-expression fan-out (task #1843): the accept mints the whole
+ * cohort, not just the equity leg —
+ * - ONE `st-position-groups` doc minted BEFORE the emits
+ *   (`groups.create` self-dedupes on sameOrigin + membersCovered, so a
+ *   resume/re-accept adopts the existing id); member tickets carry
+ *   `origin.positionGroupId`, the trade `dims.positionGroupId`.
+ * - Equity size is `$1000 / signalBarClose` fractional shares.
+ * - One STAGED `pap_` ticket per `SIGNAL_EXPRESSION_VARIANT_LISTS[side]`
+ *   entry — terms carry the frozen `expressionLegs` recipe +
+ *   `dollarAmount: 1000` + `signalDate`; emitted post-entry so a
+ *   pre-entry failure strands no option tickets. Seeded
+ *   `{signalDedupeKey}:{variantId}` ids make re-emit a dedupe.
+ * - `signalBarDate < today` (PT) → `fillSignalExpressionTickets` drains
+ *   the just-staged ids inline, best-effort — failures leave them staged
+ *   and the accept still succeeds. Same-day signals stay staged for the
+ *   noon-PT `expressionFillPass`.
  */
 
 import { createLogger } from '../engine/logging';
@@ -72,10 +89,16 @@ import {
   EQUITY_TRADE_DESC,
   MINTABLE_SIGNAL_TYPE_RE,
 } from '@paper-trading/ids';
-import { stSignalOccurrenceId } from '@st/ids';
+import { stSignalOccurrenceId, stTicketId } from '@st/ids';
 import { normalizeStSignalDirection, type StSignal } from '@st/signals';
+import {
+  SIGNAL_EXPRESSION_VARIANT_LISTS,
+  getReplayVariant,
+} from '@options-replay/templates';
+import type { OptionLeg } from '@options-replay/contracts';
 import type { StOrderTicketEmitter } from '../../order-tickets/st-order-ticket-writer';
-import { calendarDaysBetween } from '../../common/pt-date-utils';
+import type { StPositionGroupEmitter } from '../../position-groups/st-position-group-writer';
+import { calendarDaysBetween, getMarketDatePT } from '../../common/pt-date-utils';
 import {
   computeExitPnl,
   type ApplyFillResult,
@@ -109,6 +132,15 @@ export interface BackfillSignalTradeDeps {
   commitBackfill(tradeId: string, update: CommitBackfilledTradeUpdate): Promise<void>;
   /** Canonical `st-order-tickets` emitter — fail-soft like live ingest. */
   tickets?: Pick<StOrderTicketEmitter, 'emit' | 'markFilled' | 'markFailed'>;
+  /** Position-group emitter — one group per accept fans the equity +
+   *  staged expression members out under a shared id (#1843). `create()`
+   *  self-dedupes (sameOrigin + membersCovered → adopts the existing id),
+   *  so a resume/re-accept never spawns a sibling group. */
+  groups?: Pick<StPositionGroupEmitter, 'create'>;
+  /** Expression-fill seam (#1844): drains just-staged tickets when the
+   *  signal date predates today. Optional — an absent dep leaves tickets
+   *  staged for the noon-PT pass; the call itself is best-effort. */
+  fillSignalExpressionTickets?(ticketIds: string[], marketDate: string): Promise<unknown>;
   now(): Date;
 }
 
@@ -200,14 +232,16 @@ export async function backfillSignalTrade(
       };
     }
     const entryBar = bars[entryIdx];
-    if (!isUsableBar(entryBar)) {
+    if (!isUsableBar(entryBar) || entryBar.c <= 0) {
       return {
         signalId,
         tradeId,
         status: 'error',
-        error: `signal bar ${item.signalBarDate} unusable (non-finite close or interim flag)`,
+        error: `signal bar ${item.signalBarDate} unusable (non-finite/non-positive close or interim flag)`,
       };
     }
+    // $1000 fractional-share sizing (#1843) — RH supports fractional equity.
+    const qty = 1000 / entryBar.c;
 
     if (
       existing &&
@@ -256,11 +290,24 @@ export async function backfillSignalTrade(
       };
     }
 
+    // Fan-out anchors BEFORE the emits so member tickets carry
+    // origin.positionGroupId (#1661 convention). Deterministic member ids
+    // mean a resume/re-accept re-mints the same list — create() adopts the
+    // existing doc rather than spawning a sibling grp-02. Fail-soft: a
+    // create miss mints the cohort ungrouped rather than blocking it.
+    const variantIds = SIGNAL_EXPRESSION_VARIANT_LISTS[side];
+    const expressionSeeds = variantIds.map((v) => `${signalId}:${v}`);
+    const positionGroupId =
+      existing?.positionGroupId ??
+      (await createPositionGroup(deps, item, occurrenceId, tradeId, expressionSeeds, now));
+
     // Canonical pick ticket BEFORE the ledger write (live-ingest order);
     // auto:false marks a manual pick, idSeed dedupes a retried emit.
     // Fail-soft — a ticket miss never blocks the mint. Runs on the resume
     // path too: a prior mint may have crashed before its emit landed.
-    ticketId = await emitPickTicket({ deps, item, tradeId, occurrenceId, side, signal, now });
+    ticketId = await emitPickTicket({
+      deps, item, tradeId, occurrenceId, side, signal, now, qty, positionGroupId,
+    });
 
     let trade: PaperTrade;
     if (existing) {
@@ -270,12 +317,12 @@ export async function backfillSignalTrade(
       const entry = await deps.applyEntryFill({
         userId: AUTO_PAPER_USER_ID,
         tradeId,
-        order: { side, type: 'MARKET', quantity: 1 },
+        order: { side, type: 'MARKET', quantity: qty },
         legs: [
           {
             kind: 'share',
             side,
-            quantity: 1,
+            quantity: qty,
             multiplier: 1,
             entryMark: entryBar.c,
             lastMark: entryBar.c,
@@ -286,7 +333,7 @@ export async function backfillSignalTrade(
           role: 'entry',
           date: item.signalBarDate,
           price: entryBar.c,
-          quantity: 1,
+          quantity: qty,
           quoteSource: OptionQuoteSource.SDS_BARS,
         },
         underlyingClose: entryBar.c,
@@ -298,6 +345,7 @@ export async function backfillSignalTrade(
           variantKeys: [...CURATED_VARIANT_KEYS],
           signalId,
           governingPolicy: CURATED_GOVERNING_POLICY,
+          ...(positionGroupId ? { positionGroupId } : {}),
         },
         tradeOverrides: {
           signalType: item.signalType,
@@ -329,7 +377,7 @@ export async function backfillSignalTrade(
       await deps.tickets
         .markFilled(
           ticketId,
-          { averagePrice: entryFill.price, filledQty: 1, filledAt: now },
+          { averagePrice: entryFill.price, filledQty: entryFill.quantity, filledAt: now },
           now,
         )
         .catch((err) =>
@@ -338,6 +386,14 @@ export async function backfillSignalTrade(
           ),
         );
     }
+
+    // Staged expression tickets — post-entry so a pre-entry failure strands
+    // no option tickets; the seeded ids dedupe on resume. The noon-PT
+    // expression-fill pass (or the inline drain below) resolves each frozen
+    // recipe into a contract-sized option order.
+    const exprTicketIds = await emitExpressionTickets({
+      deps, item, side, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, now,
+    });
 
     // ── In-memory forward walk (see header for intentional divergences) ──
     // A resume RE-SEEDS runs rather than continuing the doc's state —
@@ -460,10 +516,32 @@ export async function backfillSignalTrade(
       variantRuns: runs,
       governingVariant: mirror,
       lastMarkedAt: lastMarkDate,
+      // Resume-stamp: a pre-#1843 minted doc gains its group id here.
+      ...(positionGroupId ? { positionGroupId } : {}),
       ...(closed
         ? {}
         : { unrealizedPnl: computeExitPnl(entryFill, lastMark, trade.order.side, trade.legs) }),
     });
+
+    // Backdated accept → the signal date already passed; drain the
+    // just-staged tickets inline rather than wait for the noon-PT pass.
+    // Best-effort: a fill failure leaves them staged (accept unaffected);
+    // the fill module dedupes re-runs on the same ids. Same-day signals
+    // stay staged — the noon pass owns today.
+    const marketDate = getMarketDatePT(deps.now());
+    if (
+      deps.fillSignalExpressionTickets &&
+      exprTicketIds.length > 0 &&
+      item.signalBarDate < marketDate
+    ) {
+      try {
+        await deps.fillSignalExpressionTickets(exprTicketIds, marketDate);
+      } catch (err) {
+        logger.warn(
+          `signal-expr drain failed ${signalId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     return { signalId, tradeId, status: 'created' };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
@@ -521,6 +599,117 @@ function synthesizeComputedSignal(item: SignalPick): StSignal {
   };
 }
 
+/**
+ * Mint `st-position-groups/{SYM}-{YYMMDD}-grp-{NN}` covering the equity
+ * trade + every staged expression ticket. Null when the dep is absent or
+ * the write fails — the cohort mints ungrouped rather than blocking.
+ */
+async function createPositionGroup(
+  deps: BackfillSignalTradeDeps,
+  item: SignalPick,
+  occurrenceId: string,
+  tradeId: string,
+  expressionSeeds: string[],
+  now: string,
+): Promise<string | null> {
+  if (!deps.groups) return null;
+  try {
+    return await deps.groups.create({
+      symbol: item.symbol,
+      idDate: new Date(`${item.signalBarDate}T12:00:00Z`),
+      origin: { type: 'signal', signalId: occurrenceId },
+      mode: 'paper',
+      userId: AUTO_PAPER_USER_ID,
+      memberTicketIds: [
+        stTicketId('paper', tradeId),
+        ...expressionSeeds.map((seed) => stTicketId('paper', seed)),
+      ],
+      memberTradeIds: [tradeId],
+      rollups: { openCount: 1, closedCount: 0 },
+      now,
+    });
+  } catch (err) {
+    logger.warn(
+      `position-group create failed ${tradeId}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+    return null;
+  }
+}
+
+/**
+ * One staged `pap_` ticket per `SIGNAL_EXPRESSION_VARIANT_LISTS[side]`
+ * entry — the frozen recipe (`expressionLegs` verbatim, never re-derived)
+ * + $1000 notional the fill path resolves to contracts at fill time.
+ * Debit structures only (the lists' drift guard pins that), so every
+ * ticket is `side: 'buy'`. Per-ticket fail-soft — a failed emit warns and
+ * the id stays out of the returned list (the drain only sees landed ids).
+ */
+async function emitExpressionTickets(args: {
+  deps: BackfillSignalTradeDeps;
+  item: SignalPick;
+  side: TradeSide;
+  occurrenceId: string;
+  signal: StSignal;
+  positionGroupId: string | null;
+  variantIds: readonly string[];
+  expressionSeeds: string[];
+  now: string;
+}): Promise<string[]> {
+  const { deps, item, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, now } = args;
+  if (!deps.tickets) return [];
+  const ids: string[] = [];
+  for (const [i, variantId] of variantIds.entries()) {
+    const variant = getReplayVariant(variantId);
+    if (!variant) {
+      // Unreachable — validateSignalExpressionLists pins every listed id.
+      logger.warn(`signal-expr variant '${variantId}' missing from registry — skipped`);
+      continue;
+    }
+    try {
+      const id = await deps.tickets.emit({
+        mode: 'paper',
+        idSeed: expressionSeeds[i],
+        origin: {
+          type: 'signal',
+          signalId: occurrenceId,
+          runId: signal.sourceRunId,
+          ...(positionGroupId ? { positionGroupId } : {}),
+        },
+        auto: false, // curated accept, not an automated capture
+        terms: {
+          symbol: item.symbol,
+          side: 'buy', // buy-to-open the debit structure
+          instrument: 'option',
+          dollarAmount: 1000,
+          orderType: 'market',
+          timeInForce: 'gfd',
+          marketHours: 'regular_hours',
+          // The drift guard pins option-only legs — the filter just
+          // narrows the VariantLeg union for the terms type.
+          expressionLegs: variant.legs.filter((l): l is OptionLeg => l.kind === 'option'),
+          expressionVariantId: variantId,
+          signalDate: item.signalBarDate,
+        },
+        accountTarget: buildAccountId(AUTO_PAPER_USER_ID),
+        userId: AUTO_PAPER_USER_ID,
+        signalContext: {
+          signalType: item.signalType,
+          barDate: item.signalBarDate,
+          timeframe: signal.timeframe,
+          direction: signal.direction,
+        },
+        now,
+      });
+      if (id) ids.push(id);
+    } catch (err) {
+      logger.warn(
+        `expression ticket emit failed ${variantId}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
+  return ids;
+}
+
 async function emitPickTicket(args: {
   deps: BackfillSignalTradeDeps;
   item: SignalPick;
@@ -529,20 +718,27 @@ async function emitPickTicket(args: {
   side: TradeSide;
   signal: StSignal;
   now: string;
+  qty: number;
+  positionGroupId: string | null;
 }): Promise<string | null> {
-  const { deps, item, tradeId, occurrenceId, side, signal, now } = args;
+  const { deps, item, tradeId, occurrenceId, side, signal, now, qty, positionGroupId } = args;
   if (!deps.tickets) return null;
   try {
     return await deps.tickets.emit({
       mode: 'paper',
       idSeed: tradeId,
-      origin: { type: 'signal', signalId: occurrenceId, runId: signal.sourceRunId },
+      origin: {
+        type: 'signal',
+        signalId: occurrenceId,
+        runId: signal.sourceRunId,
+        ...(positionGroupId ? { positionGroupId } : {}),
+      },
       auto: false, // manual pick, not an automated capture
       terms: {
         symbol: item.symbol,
         side: side === TradeSide.SHORT ? 'sell' : 'buy',
         instrument: 'equity',
-        quantity: 1,
+        quantity: qty,
         orderType: 'market',
         timeInForce: 'gfd',
         marketHours: 'regular_hours',
