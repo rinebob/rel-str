@@ -19,6 +19,9 @@
 - [Options-Enabled Symbols] 1831-1863_BE-IMPL-OPTIONS: `firestore.rules` `st-config` read allow-list += `optionsEnabledSymbols` — `docId in ['status', 'autoPaper', 'optionsEnabledSymbols']` inside `allow read` (IMPL §3); comment updated in lockstep, write rules untouched; spec pin literal updated (15/15 green)
 - [Options-Enabled Symbols] 1831-1863_BE-CHORE-OPTIONS: verify script — allow-list membership + sibling-retention + `rhCredentialCanary` admission-mode pins on `firestore.rules` (7 checks, no env) + task guide + README/run-all registration
 - [Options-Enabled Symbols] 1831-1863_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes in-context, 2 nits) + UAT (Complete, QA #1879 — S1–S4 green) + changelog
+- [Options-Enabled Symbols] 1831-1865_BE-IMPL-OPTIONS: `options-enabled-sync.ts` — the single writer for both mirror artifacts: `computeWritePlan`/`parseModeArgs` pure seams + add/`--remove` CLI + single `WriteBatch` (flag merge-sets, `FieldValue.delete()` clears, whole-doc `st-config/optionsEnabledSymbols` with `source:'manual'`, 500-op guard) + `DRY_RUN` plan-only mode; `--from-sa` parses but defers transport to #1867 + node:test diff-table spec (20 cases)
+- [Options-Enabled Symbols] 1831-1865_BE-CHORE-OPTIONS: verify script — seam self-test (FAIL-loud) + real add/remove `DRY_RUN` legs vs prod (ghost skipped, report shape, zero writes) + `--from-sa` deferral pin (16 checks, needs ADC, read-only) + task guide + README/run-all registration
+- [Options-Enabled Symbols] 1831-1865_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes in-context, 3 nits) + UAT (Complete, QA #1898 — S1–S4 green) + changelog
 
 ## [2026-12-05]
 
