@@ -14,6 +14,9 @@
 - [Options-Enabled Symbols] 1831-1862_BE-IMPL-OPTIONS: `StSymbol.optionsEnabled`/`optionsEnabledSyncedAt` mirror fields + `StSymbolPatch` delete-sentinel union — `?: true`/`true | FieldValue` so the absent-means-disabled invariant is compile-enforced and clears never write `false` (`promotion.rejectReason` precedent) + node:test spec (5 cases) (Blueprint #1859, task #1862)
 - [Options-Enabled Symbols] 1831-1862_BE-CHORE-OPTIONS: verify script — `FieldValue.delete()` sentinel surface on the installed firebase-admin + clear/flag patch shapes (6 checks, no credentials) + task guide + README/run-all registration
 - [Options-Enabled Symbols] 1831-1862_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes, 1 minor foreign-hunk staging note, 2 nits) + UAT (Complete, QA #1874 — S1–S5 green) + changelog
+- [Options-Enabled Symbols] 1831-1863_BE-IMPL-OPTIONS: `firestore.rules` `st-config` read allow-list += `optionsEnabledSymbols` — `docId in ['status', 'autoPaper', 'optionsEnabledSymbols']` inside `allow read` (IMPL §3); comment updated in lockstep, write rules untouched; spec pin literal updated (15/15 green)
+- [Options-Enabled Symbols] 1831-1863_BE-CHORE-OPTIONS: verify script — allow-list membership + sibling-retention + `rhCredentialCanary` admission-mode pins on `firestore.rules` (7 checks, no env) + task guide + README/run-all registration
+- [Options-Enabled Symbols] 1831-1863_DOCS-OPTIONS: CODE-REVIEW (PASS — 3 axes in-context, 2 nits) + UAT (Complete, QA #1879 — S1–S4 green) + changelog
 
 ## [2026-12-05]
 
