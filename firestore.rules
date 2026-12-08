@@ -309,14 +309,14 @@ service cloud.firestore {
     }
 
     // st-config — heterogeneous config root (was trading-config/* +
-    // status/current). 'status' and 'autoPaper' are backend-written
-    // singletons — authed read only. 'rhCredentialCanary' is backend-written
-    // too (scheduled pass) but admitted per-owner via its userId field.
-    // Remaining docs are per-user trading config ({uid} doc ids) —
-    // user-scoped CRUD.
+    // status/current). 'status', 'autoPaper', and 'optionsEnabledSymbols'
+    // are backend-written singletons — authed read only. 'rhCredentialCanary'
+    // is backend-written too (scheduled pass) but admitted per-owner via its
+    // userId field. Remaining docs are per-user trading config ({uid} doc
+    // ids) — user-scoped CRUD.
     match /st-config/{docId} {
       allow read: if request.auth != null
-        && (docId in ['status', 'autoPaper']
+        && (docId in ['status', 'autoPaper', 'optionsEnabledSymbols']
             || resource == null
             || request.auth.uid == resource.data.userId);
       allow create: if request.auth != null && request.auth.uid == request.resource.data.userId;

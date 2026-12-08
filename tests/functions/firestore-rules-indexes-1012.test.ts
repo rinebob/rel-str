@@ -155,7 +155,7 @@ describe("firestore.rules — canonical st-* coverage (#1012)", () => {
   it("splits st-config singletons from per-user trading-config docs", () => {
     const block = rules.match(/match \/st-config\/\{docId\} \{[\s\S]*?\n    \}/);
     assert.ok(block, "no st-config block");
-    assert.match(block[0], /docId in \['status', 'autoPaper'\]/);
+    assert.match(block[0], /docId in \['status', 'autoPaper', 'optionsEnabledSymbols'\]/);
     assert.match(block[0], /request\.auth\.uid == request\.resource\.data\.userId/);
   });
 
