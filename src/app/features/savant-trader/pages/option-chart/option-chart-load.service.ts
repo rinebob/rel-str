@@ -17,6 +17,7 @@ import {
   type RejectedReason,
 } from '../../utils/plotted-pairs.util';
 import type { PlottedEntry } from '@options-contract/contracts';
+import { isSpreadEntry } from '@options-contract/contracts';
 import { OptionChartPageService } from './option-chart-page.service';
 
 /** Pasting more than this many contracts asks for confirmation first — the
@@ -71,7 +72,7 @@ export class OptionChartLoadService {
     // >50 confirm so a cancel can't leave them disagreeing.
     if (sentLines === undefined) this.page.occIdInput = text;
 
-    if (keep.length === 1 && keep[0].openDate === null && rejected.length === 0) {
+    if (keep.length === 1 && !isSpreadEntry(keep[0]) && keep[0].openDate === null && rejected.length === 0) {
       if (sentLines !== undefined) this.page.occIdInput = text;
       this.store.loadContract(keep[0].contractId, this.store.contractLength());
       return;
@@ -95,8 +96,9 @@ export class OptionChartLoadService {
     if (!target) return entries;
     const keep: PlottedEntry[] = [];
     for (const e of entries) {
-      if (parseOccContractId(e.contractId)?.symbol === target) keep.push(e);
-      else rejected.push({ raw: e.contractId, reason: 'wrong-underlying' });
+      const sym = isSpreadEntry(e) ? e.spread.symbol : parseOccContractId(e.contractId)?.symbol;
+      if (sym === target) keep.push(e);
+      else rejected.push({ raw: isSpreadEntry(e) ? e.label : e.contractId, reason: 'wrong-underlying' });
     }
     if (target !== this.page.symbol()) this.page.onSymbolChange(target);
     return keep;
@@ -170,11 +172,14 @@ export class OptionChartLoadService {
     void this.confirmAndLoad(keep, opts?.skipLargeConfirm === true).then((loaded) => {
       if (!loaded) return;
       this.page.occIdInput = keep
-        .flatMap((e) =>
-          e.markerDates?.length
-            ? e.markerDates.map((d) => `${d},${e.contractId}`)
-            : [e.openDate ? `${e.openDate},${e.contractId}` : e.contractId],
-        )
+        .flatMap((e) => {
+          // Spread entries have no contract token — the label stands in
+          // until the spread textarea round-trip lands (PRD: deferred).
+          const id = isSpreadEntry(e) ? e.label : e.contractId;
+          return e.markerDates?.length
+            ? e.markerDates.map((d) => `${d},${id}`)
+            : [e.openDate ? `${e.openDate},${id}` : id];
+        })
         .join('\n');
     });
   }

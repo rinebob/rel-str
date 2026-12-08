@@ -6,6 +6,7 @@
  */
 
 import { OptionType } from './options-common';
+import type { SpreadLeg, SpreadType } from './spread-contracts';
 
 export { OptionType, parseOccContractId, buildOccContractId, normalizeOptionType } from './options-common';
 export type { ParsedOccContractId } from './options-common';
@@ -41,10 +42,45 @@ export interface HistoricalOptionsContractV2Observation {
  *  `markerDates` carries every entry date the contract was selected on (one
  *  dot per pick day on the span marker); absent/empty for bare IDs or
  *  producers that only know the single openDate. */
-export interface PlottedEntry {
+export interface PlottedContractEntry {
   contractId: string;
   openDate: string | null;
   markerDates?: string[];
+}
+
+/** A multi-leg position row — one plotted spread. `legs` are the concrete
+ *  option legs already resolved on the contract-list position row (the SA
+ *  request payload, with `symbol`/`spreadType`); `openDate`/`markerDates`
+ *  carry the same semantics as the contract arm; `label` is the chip/series
+ *  display name ({openDate} {templateId}). The internal record key is the
+ *  leg-set signature derived by `spreadRecordKey` — never carried here. */
+export interface PlottedSpreadEntry {
+  spread: {
+    symbol: string;
+    legs: SpreadLeg[];
+    spreadType: SpreadType;
+  };
+  openDate: string | null;
+  markerDates?: string[];
+  label: string;
+}
+
+export type PlottedEntry = PlottedContractEntry | PlottedSpreadEntry;
+
+export const isSpreadEntry = (e: PlottedEntry): e is PlottedSpreadEntry => 'spread' in e;
+
+/** Common stored-data shape for a plotted item — the subset the
+ *  observation/render pipeline reads. `PartnerHistoricalOptionsContractV2Response`
+ *  is a superset; spread batch results normalize to this shape at insert. */
+export interface PlottedSeriesResponse {
+  ok: boolean;
+  symbol: string;
+  series: HistoricalOptionsContractV2Observation[];
+  startDate: string;
+  endDate: string;
+  ohlcMethod?: string;
+  ohlcDisclaimer?: string;
+  contractLength?: string;
 }
 
 /** Response shape for partnerHistoricalOptionsContractV2 endpoint. */

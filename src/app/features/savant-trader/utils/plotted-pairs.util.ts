@@ -1,5 +1,6 @@
 import { parseOccContractId } from '@options-contract/contracts';
-import type { PlottedEntry } from '@options-contract/contracts';
+import type { PlottedContractEntry, PlottedEntry } from '@options-contract/contracts';
+import { isSpreadEntry } from '@options-contract/contracts';
 
 export type RejectedReason = 'invalid-contract' | 'invalid-date' | 'wrong-underlying';
 
@@ -9,7 +10,7 @@ export interface RejectedEntry {
 }
 
 export interface ParsedPlottedInput {
-  entries: PlottedEntry[];
+  entries: PlottedContractEntry[];
   rejected: RejectedEntry[];
 }
 
@@ -35,7 +36,7 @@ function isValidIsoDate(s: string): boolean {
  */
 export function parsePlottedEntries(text: string, symbol = ''): ParsedPlottedInput {
   const expected = String(symbol || '').trim().toUpperCase();
-  const entries = new Map<string, PlottedEntry>();
+  const entries = new Map<string, PlottedContractEntry>();
   const rejected: RejectedEntry[] = [];
 
   for (const rawLine of String(text || '').split(/\r?\n/)) {
@@ -98,7 +99,7 @@ export function parsePlottedEntries(text: string, symbol = ''): ParsedPlottedInp
 export function dominantUnderlying(entries: PlottedEntry[]): string | null {
   const counts = new Map<string, number>();
   for (const e of entries) {
-    const sym = parseOccContractId(e.contractId)?.symbol;
+    const sym = isSpreadEntry(e) ? e.spread.symbol : parseOccContractId(e.contractId)?.symbol;
     if (sym) counts.set(sym, (counts.get(sym) ?? 0) + 1);
   }
   let best: string | null = null;

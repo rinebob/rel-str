@@ -305,13 +305,13 @@ export class OptionChartComponent implements OnInit, OnDestroy {
       return this.store.plottedList()
         .filter((c) => c.status !== 'error')
         .map((c) => ({
-          contractId: c.entry.contractId,
-          label: this.plottedLabel(c.parsed, c.entry.contractId),
+          contractId: c.id,
+          label: this.plottedLabel(c.parsed, c.id),
           strike: c.parsed.strike,
           expiration: c.parsed.expiration,
           openDate: c.entry.openDate,
           markerDates: c.entry.markerDates ?? [],
-          points: rendered[c.entry.contractId] ?? [],
+          points: rendered[c.id] ?? [],
         }))
         .map((s) => this.boundVisible(s, bound, win))
         .filter((s): s is PlottedChartContract => s != null);
@@ -395,7 +395,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
     const data = this.store.contractData();
     // contractData clears at load intent and only fills on success — its
     // presence marks the focused contract's own fetch as resolved.
-    return [{ entry: { contractId: focused, openDate: null }, parsed, status: data ? 'loaded' : 'loading', data, error: null }];
+    return [{ id: focused, entry: { contractId: focused, openDate: null }, parsed, status: data ? 'loaded' : 'loading', data, error: null }];
   });
 
   /** Chip swatch index — position in the DISPLAYED series input, which is
@@ -412,7 +412,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
   /** Chip swatch color — same palette entry as its chart series (errored
    *  contracts have no series and fall back to the first palette color). */
   chipColor(contract: PlottedContract): string {
-    return plottedSeriesColor(this.chipColorIndex().get(contract.entry.contractId) ?? 0);
+    return plottedSeriesColor(this.chipColorIndex().get(contract.id) ?? 0);
   }
 
   /** The open date a chip displays — the shown position's open under a
@@ -425,7 +425,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
   });
 
   chipOpenDate(contract: PlottedContract): string | null {
-    return this.displayedOpenDate().get(contract.entry.contractId) ?? contract.entry.openDate;
+    return this.displayedOpenDate().get(contract.id) ?? contract.entry.openDate;
   }
 
   /** Highlight forwarded to the chart — null when the hovered id isn't
@@ -446,8 +446,8 @@ export class OptionChartComponent implements OnInit, OnDestroy {
     const shown = new Set(this.plottedChartSeries().map((s) => s.contractId));
     const hidden = new Set<string>();
     for (const c of this.store.plottedList()) {
-      if (c.status !== 'error' && !shown.has(c.entry.contractId)) {
-        hidden.add(c.entry.contractId);
+      if (c.status !== 'error' && !shown.has(c.id)) {
+        hidden.add(c.id);
       }
     }
     return hidden;
@@ -458,7 +458,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
 
   /** Chip text — readable strike/type/expiry, same rule as the series label. */
   chipLabel(contract: PlottedContract): string {
-    return this.plottedLabel(contract.parsed, contract.entry.contractId);
+    return this.plottedLabel(contract.parsed, contract.id);
   }
 
   /** Chip hover emphasizes its line in the set view — visual only,
@@ -469,7 +469,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
    *  the hover. */
   onChipEnter(contract: PlottedContract): void {
     this.store.setHoveredContract(
-      contract.status === 'error' ? null : contract.entry.contractId,
+      contract.status === 'error' ? null : contract.id,
     );
   }
 
@@ -494,12 +494,12 @@ export class OptionChartComponent implements OnInit, OnDestroy {
    *  chip could never be unpinned. */
   onChipClick(contract: PlottedContract): void {
     if (contract.status !== 'error') {
-      this.store.togglePinnedContract(contract.entry.contractId);
+      this.store.togglePinnedContract(contract.id);
     }
   }
 
   onChipRemove(contract: PlottedContract): void {
-    this.store.removePlotted(contract.entry.contractId);
+    this.store.removePlotted(contract.id);
   }
 
   /** Clear all clears the whole set surface — chips, pin/hover/focus,

@@ -28,7 +28,7 @@ import {
 } from '../../components/contract-list-picker/contract-list-picker.component';
 import { OptionChartPageService } from './option-chart-page.service';
 import { LARGE_LIST_WARN_THRESHOLD, OptionChartLoadService } from './option-chart-load.service';
-import type { PlottedEntry } from '@options-contract/contracts';
+import type { PlottedContractEntry } from '@options-contract/contracts';
 
 @Injectable()
 export class OptionChartListService {
@@ -186,7 +186,7 @@ export class OptionChartListService {
    *  on multiple days is one entry, and selecting any of its rows plots
    *  the full marker set. A missing/invalid list doc degrades to the
    *  plain emit (generic confirm) — the result doc stands alone. */
-  private openResultsNarrow(seq: number, doc: AnalysisResultDoc, entries: PlottedEntry[]): void {
+  private openResultsNarrow(seq: number, doc: AnalysisResultDoc, entries: PlottedContractEntry[]): void {
     const fallback = () => this.load.emitEntriesToChart(entries);
     this.listService
       .getList$(doc.contractListDocId)
@@ -217,7 +217,7 @@ export class OptionChartListService {
           this.openListPicker((lines) => {
             const subset = lines
               .map((line) => byContract.get(line.split(',')[1]?.trim() ?? ''))
-              .filter((e): e is PlottedEntry => {
+              .filter((e): e is PlottedContractEntry => {
                 if (!e || seen.has(e.contractId)) return false;
                 seen.add(e.contractId);
                 return true;

@@ -11,14 +11,14 @@
  * the dot lands on the plotted series at that date, which IS the mark.
  */
 import { parseOccContractId } from '@options-contract/contracts';
-import type { PlottedEntry } from '@options-contract/contracts';
+import type { PlottedContractEntry } from '@options-contract/contracts';
 import type { AnalysisResultDoc } from '@options-analysis/contracts';
 
 /** One PlottedEntry per unique contract in a result doc — markerDates =
  *  union of pick days + each pick's terminal marker under the doc's
  *  rule; openDate = earliest marker. Deterministic order: earliest date
  *  then contractId (same convention as contract-list-emit). */
-export function resultDocToPlottedEntries(doc: AnalysisResultDoc): PlottedEntry[] {
+export function resultDocToPlottedEntries(doc: AnalysisResultDoc): PlottedContractEntry[] {
   const byContract = new Map<string, Set<string>>();
   for (const t of doc.trades) {
     const dates = byContract.get(t.contractId) ?? new Set<string>();

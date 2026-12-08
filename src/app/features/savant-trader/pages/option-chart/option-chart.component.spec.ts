@@ -26,6 +26,7 @@ import type { OhlcBar } from '../../../../core/models/market-data.types';
 import { OptionsReplayRunsService } from '../../backtest/services/options-replay-runs.service';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import type { ContractListRowV1 } from '@options-replay/contracts';
+import type { PlottedContractEntry } from '@options-contract/contracts';
 import { TradeSide } from '@common';
 
 const QQQ_PUT = 'QQQ260619P00470000';
@@ -538,7 +539,7 @@ describe('OptionChartComponent — chart projection', () => {
 
       const chips = component.chipContracts();
       expect(chips).toHaveLength(1);
-      expect(chips[0].entry.contractId).toBe(QQQ_CALL);
+      expect((chips[0].entry as PlottedContractEntry).contractId).toBe(QQQ_CALL);
       // A focused contract is series 0 of its single-series render — the
       // swatch indexes the displayed list, not the hidden set.
       expect(component.chipColor(chips[0])).toBe(plottedSeriesColor(0));
@@ -552,7 +553,7 @@ describe('OptionChartComponent — chart projection', () => {
 
       const chips = component.chipContracts();
       expect(chips).toHaveLength(1);
-      expect(chips[0].entry.contractId).toBe(QQQ_CALL);
+      expect((chips[0].entry as PlottedContractEntry).contractId).toBe(QQQ_CALL);
       expect(chips[0].status).toBe('loaded');
       expect(chips[0].data?.contractID).toBe(QQQ_CALL);
       expect(component.chipColor(chips[0])).toBe(plottedSeriesColor(0));
@@ -586,7 +587,7 @@ describe('OptionChartComponent — chart projection', () => {
       store.loadContract(FOREIGN); // claims focus before data arrives
       const chips = component.chipContracts();
       expect(chips).toHaveLength(1);
-      expect(chips[0].entry.contractId).toBe(FOREIGN);
+      expect((chips[0].entry as PlottedContractEntry).contractId).toBe(FOREIGN);
       expect(chips[0].status).toBe('loading');
 
       await flush();
@@ -717,7 +718,7 @@ describe('OptionChartComponent — chart projection', () => {
 
       // CALL is the chart's first (only) series → palette 0; its chip must
       // match, not palette 1 from its position in the unfiltered set.
-      const callChip = component.chipContracts().find((c) => c.entry.contractId === QQQ_CALL)!;
+      const callChip = component.chipContracts().find((c) => c.id === QQQ_CALL)!;
       expect(component.chipColor(callChip)).toBe(plottedSeriesColor(0));
     });
 
@@ -805,7 +806,7 @@ describe('OptionChartComponent — chart projection', () => {
       // The chip shows the SHOWN position's open, not the entry's
       // earliest pick — a 05-01 chip date would contradict the rendered
       // 06-10 marker.
-      const chip = component.chipContracts().find((c) => c.entry.contractId === QQQ_PUT)!;
+      const chip = component.chipContracts().find((c) => c.id === QQQ_PUT)!;
       expect(component.chipOpenDate(chip)).toBe('2026-06-10');
     });
 

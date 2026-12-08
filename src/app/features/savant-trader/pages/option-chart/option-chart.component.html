@@ -628,13 +628,13 @@
       <div class="plotted-chips"
            (mouseleave)="onChipsMouseLeave()"
            (focusout)="onChipsFocusOut($event)">
-        @for (c of chipContracts(); track c.entry.contractId) {
+        @for (c of chipContracts(); track c.id) {
         <span
           class="plotted-chip"
-          [class.highlighted]="store.highlightedContractId() === c.entry.contractId"
-          [class.pinned]="store.pinnedContractId() === c.entry.contractId"
+          [class.highlighted]="store.highlightedContractId() === c.id"
+          [class.pinned]="store.pinnedContractId() === c.id"
           [class.error]="c.status === 'error'"
-          [class.bound-hidden]="boundHiddenIds().has(c.entry.contractId)"
+          [class.bound-hidden]="boundHiddenIds().has(c.id)"
         >
           <button
             type="button"
@@ -647,7 +647,7 @@
             <span class="chip-swatch" [style.background-color]="chipColor(c)"></span>
             }
             <span class="chip-label">{{ chipLabel(c) }}</span>
-            @if (store.pinnedContractId() === c.entry.contractId) {
+            @if (store.pinnedContractId() === c.id) {
             <span class="dse-icon chip-pin-icon">push_pin</span>
             }
             @if (c.status === 'loading') {
@@ -663,7 +663,7 @@
           <button
             type="button"
             class="chip-remove"
-            [attr.aria-label]="'Remove ' + c.entry.contractId"
+            [attr.aria-label]="'Remove ' + c.id"
             (click)="onChipRemove(c)"
           >×</button>
         </span>

@@ -10,7 +10,7 @@
  * `no-selection` rows are never emittable.
  */
 import type { ContractListPickRowV1, ContractListRowV1 } from '@options-replay/contracts';
-import type { PlottedEntry } from '@options-contract/contracts';
+import type { PlottedContractEntry } from '@options-contract/contracts';
 
 /** Rows the emit path can carry — picks only, no-selections dropped.
  *  Shared with the session store (its docs may carry `rows` unset). */
@@ -33,7 +33,7 @@ export function toPairLines(rows: ContractListRowV1[]): string[] {
 /** One `PlottedEntry` per unique contract — `openDate` = earliest pick,
  *  `markerDates` = sorted union of its pick days (one dot per day on the
  *  span marker). Ordered by earliest date then contractId. */
-export function rowsToPlottedEntries(rows: ContractListRowV1[]): PlottedEntry[] {
+export function rowsToPlottedEntries(rows: ContractListRowV1[]): PlottedContractEntry[] {
   const byContract = new Map<string, Set<string>>();
   for (const r of pickRowsOf(rows)) {
     const dates = byContract.get(r.contractId) ?? new Set<string>();

@@ -8,6 +8,7 @@ import type {
   PartnerHistoricalOptionsContractV2Response,
   PlottedEntry,
 } from '@options-contract/contracts';
+import { isSpreadEntry } from '@options-contract/contracts';
 import { type ParsedObservation, parseObservations } from '../utils/contract-observation.utils';
 import { unionLabels } from '../utils/chart-series.utils';
 import {
@@ -20,8 +21,11 @@ import type { OHLCDatum } from '../../shared/types/rs.interfaces';
 export type DisplayWindow = 'position' | 'lifetime';
 export type PlottedStatus = 'loading' | 'loaded' | 'error';
 
-/** One plotted contract: its (openDate, contractId) entry plus fetch state. */
+/** One plotted contract: its (openDate, contractId) entry plus fetch state.
+ *  `id` is the `plottedContracts` record key — the OCC contractID for
+ *  contract entries; the leg-set signature for spread entries (#1891). */
 export interface PlottedContract {
+  id: string;
   entry: PlottedEntry;
   parsed: ParsedOccContractId;
   status: PlottedStatus;
@@ -214,6 +218,9 @@ export function withPlottedContracts() {
         const toFetch: ParsedOccContractId[] = [];
 
         for (const e of entries) {
+          // Spread entries route through the batch fetch branch (#1891) —
+          // no OCC id to parse here.
+          if (isSpreadEntry(e)) continue;
           const parsed = OptionsContractService.parseOccId(e.contractId);
           if (!parsed) continue;
           const id = parsed.contractID;
@@ -238,6 +245,7 @@ export function withPlottedContracts() {
             };
           } else {
             next[id] = {
+              id,
               entry: { contractId: id, openDate: dates[0] ?? null, markerDates: dates },
               parsed,
               status: 'loading',
