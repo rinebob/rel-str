@@ -535,6 +535,11 @@ const scripts: VerifyScript[] = [
     file: 'strat-manage-shadow-eval-1713.ts',
     needsAccount: false,
   },
+  {
+    name: 'spread batch + plotted-entry contracts',
+    file: 'multi-leg-spread-1885-contracts.ts',
+    needsAccount: false,
+  },
 ];
 
 function ghCliHasAuth(): boolean {
