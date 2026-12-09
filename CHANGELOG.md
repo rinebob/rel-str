@@ -1,6 +1,13 @@
 # Changelog
 
+## [2026-12-09]
+
+### Added
+- [Paper Trading] 553-1845_BE-IMPL-PAPER-TRADING: expressionFillPass signal-ticket dispatch — staged `pap_*` tickets carrying `terms.expressionLegs` partition off the single-leg list and drain through `fillSignalExpressionTickets` (Thread #1829, Blueprint #1841) — pass supplies `marketDate`; the #1844 module branches historical→pick-doc / same-day→live inside `fillTicket`; summary gains `unfillable` (terminal miss verdicts, distinct from retryable `skipped`); seam throw → one `errors` entry (`signal-expression-fill`), unwired dep → warn + `skipped` w/o error stamps; `listStagedExpressionTickets` filter widened to `expressionTemplate || expressionLegs`; timer wires real `SignalExpressionFillDeps` (`partnerPickDocTransport`, `AvEodOptionQuoteProvider`, `callTool`, `markUnfillable`, SPY-bar `listTradingDays`, `appendMark`) via a `sharedSeams` extraction both dep sets spread; 7 dispatch specs (seam call+marketDate, single-leg regression pin, mixed batch, unfillable merge, error merge, seam-throw isolation, unwired skip)
+- [Paper Trading] 553-1845_DOCS-PAPER-TRADING: CODE-REVIEW (PASS — 2 passes, 1 finding fixed in-review: duplicated dep assembly → `sharedSeams`; 37/37 focused, 635/635 suite; axes in-context) + UAT (Complete, QA #1913 — S1–S8 green) + changelog
+
 ## [2026-12-08]
+
 
 ### Fixed
 - [Strategy Manager] 137-1855_BE-BUG-STRAT-MANAGE: prod-write guard + instrumentation at every default-seam write boundary (Blueprint #1536; BUG #1855) — `assertProdWritesAllowed(caller)` refuses prod Firestore writes unless `K_SERVICE` (Cloud Run), `FIRESTORE_EMULATOR_HOST`, or `ALLOW_PROD_WRITES=1`; guarded `position-repository` ×6, `contract-list-writer.upsertDoc`, pass default writers in manage-open/manage-exit-scan/shadow-eval/open passes, `stats-increments`, `stats-repository`, `overnight-simulation-writer`, `occ-rh-instrument-map-writer`; root cause = parameterless `initializeApp()` ADC → prod + optional dep seams defaulting to real impls → under-injected tests wrote prod invisibly (36 fixture rows + fake `lastFiredAt` on `QQQ-CDS-30-50-40-ALL`); `StOrderTicketWriter` ctor guard already shipped under a7ac7add (#1842)
