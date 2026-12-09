@@ -327,10 +327,11 @@ export class StOrderTicketWriter {
 
   /**
    * Staged paper expression tickets — the pending expressions the
-   * expression-fill pass consumes (#1005). Filtered to
-   * `terms.expressionTemplate` client-side: staged equity tickets flip to
-   * `filled` at accept, so anything still staged with a recipe is an
-   * unresolved expression.
+   * expression-fill pass consumes (#1005). Filtered to recipe carriers
+   * client-side — `terms.expressionTemplate` (single-leg) or
+   * `terms.expressionLegs` (signal-expression fan-out, #1843): staged
+   * equity tickets flip to `filled` at accept, so anything still staged
+   * with a recipe is an unresolved expression.
    */
   async listStagedExpressionTickets(): Promise<StOrderTicket[]> {
     try {
@@ -341,7 +342,7 @@ export class StOrderTicketWriter {
         .get();
       return snap.docs
         .map((d) => d.data() as StOrderTicket)
-        .filter((t) => t.terms?.expressionTemplate != null);
+        .filter((t) => t.terms?.expressionTemplate != null || t.terms?.expressionLegs != null);
     } catch (err) {
       // Rethrow — swallowing a query outage reads as "no staged tickets"
       // and the pass would silently skip every pending expression.

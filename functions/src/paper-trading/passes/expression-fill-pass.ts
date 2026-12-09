@@ -4,6 +4,10 @@
  *
  * expression-fill-pass — noon-PT fill of pending signal expressions.
  * Sources (#1005):
+ *  - staged `pap_*` tickets carrying `terms.expressionLegs` — signal fan-out
+ *    recipes (#1843) dispatched to the signal-expression-fill module
+ *    (#1844); multi-leg mint is all-or-nothing over pick-doc (historical)
+ *    or live quotes (same-day).
  *  - staged `pap_*` tickets carrying `terms.expressionTemplate` — the
  *    pending expression lives on the ticket; the trade is MINTED here under a
  *    canonical `{SYM}-{YYMMDD}-{origin}-{expr}-{exp}-{strike}-{NN}` id.
@@ -51,7 +55,20 @@ import {
 } from '../../options-strategy-engine/mcp/robinhood-mcp-session-manager';
 import type { EntryFillInput, PendingFillInput } from '../ledger';
 import { applyEntryFill, applyPendingFill } from '../ledger';
-import { getTrade, listTrades, listTradeDocIdsByPrefix } from '../repository';
+import {
+  appendMark,
+  getTrade,
+  listTrades,
+  listTradeDocIdsByPrefix,
+} from '../repository';
+import {
+  fillSignalExpressionTickets,
+  type SignalExpressionFillDeps,
+  type SignalExpressionFillSummary,
+} from './signal-expression-fill';
+import { partnerPickDocTransport } from '../../options-replay/pick-doc-client';
+import { AvEodOptionQuoteProvider } from '../engine/quote-providers/av-eod-option-quote-provider';
+import { getCachedBarsFromSymbolData } from '../../st-cloud-function/data-loader';
 import { ledgerDepsWithCapture } from '../screenshot-lifecycle';
 import { createLogger } from '../engine/logging';
 
@@ -108,12 +125,22 @@ export interface ExpressionFillPassDeps {
   markTicketCancelled(ticketId: string, now: string): Promise<unknown>;
   /** Group membership join for minted trades (#1004). */
   groups?: Pick<StPositionGroupEmitter, 'addMembers'>;
+  /** Signal-expression drain — staged tickets carrying `terms.expressionLegs`
+   *  route to the signal-expression-fill module (#1844, wired #1845/#1846).
+   *  Absent → those tickets count skipped and stay staged (dep-less callers). */
+  fillSignalExpressionTickets?: (
+    tickets: StOrderTicket[],
+    marketDate: string,
+  ) => Promise<SignalExpressionFillSummary>;
   now(): Date;
 }
 
 export interface ExpressionFillPassSummary {
   filled: number;
   skipped: number;
+  /** Signal tickets the fill module marked `unfillable` — terminal miss
+   *  verdicts, counted separately from retryable skips (#1829). */
+  unfillable: number;
   errors: { id: string; error: string }[];
 }
 
@@ -148,11 +175,46 @@ export async function runExpressionFillPass(
     const ticket = stagedById.get(stTicketId('paper', t.id));
     return !(ticket && sameAcceptMember(ticket, t));
   });
-  const summary: ExpressionFillPassSummary = { filled: 0, skipped: 0, errors: [] };
+  const summary: ExpressionFillPassSummary = {
+    filled: 0,
+    skipped: 0,
+    unfillable: 0,
+    errors: [],
+  };
+
+  // Signal-expression tickets carry `terms.expressionLegs` — the frozen
+  // multi-leg recipe emitExpressionTickets stamps (#1843). They drain
+  // through the signal-expression-fill module (#1844): historical
+  // signalDates resolve via pick-doc, same-day via live RH quotes. The
+  // single-leg `expressionTemplate` path below is untouched.
+  const signalTickets = staged.filter((t) => t.terms?.expressionLegs != null);
+  if (signalTickets.length > 0) {
+    if (deps.fillSignalExpressionTickets) {
+      try {
+        const sub = await deps.fillSignalExpressionTickets(signalTickets, marketDate);
+        summary.filled += sub.filled;
+        summary.skipped += sub.skipped;
+        summary.unfillable += sub.unfillable;
+        summary.errors.push(...sub.errors);
+      } catch (e) {
+        summary.errors.push({
+          id: 'signal-expression-fill',
+          error: e instanceof Error ? e.message : String(e),
+        });
+      }
+    } else {
+      logger.warn(
+        `${signalTickets.length} staged signal-expression ticket(s) but ` +
+          'fillSignalExpressionTickets is unwired — left staged',
+      );
+      summary.skipped += signalTickets.length;
+    }
+  }
+  const templateStaged = staged.filter((t) => t.terms?.expressionLegs == null);
 
   type WorkItem = { label: string; run: () => Promise<FillOutcome> };
   const items: WorkItem[] = [
-    ...staged.map((ticket) => ({
+    ...templateStaged.map((ticket) => ({
       label: ticket.id,
       run: () => fillStagedTicket(marketDate, ticket, deps),
     })),
@@ -645,10 +707,11 @@ async function fillPendingTrade(
 
 /**
  * Fills pending signal expressions queued by `paperSignalOrder`: staged
- * `pap_*` tickets mint contract-bearing trades (#1005), legacy PENDING
- * docs drain in place. RH option chains → instruments → quotes →
- * delta/DTE selection → fill → OPEN. Runs at noon PT — the same cadence
- * as strategy opens.
+ * `pap_*` tickets mint contract-bearing trades (#1005), signal fan-out
+ * `expressionLegs` tickets drain through the signal-expression module
+ * (#1844/#1845), legacy PENDING docs drain in place. RH option chains →
+ * instruments → quotes → delta/DTE selection → fill → OPEN. Runs at noon
+ * PT — the same cadence as strategy opens.
  */
 export const expressionFillPassTimer = onSchedule(
   {
@@ -663,26 +726,52 @@ export const expressionFillPassTimer = onSchedule(
     try {
       const m = (manager = await createRobinhoodMcpSessionManagerFromKms());
       const tickets = new StOrderTicketWriter();
+      const groups = new StPositionGroupWriter();
+      // Seams both dep sets share — ledger fill, trade reads, ticket
+      // transitions, group join, clock. Single source so the pass and the
+      // signal module never drift on the same backing impl.
+      const sharedSeams = {
+        listTradesByTicketId: (ticketId: string) => listTrades(db, { ticketId }),
+        listTradeDocIdsByPrefix: (prefix: string) => listTradeDocIdsByPrefix(db, prefix),
+        callTool: (name: string, args: Record<string, unknown>) => m.callTool(name, args),
+        applyEntryFill: (input: EntryFillInput) => applyEntryFill(input, ledgerDepsWithCapture(db)),
+        getTicket: (ticketId: string) => tickets.get(ticketId),
+        recordTicketError: (ticketId: string, error: StTicketError, now: string) =>
+          tickets.noteError(ticketId, error, now),
+        markTicketFilled: (ticketId: string, fill: StTicketFillSummary, now: string) =>
+          tickets.markFilled(ticketId, fill, now),
+        groups,
+        now: () => new Date(),
+      };
+      // Signal-expression module deps (#1844) — shared seams plus the
+      // providers its branches need: pick-doc (historical), RH MCP (live),
+      // AV EOD + SPY bars (mark backfill calendar).
+      const signalFillDeps: SignalExpressionFillDeps = {
+        ...sharedSeams,
+        pickDoc: partnerPickDocTransport,
+        avProvider: new AvEodOptionQuoteProvider(),
+        markTicketUnfillable: (ticketId, error, now) => tickets.markUnfillable(ticketId, error, now),
+        listTradingDays: async (fromExclusive, throughInclusive) =>
+          (await getCachedBarsFromSymbolData('SPY', throughInclusive)).dailyBars
+            .map((b) => b.d)
+            .filter((d) => d > fromExclusive && d <= throughInclusive),
+        appendMark: (tradeId, date, mark, now) => appendMark(db, tradeId, date, mark, now),
+      };
       const summary = await runExpressionFillPass(getMarketDatePT(), {
+        ...sharedSeams,
         listStagedExpressionTickets: () => tickets.listStagedExpressionTickets(),
         listPendingTrades: () =>
           listTrades(db, { status: PaperTradeStatus.PENDING }),
         getTrade: (tradeId) => getTrade(db, tradeId),
-        listTradesByTicketId: (ticketId) => listTrades(db, { ticketId }),
-        listTradeDocIdsByPrefix: (prefix) => listTradeDocIdsByPrefix(db, prefix),
-        callTool: (name, args) => m.callTool(name, args),
         applyPendingFill: (input) => applyPendingFill(input, ledgerDepsWithCapture(db)),
-        applyEntryFill: (input) => applyEntryFill(input, ledgerDepsWithCapture(db)),
-        getTicket: (ticketId) => tickets.get(ticketId),
-        recordTicketError: (ticketId, error, now) => tickets.noteError(ticketId, error, now),
-        markTicketFilled: (ticketId, fill, now) => tickets.markFilled(ticketId, fill, now),
         markTicketCancelled: (ticketId, now) => tickets.markCancelled(ticketId, now),
-        groups: new StPositionGroupWriter(),
-        now: () => new Date(),
+        fillSignalExpressionTickets: (staged, marketDate) =>
+          fillSignalExpressionTickets(staged, marketDate, signalFillDeps),
       });
       logger.info(
         `Expression fill pass complete: filled=${summary.filled} ` +
-          `skipped=${summary.skipped} errors=${summary.errors.length}`,
+          `skipped=${summary.skipped} unfillable=${summary.unfillable} ` +
+          `errors=${summary.errors.length}`,
       );
     } finally {
       await manager?.close();

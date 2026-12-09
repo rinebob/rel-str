@@ -852,3 +852,135 @@ describe('runExpressionFillPass — legacy PENDING drain', () => {
     assert.equal(pendingFills.length, 1);
   });
 });
+
+// ── Signal-expression ticket dispatch (#1845) ───────────────────────────────
+
+/** Staged signal-expression ticket — the shape emitExpressionTickets (#1843)
+ *  stamps: frozen `expressionLegs` recipe, signalDate, dollarAmount; no
+ *  `expressionTemplate` (that key belongs to the single-leg path). */
+function signalExpressionTicket(overrides: Partial<StOrderTicket> = {}): StOrderTicket {
+  const base = stagedTicket();
+  const { terms: baseTerms, ...rest } = base;
+  const { expressionTemplate: _drop, ...terms } = baseTerms;
+  return {
+    ...rest,
+    id: 'pap_QQQM_2026-09-25_D_SIG:cds-45-40-15',
+    terms: {
+      ...terms,
+      expressionVariantId: 'cds-45-40-15',
+      signalDate: '2026-09-22',
+      dollarAmount: 1000,
+      expressionLegs: [
+        { type: OptionType.CALL, side: TradeSide.LONG, targetDelta: 0.45, dte: 45 },
+        { type: OptionType.CALL, side: TradeSide.SHORT, targetDelta: 0.4, dte: 15 },
+      ],
+    },
+    ...overrides,
+  };
+}
+
+describe('runExpressionFillPass — signal-expression dispatch (#1845)', () => {
+  it('dispatches an expressionLegs ticket to the signal fill seam with the ticket + marketDate', async () => {
+    const seen: { tickets: StOrderTicket[]; marketDate: string }[] = [];
+    const { deps } = makeDeps({
+      listStagedExpressionTickets: async () => [signalExpressionTicket()],
+      fillSignalExpressionTickets: async (tickets, marketDate) => {
+        seen.push({ tickets, marketDate });
+        return { filled: 1, skipped: 0, unfillable: 0, errors: [] };
+      },
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].marketDate, MARKET_DATE);
+    assert.equal(seen[0].tickets.length, 1);
+    assert.equal(seen[0].tickets[0].id, 'pap_QQQM_2026-09-25_D_SIG:cds-45-40-15');
+    assert.equal(summary.filled, 1);
+  });
+
+  it('does not invoke the signal seam for a template ticket (single-leg regression pin)', async () => {
+    const seen: StOrderTicket[][] = [];
+    const { deps, entryFills } = makeDeps({
+      listStagedExpressionTickets: async () => [stagedTicket()],
+      fillSignalExpressionTickets: async (tickets) => {
+        seen.push(tickets);
+        return { filled: 0, skipped: 0, unfillable: 0, errors: [] };
+      },
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(seen.length, 0, 'template tickets stay on the single-leg path');
+    assert.equal(entryFills.length, 1, 'single-leg mint still happens');
+    assert.equal(summary.filled, 1);
+  });
+
+  it('runs a mixed batch — template ticket on the legacy path, signal ticket on the seam', async () => {
+    const seen: StOrderTicket[][] = [];
+    const { deps, entryFills } = makeDeps({
+      listStagedExpressionTickets: async () => [
+        stagedTicket(),
+        signalExpressionTicket(),
+      ],
+      fillSignalExpressionTickets: async (tickets) => {
+        seen.push(tickets);
+        return { filled: 1, skipped: 0, unfillable: 0, errors: [] };
+      },
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(seen.length, 1, 'one seam call for the signal subset');
+    assert.equal(seen[0].length, 1);
+    assert.equal(seen[0][0].id, 'pap_QQQM_2026-09-25_D_SIG:cds-45-40-15');
+    assert.equal(entryFills.length, 1, 'template ticket minted by the pass itself');
+    assert.equal(summary.filled, 2);
+  });
+
+  it('carries the seam unfillable verdict into the summary (terminal, not retried)', async () => {
+    const { deps } = makeDeps({
+      listStagedExpressionTickets: async () => [signalExpressionTicket()],
+      fillSignalExpressionTickets: async () => ({
+        filled: 0, skipped: 0, unfillable: 1, errors: [],
+      }),
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(summary.unfillable, 1);
+    assert.equal(summary.filled, 0);
+    assert.equal(summary.skipped, 0);
+  });
+
+  it('merges seam errors into the pass summary', async () => {
+    const { deps } = makeDeps({
+      listStagedExpressionTickets: async () => [signalExpressionTicket()],
+      fillSignalExpressionTickets: async () => ({
+        filled: 0, skipped: 0, unfillable: 0,
+        errors: [{ id: 'pap_QQQM_2026-09-25_D_SIG:cds-45-40-15', error: 'upstream 502' }],
+      }),
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(summary.errors.length, 1);
+    assert.equal(summary.errors[0].id, 'pap_QQQM_2026-09-25_D_SIG:cds-45-40-15');
+  });
+
+  it('a seam-level throw lands one errors entry — the rest of the pass still runs', async () => {
+    const { deps, pendingFills } = makeDeps({
+      listStagedExpressionTickets: async () => [signalExpressionTicket()],
+      listPendingTrades: async () => [pendingTrade()],
+      fillSignalExpressionTickets: async () => {
+        throw new Error('seam exploded');
+      },
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(summary.errors.length, 1);
+    assert.equal(summary.errors[0].id, 'signal-expression-fill');
+    assert.equal(pendingFills.length, 1, 'pending drain unaffected');
+  });
+
+  it('leaves signal tickets staged (skipped, no error stamps) when the seam is unwired', async () => {
+    const { deps, ticketErrors } = makeDeps({
+      listStagedExpressionTickets: async () => [signalExpressionTicket()],
+      // fillSignalExpressionTickets intentionally absent — dep-less callers
+      // must not stamp ticket defects for a wiring gap.
+    });
+    const summary = await runExpressionFillPass(MARKET_DATE, deps);
+    assert.equal(summary.skipped, 1);
+    assert.equal(summary.filled, 0);
+    assert.equal(ticketErrors.length, 0, 'no invalid_terms stamp — the ticket is well-formed');
+  });
+});
