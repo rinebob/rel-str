@@ -157,9 +157,9 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
           commitBackfilledTrade(db, tradeId, update, new Date().toISOString()),
         tickets,
         groups,
-        // fillSignalExpressionTickets: wired in #1844 when the pick-doc
-        // fill module lands — absent dep leaves backdated accepts staged
-        // for the noon-PT expressionFillPass.
+        // fillSignalExpressionTickets: wired in #1846 — the module landed
+        // with #1844; absent dep leaves backdated accepts staged for the
+        // noon-PT expressionFillPass dispatch (#1845).
         now: () => new Date(),
       }),
   };
