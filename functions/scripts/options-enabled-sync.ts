@@ -11,12 +11,17 @@
  * Usage (from `functions/`):
  *   npx tsx scripts/options-enabled-sync.ts AAPL MSFT     # additive
  *   npx tsx scripts/options-enabled-sync.ts --remove TSLA # unflag + strip
- *   npx tsx scripts/options-enabled-sync.ts --from-sa     # lands with #1867
- *   $env:DRY_RUN="true" npx tsx scripts/options-enabled-sync.ts AAPL  # plan only
+ *   npx tsx scripts/options-enabled-sync.ts --from-sa     # reconcile to SA's exact set
+ *   $env:DRY_RUN="true" npx tsx scripts/options-enabled-sync.ts --from-sa  # plan only
  *
  * Env: Application Default Credentials (gcloud auth application-default
- * login) for Firestore admin access. `--from-sa` additionally needs
- * PARTNER_AUDIENCE / PARTNER_CALLER_SA / impersonation env — see #1867.
+ * login) for Firestore admin access. `--from-sa` additionally needs the SA
+ * transport env — `PARTNER_AUDIENCE`, `PARTNER_CALLER_SA`, and an identity
+ * that can mint OIDC tokens (`GOOGLE_IMPERSONATE_SERVICE_ACCOUNT`, or ADC
+ * running as the caller SA). The partner modules are dynamic-imported only
+ * inside the `--from-sa` branch so their module-load env evaluation
+ * (`CALLER_SA = process.env.PARTNER_CALLER_SA || …`) never runs for
+ * add/--remove invocations.
  */
 import { initializeApp, applicationDefault, getApps, getApp } from 'firebase-admin/app';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
@@ -27,6 +32,7 @@ import {
   type StSymbolPatch,
   type StOptionsEnabledSymbolsDoc,
 } from '../src/common/st-collections';
+import type { PartnerListTrackedSymbolsResponse } from '../src/types/partner';
 
 export interface WritePlan {
   /** st-symbols docs to stamp `optionsEnabled: true`. */
@@ -92,6 +98,48 @@ export function computeWritePlan(
   };
 }
 
+/** Provenance stamped on the singleton doc — which mode last wrote it. */
+export function sourceForMode(mode: PlanMode): StOptionsEnabledSymbolsDoc['source'] {
+  return mode.kind === 'from-sa' ? 'sa-reconcile' : 'manual';
+}
+
+/**
+ * Fetch SA's exact `optionsEnabled=true` set (#1867). Dynamic import keeps
+ * the partner modules' module-load env evaluation out of every other mode.
+ */
+export async function fetchSaEnabledSet(): Promise<string[]> {
+  const { PARTNER_AUDIENCE, CALLER_SA, generateIdTokenWithEmail, fetchWithRetry } =
+    await import('../src/partner-infrastructure');
+  const { PartnerEndpointPath } = await import('../src/types/partner');
+  // Audience is the base function URL — query params would fail the
+  // invoker's aud check (partner-proxy.ts:236-240 precedent).
+  const base = `${PARTNER_AUDIENCE.replace(/\/$/, '')}/${PartnerEndpointPath.TRACKED_SYMBOLS}`;
+  const url = `${base}?optionsEnabled=true&limit=5000`;
+  const idToken = await generateIdTokenWithEmail(base, CALLER_SA);
+  const resp = await fetchWithRetry(url, { Authorization: `Bearer ${idToken}` });
+  if (!resp.ok) {
+    throw new Error(`partnerListTrackedSymbolsV2 upstream ${resp.status}: ${await resp.text()}`);
+  }
+  const data = (await resp.json()) as PartnerListTrackedSymbolsResponse & {
+    total?: number;
+  };
+  // V2 returns element objects with a `.symbol` property, not plain strings
+  // (replay-missing-symbols.ts precedent); tolerate both shapes.
+  const saEnabled = (data.symbols as unknown[] ?? [])
+    .map((s) => {
+      if (typeof s === 'string') return s.trim();
+      if (s && typeof s === 'object' && 'symbol' in s) return (s as { symbol: string }).symbol.trim();
+      return null;
+    })
+    .filter((s): s is string => s !== null && s.length > 0);
+  if (typeof data.total === 'number' && data.total > saEnabled.length) {
+    // A short page makes `clear = flagged − sa` over-clear — refuse to
+    // reconcile against an incomplete SA set rather than warn and proceed.
+    throw new Error(`partnerListTrackedSymbolsV2 total=${data.total} exceeds the page (${saEnabled.length}) — raise the limit or paginate before reconciling`);
+  }
+  return saEnabled;
+}
+
 export function parseModeArgs(args: string[]): ModeArg {
   const hasRemove = args.includes('--remove');
   const hasFromSa = args.includes('--from-sa');
@@ -121,13 +169,22 @@ function printPlan(mode: ModeArg, named: string[], plan: WritePlan): void {
 
 async function main(): Promise<void> {
   const mode = parseModeArgs(process.argv.slice(2));
-  if (mode.kind === 'from-sa') {
-    console.error('--from-sa transport lands with #1867 — add/--remove only for now');
-    process.exit(1);
-  }
 
   const db = getFirestore(getApps().length ? getApp() : initializeApp({ credential: applicationDefault() }));
-  const named = norm(mode.symbols);
+
+  // `--from-sa` fetches SA's exact enabled set first (the plan input); the
+  // probe set for doc-existence checks is the named or SA set respectively.
+  let planMode: PlanMode;
+  let named: string[];
+  if (mode.kind === 'from-sa') {
+    const saEnabled = await fetchSaEnabledSet();
+    planMode = { kind: 'from-sa', saEnabled };
+    named = norm(saEnabled);
+    console.log(`saEnabled:      ${saEnabled.length} (from partnerListTrackedSymbolsV2)`);
+  } else {
+    planMode = mode;
+    named = norm(mode.symbols);
+  }
 
   const col = db.collection(ST_SYMBOLS_ROOT);
   const snaps = await db.getAll(...named.map((s) => col.doc(s)));
@@ -135,7 +192,7 @@ async function main(): Promise<void> {
   const flagSnap = await col.where('optionsEnabled', '==', true).get();
   const currentlyFlagged = new Set(flagSnap.docs.map((d) => d.id));
 
-  const plan = computeWritePlan(mode, existingDocs, currentlyFlagged);
+  const plan = computeWritePlan(planMode, existingDocs, currentlyFlagged);
   printPlan(mode, named, plan);
 
   if (process.env.DRY_RUN === 'true') {
@@ -160,7 +217,7 @@ async function main(): Promise<void> {
   const mirrorDoc: StOptionsEnabledSymbolsDoc = {
     symbols: plan.nextArray,
     updatedAt: iso,
-    source: 'manual',
+    source: sourceForMode(planMode),
   };
   batch.set(db.doc(stConfigDocPath(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC)), mirrorDoc);
   await batch.commit();

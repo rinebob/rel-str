@@ -20,6 +20,7 @@ import { describe, it } from 'node:test';
 import {
   computeWritePlan,
   parseModeArgs,
+  sourceForMode,
   type WritePlan,
 } from '../../functions/scripts/options-enabled-sync';
 
@@ -198,6 +199,17 @@ describe('computeWritePlan — from-sa mode', () => {
       skippedNoDoc: [],
       nextArray: [],
     });
+  });
+});
+
+describe('sourceForMode — singleton provenance (#1867)', () => {
+  it('manual modes stamp source: manual', () => {
+    assert.equal(sourceForMode({ kind: 'add', symbols: [] }), 'manual');
+    assert.equal(sourceForMode({ kind: 'remove', symbols: [] }), 'manual');
+  });
+
+  it('from-sa stamps source: sa-reconcile', () => {
+    assert.equal(sourceForMode({ kind: 'from-sa', saEnabled: [] }), 'sa-reconcile');
   });
 });
 
