@@ -98,8 +98,9 @@ export function computeWritePlan(
 `--from-sa` transport (per `partner-proxy.ts:234-241`):
 
 ```ts
-const url = `${PARTNER_AUDIENCE.replace(/\/$/, '')}/${PartnerEndpointPath.TRACKED_SYMBOLS}?optionsEnabled=true&limit=5000`;
-const idToken = await generateIdTokenWithEmail(url, CALLER_SA);
+const base = `${PARTNER_AUDIENCE.replace(/\/$/, '')}/${PartnerEndpointPath.TRACKED_SYMBOLS}`;
+const url = `${base}?optionsEnabled=true&limit=5000`;
+const idToken = await generateIdTokenWithEmail(base, CALLER_SA);  // aud = base URL — query params fail the invoker's aud check (401 observed)
 const resp = await fetchWithRetry(url, { Authorization: `Bearer ${idToken}` });
 ```
 
@@ -115,7 +116,7 @@ Writes: one `WriteBatch` — `set(doc, patch, {merge:true})` per flag op, `Field
 
 - `st-config/optionsEnabledSymbols` — shape per SHARED IMPL (`StOptionsEnabledSymbolsDoc`). `source`: `'manual'` for add/remove runs, `'sa-reconcile'` for `--from-sa`.
 - `st-symbols/{SYM}.optionsEnabled` — `true` or absent, never `false`.
-- SA response fields consumed: `partnerListTrackedSymbolsV2` rows → `symbol`/`ticker` + `optionsEnabled` (verify field names against `PartnerListTrackedSymbolsResponse` in `functions/src/types/partner.ts:202` before writing the fetch).
+- SA response fields consumed: `partnerListTrackedSymbolsV2` `symbols[]` elements are **objects** carrying `.symbol` (verified live — the `string[]` typing on `PartnerListTrackedSymbolsResponse` is wrong for this variant; extract per the `replay-missing-symbols.ts` precedent). Envelope carries `total`/`limit`/`offset` — warn if `total` exceeds the returned page.
 
 ## Decisions
 
