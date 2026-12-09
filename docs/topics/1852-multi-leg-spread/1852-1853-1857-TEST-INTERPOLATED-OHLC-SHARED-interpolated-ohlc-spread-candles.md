@@ -7,7 +7,7 @@
 **Topic Parent:** #1852  
 **Domain:** MULTI-LEG-SPREAD  
 **Type:** TEST  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-08  
 **Last Updated:** 2026-12-08  
 

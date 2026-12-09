@@ -7,7 +7,7 @@
 **Topic Parent:** #1852  
 **Domain:** MULTI-LEG-SPREAD  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-08  
 **Last Updated:** 2026-12-08  
 
@@ -91,11 +91,11 @@ export interface SpreadTimeSeriesBatchResponse {
 
 ### 3. `shared/spread-definition.utils.ts` — new util module
 
-- `positionLegsToSpread(optionLegs: PositionOptionLeg[], symbol: string): { definition: SpreadDefinition } | { reject: 'non-classifiable' | 'no-option-legs' }` — maps `contractId`→`optionType/strike/expiration` (legs already carry these fields verbatim on the row) + `side`→`direction` ('long'/'short'); rejects 0-option-leg or stock-containing sets (caller drops stock legs upstream, so presence of a stock leg here is a reject, not a strip).
+- `positionLegsToSpread(legs: PositionLeg[], symbol: string, dates?): { definition: SpreadDefinition } | { reject: 'no-option-legs' | 'contains-stock-leg' | 'non-classifiable' }` — takes the full `PositionLeg` union so stock legs reject by name (caller drops stock legs upstream, so presence here is a reject, not a strip); maps `contractId`→`optionType` (OCC parse is authoritative) + `strike`/`expiration` verbatim + `side`→`direction` ('long'/'short'); rejects 0-option-leg sets, stock-containing sets, and unclassifiable option-leg sets. *(as-built: input widened from `PositionOptionLeg[]` to `PositionLeg[]` and `contains-stock-leg` added — a stock leg can't be rejected by name if the signature can't receive it.)*
 - `classifySpreadType(legs): SpreadType | null` — vertical (2 legs, same type+exp, different strikes), straddle (2 legs, same strike+exp, call+put, same direction), strangle (same as straddle, different strikes), iron_condor (4 legs: 2 calls + 2 puts, same exp). Returns null → caller surfaces 'unsupported spread shape' rejection. SA validates against the declared type — classify must match SA's rules; verify against SA's `spread-time-series-discovery` doc during impl.
 - `spreadRecordKey(legs): string` — deterministic leg-set signature (side+contractId join, canonical sort) — internal `plottedContracts` key only, never rendered.
 - `spreadLabel(openDate, templateId): string` — `'2026-06-01 QQQ-CDS-…'` interim label.
-- `spreadResultToPlottedData(item, key, entry): PlottedSeriesResponse` — `price`→`mark` (number→`String(price)`), OHLC strings passthrough, greeks number→string, `iv`/`volume`/`openInterest` absent; envelope `ohlcMethod`/`ohlcDisclaimer`/`contractLength` passthrough so `chartOhlcDisclaimer` dedupe works unchanged.
+- `spreadResultToPlottedData(item: SpreadBatchItemSuccess): PlottedSeriesResponse` — `mark`/OHLC/greeks **string passthrough** (SA emits strings — no conversion; absent stays absent, never zeroed), `bid`/`ask` passthrough, `iv`/`volume`/`openInterest`/legacy `price` absent; envelope `ohlcMethod`/`ohlcDisclaimer`/`contractLength` passthrough so `chartOhlcDisclaimer` dedupe works unchanged. *(as-built: signature is `(item)` — the `key`/`entry` params in the draft were leftovers; the response shape carries neither.)*
 
 ## Contracts
 
