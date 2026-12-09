@@ -540,6 +540,11 @@ const scripts: VerifyScript[] = [
     file: 'multi-leg-spread-1885-contracts.ts',
     needsAccount: false,
   },
+  {
+    name: 'spread-definition utils',
+    file: 'multi-leg-spread-1886-utils.ts',
+    needsAccount: false,
+  },
 ];
 
 function ghCliHasAuth(): boolean {
