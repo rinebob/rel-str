@@ -94,6 +94,7 @@ const scripts = [
   'options-enabled-symbol-fields-1862.ts',
   'options-enabled-symbols-rules-1863.ts',
   'options-enabled-sync-1865.ts',
+  'options-enabled-sync-fromsa-1867.ts',
 ];
 
 let passed = 0;

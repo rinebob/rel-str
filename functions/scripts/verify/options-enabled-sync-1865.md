@@ -2,7 +2,7 @@
 
 **Script:** `options-enabled-sync-1865.ts`
 **Run:** `cd functions && npx tsx scripts/verify/options-enabled-sync-1865.ts`
-**Env:** ADC for legs 2–3 (prod Firestore **reads only** — every CLI leg runs under `DRY_RUN=true`; nothing is written). `SKIP_LIVE=true` runs only the no-env seam leg.
+**Env:** ADC for legs 2–4 (prod Firestore **reads only** — every CLI leg runs under `DRY_RUN=true`; nothing is written). Leg 4 additionally needs the SA transport env (`PARTNER_AUDIENCE` / `PARTNER_CALLER_SA` + impersonation or ADC). `SKIP_LIVE=true` runs only the no-env seam leg.
 
 ## What it verifies
 
@@ -17,7 +17,7 @@ plan, and the report output for real.
 | 1 — seam self-test (no env) | in-process | add/remove plan shapes; `parseModeArgs` rejects `--remove` + `--from-sa`; a deliberately-wrong expectation proves FAIL-loud |
 | 2 — add DRY_RUN | `options-enabled-sync.ts AAPL ZZZVERIFYNODOC1865` | exit 0; `mode: add`; ghost lands in `skippedNoDoc`; `AAPL` not skipped; `final mirrored: N` printed; `DRY_RUN — no writes` |
 | 3 — remove DRY_RUN | `options-enabled-sync.ts --remove ZZZVERIFYNODOC1865` | exit 0; `mode: remove`; ghost skipped; no writes |
-| 4 — `--from-sa` boundary | `options-enabled-sync.ts --from-sa` | exit 1 with the `#1867` deferral message — parses cleanly but the SA transport is #1867's scope |
+| 4 — `--from-sa` reconcile | `options-enabled-sync.ts --from-sa` | exit 0; `mode: from-sa`; `saEnabled: N` from the live SA call; `final mirrored: N`; `DRY_RUN — no writes` (wired by #1867) |
 
 ## Pass / fail
 

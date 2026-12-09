@@ -103,7 +103,8 @@ npx tsx scripts/verify/{script-name}.ts
 | #1715 | `strat-manage-exit-scan-1715.ts` | 2 PM scan → EOD finalizer — fresh/terminal prior carry (no duplicate eval), SA-series fallback, settled-position finalize (series + intrinsic), orphan carry, same-day idempotence (scratch docs, needs ADC) | [strat-manage-exit-scan-1715.md](strat-manage-exit-scan-1715.md) |
 | #1862 | `options-enabled-symbol-fields-1862.ts` | StSymbol `optionsEnabled`/`optionsEnabledSyncedAt` contract — `FieldValue.delete()` sentinel surface + clear/flag patch shapes (instant, read-only, no env) | [options-enabled-symbol-fields-1862.md](options-enabled-symbol-fields-1862.md) |
 | #1863 | `options-enabled-symbols-rules-1863.ts` | `st-config` read allow-list += `optionsEnabledSymbols` — docId list membership in `allow read`, siblings retained, `rhCredentialCanary` admission modes kept distinct, per-user fallthrough preserved (instant, read-only, no env) | [options-enabled-symbols-rules-1863.md](options-enabled-symbols-rules-1863.md) |
-| #1865 | `options-enabled-sync-1865.ts` | sync-writer seam + real-CLI DRY_RUN — `computeWritePlan`/`parseModeArgs` self-test (FAIL-loud), then add/remove DRY_RUN against prod (ghost skipped, report shape, zero writes) + `--from-sa` deferral pin (needs ADC, read-only) | [options-enabled-sync-1865.md](options-enabled-sync-1865.md) |
+| #1865 | `options-enabled-sync-1865.ts` | sync-writer seam + real-CLI DRY_RUN — `computeWritePlan`/`parseModeArgs` self-test (FAIL-loud), then add/remove DRY_RUN against prod (ghost skipped, report shape, zero writes) + `--from-sa` live reconcile leg (needs ADC + SA env, read-only) | [options-enabled-sync-1865.md](options-enabled-sync-1865.md) |
+| #1867 | `options-enabled-sync-fromsa-1867.ts` | `--from-sa` reconcile transport — `sourceForMode` provenance + reconcile-arm seam self-test (FAIL-loud), then a live `partnerListTrackedSymbolsV2?optionsEnabled=true` DRY_RUN with report-count invariants (needs ADC + SA env, read-only) | [options-enabled-sync-fromsa-1867.md](options-enabled-sync-fromsa-1867.md) |
 
 ## Order across tasks
 
@@ -176,7 +177,8 @@ npx tsx scripts/verify/{script-name}.ts
 73. **#1715** — `strat-manage-exit-scan-1715.ts` (2 PM scan → EOD finalizer: fresh/terminal priors carry with zero fetches, stale/missing records re-eval via SA series, settled positions finalize via series or own-expiry intrinsic, orphan carry, same-day rerun is pure carry; scratch docs + real SDS closes — needs ADC)
 75. **#1862** — `options-enabled-symbol-fields-1862.ts` (StSymbol optionsEnabled contract surface: `FieldValue.delete()` sentinel exists on the installed SDK + clear/flag patch shapes carry the right payloads; instant, read-only, no env)
 76. **#1863** — `options-enabled-symbols-rules-1863.ts` (st-config read allow-list += optionsEnabledSymbols: docId list membership in `allow read`, status/autoPaper retained, rhCredentialCanary admission modes kept distinct, per-user fallthrough preserved; instant, read-only, no env)
-77. **#1865** — `options-enabled-sync-1865.ts` (sync-writer verification: seam self-test then real add/remove DRY_RUN vs prod — ghost skipped, report shape, zero writes — plus `--from-sa` deferral pin; needs ADC, read-only)
+77. **#1865** — `options-enabled-sync-1865.ts` (sync-writer verification: seam self-test then real add/remove DRY_RUN vs prod — ghost skipped, report shape, zero writes — plus a live `--from-sa` reconcile leg; needs ADC + SA env, read-only)
+78. **#1867** — `options-enabled-sync-fromsa-1867.ts` (`--from-sa` transport: `sourceForMode` provenance + reconcile-arm seam self-test (FAIL-loud), then live `partnerListTrackedSymbolsV2?optionsEnabled=true` DRY_RUN with report-count invariants; needs ADC + SA env, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

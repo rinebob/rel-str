@@ -16,12 +16,15 @@
  *      ghost lands in skippedNoDoc, AAPL resolves (flag or no-op), report
  *      prints `final mirrored` + `DRY_RUN — no writes`.
  *   3. remove DRY_RUN (ADC) — `--remove {GHOST}`: exit 0, ghost skipped.
- *   4. --from-sa boundary (ADC not required) — parses but defers to #1867:
- *      exit 1 with the deferral message.
+ *   4. --from-sa reconcile (SA env) — since #1867 the transport is wired:
+ *      exit 0, `saEnabled:` count from the live SA call, `mode: from-sa`,
+ *      `final mirrored` count, `DRY_RUN — no writes`.
  *
  * Usage (from functions/):
  *   npx tsx scripts/verify/options-enabled-sync-1865.ts
- *     needs ADC for legs 2–3 (prod Firestore reads only — nothing is written).
+ *     needs ADC for legs 2–4 (prod Firestore reads only — nothing is
+ *     written); leg 4 additionally needs the SA transport env
+ *     (PARTNER_AUDIENCE / PARTNER_CALLER_SA / impersonation or ADC).
  *   SKIP_LIVE=true   run only the no-env seam leg.
  *
  * PASS: every check prints OK and exit 0.
@@ -114,11 +117,14 @@ if (process.env.SKIP_LIVE === 'true') {
     check('no writes', /DRY_RUN — no writes/.test(r.stdout), r.stdout);
   }
 
-  console.log('leg 4 — --from-sa defers to #1867');
+  console.log('leg 4 — --from-sa reconcile DRY_RUN (wired by #1867)');
   {
     const r = runSync(['--from-sa']);
-    check('exit 1', r.code === 1, `code=${r.code} stdout=${r.stdout}`);
-    check('deferral message', /#1867/.test(r.stderr), r.stderr);
+    check('exit 0', r.code === 0, `code=${r.code} stderr=${r.stderr} stdout=${r.stdout}`);
+    check('mode: from-sa', /^mode:\s+from-sa/m.test(r.stdout), r.stdout);
+    check('saEnabled count printed', /saEnabled:\s+[1-9]\d*/.test(r.stdout), r.stdout);
+    check('final mirrored count printed', /final mirrored:\s+\d+/.test(r.stdout), r.stdout);
+    check('no writes', /DRY_RUN — no writes/.test(r.stdout), r.stdout);
   }
 }
 
