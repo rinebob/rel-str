@@ -32,6 +32,7 @@
     "test:st-order-tickets": "tsx --test ../tests/functions/st-order-ticket-writer.test.ts",
     "test:collection-renames": "tsx --test ../tests/functions/collection-renames-1007.test.ts",
     "test:run-jobs-ttl": "tsx --test ../tests/functions/run-jobs-ttl-1010.test.ts",
+    "test:spread": "tsx --test ../tests/functions/spread-proxy.test.ts ../tests/functions/spread-callables-1887.test.ts",
     "test:new-list-sweep": "tsx --test ../tests/functions/new-list-sweep-1011.test.ts",
     "test:st-rules-indexes": "tsx --test ../tests/functions/firestore-rules-indexes-1012.test.ts",
     "test:st-position-groups": "tsx --test ../tests/functions/position-groups/st-position-group-writer.test.ts ../tests/functions/position-groups/live-position-join.test.ts",

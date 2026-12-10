@@ -140,6 +140,8 @@ export { symbolDataSyncAdminHttp, symbolDataSyncSymbol } from './symbol-data-syn
 // Symbol-data onboarding consumer — backfills new symbols emitted by partner
 export { processSymbolAdded } from './symbol-data-sync/symbol-data-symbol-added';
 
+// Spread candles — batch passthrough to SA partnerSpreadTimeSeriesBatch
+export { getSpreadTimeSeriesBatch } from './spread.callables';
 
 // RH Agent MCP — cloud credential proof (Phase 4 read test)
 export { rhCloudCredentialProof } from './rh-agent-mcp/diagnostics/cloud-credential-proof-function';
