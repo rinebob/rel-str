@@ -56,19 +56,15 @@ import {
 import type { EntryFillInput, PendingFillInput } from '../ledger';
 import { applyEntryFill, applyPendingFill } from '../ledger';
 import {
-  appendMark,
   getTrade,
   listTrades,
   listTradeDocIdsByPrefix,
 } from '../repository';
 import {
   fillSignalExpressionTickets,
-  type SignalExpressionFillDeps,
   type SignalExpressionFillSummary,
 } from './signal-expression-fill';
-import { partnerPickDocTransport } from '../../options-replay/pick-doc-client';
-import { AvEodOptionQuoteProvider } from '../engine/quote-providers/av-eod-option-quote-provider';
-import { getCachedBarsFromSymbolData } from '../../st-cloud-function/data-loader';
+import { signalExpressionFillProdDeps } from './signal-expression-fill-deps';
 import { ledgerDepsWithCapture } from '../screenshot-lifecycle';
 import { createLogger } from '../engine/logging';
 
@@ -727,9 +723,9 @@ export const expressionFillPassTimer = onSchedule(
       const m = (manager = await createRobinhoodMcpSessionManagerFromKms());
       const tickets = new StOrderTicketWriter();
       const groups = new StPositionGroupWriter();
-      // Seams both dep sets share — ledger fill, trade reads, ticket
-      // transitions, group join, clock. Single source so the pass and the
-      // signal module never drift on the same backing impl.
+      // Pass-side seams — ledger fill, trade reads, ticket transitions,
+      // group join, clock. The signal module's dep set comes from the
+      // shared factory below (same backing impls by construction).
       const sharedSeams = {
         listTradesByTicketId: (ticketId: string) => listTrades(db, { ticketId }),
         listTradeDocIdsByPrefix: (prefix: string) => listTradeDocIdsByPrefix(db, prefix),
@@ -743,20 +739,9 @@ export const expressionFillPassTimer = onSchedule(
         groups,
         now: () => new Date(),
       };
-      // Signal-expression module deps (#1844) — shared seams plus the
-      // providers its branches need: pick-doc (historical), RH MCP (live),
-      // AV EOD + SPY bars (mark backfill calendar).
-      const signalFillDeps: SignalExpressionFillDeps = {
-        ...sharedSeams,
-        pickDoc: partnerPickDocTransport,
-        avProvider: new AvEodOptionQuoteProvider(),
-        markTicketUnfillable: (ticketId, error, now) => tickets.markUnfillable(ticketId, error, now),
-        listTradingDays: async (fromExclusive, throughInclusive) =>
-          (await getCachedBarsFromSymbolData('SPY', throughInclusive)).dailyBars
-            .map((b) => b.d)
-            .filter((d) => d > fromExclusive && d <= throughInclusive),
-        appendMark: (tradeId, date, mark, now) => appendMark(db, tradeId, date, mark, now),
-      };
+      // Signal-expression module deps (#1844) — the shared prod assembly
+      // (#1846) with this site's MCP caller for the live branch.
+      const signalFillDeps = signalExpressionFillProdDeps(sharedSeams.callTool);
       const summary = await runExpressionFillPass(getMarketDatePT(), {
         ...sharedSeams,
         listStagedExpressionTickets: () => tickets.listStagedExpressionTickets(),

@@ -44,6 +44,8 @@ import { getCachedBarsFromSymbolData } from '../st-cloud-function/data-loader';
 import { StOrderTicketWriter } from '../order-tickets/st-order-ticket-writer';
 import { StPositionGroupWriter } from '../position-groups/st-position-group-writer';
 import { backfillSignalTrade } from './passes/backfill-signal-trade';
+import { fillSignalExpressionTicketsByIds } from './passes/signal-expression-fill';
+import { signalExpressionFillProdDeps } from './passes/signal-expression-fill-deps';
 
 // ── Deps ──────────────────────────────────────────────────────────────────
 
@@ -157,9 +159,17 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
           commitBackfilledTrade(db, tradeId, update, new Date().toISOString()),
         tickets,
         groups,
-        // fillSignalExpressionTickets: wired in #1846 — the module landed
-        // with #1844; absent dep leaves backdated accepts staged for the
-        // noon-PT expressionFillPass dispatch (#1845).
+        // Accept-time drain (#1846): backdated signals fill their just-
+        // staged expressionLegs tickets inline. No callTool → historical
+        // branch only (pick-doc + AV); same-day tickets stay staged for
+        // the noon-PT pass's live branch (#1845). Best-effort inside
+        // backfillSignalTrade — a fill failure never fails the accept.
+        fillSignalExpressionTickets: (ticketIds, marketDate) =>
+          fillSignalExpressionTicketsByIds(
+            ticketIds,
+            marketDate,
+            signalExpressionFillProdDeps(),
+          ),
         now: () => new Date(),
       }),
   };

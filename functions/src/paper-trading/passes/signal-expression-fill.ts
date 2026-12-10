@@ -145,6 +145,21 @@ export async function fillSignalExpressionTickets(
   return summary;
 }
 
+/** Id-shaped variant for the accept-time drain (#1846): the backfill seam
+ *  hands over ticket ids, not docs — re-read each via `getTicket` (fail-
+ *  soft: a missing ticket is skipped silently, never an error) and drain
+ *  the live set through the same driver the pass uses. */
+export async function fillSignalExpressionTicketsByIds(
+  ticketIds: string[],
+  marketDate: string,
+  deps: SignalExpressionFillDeps,
+): Promise<SignalExpressionFillSummary> {
+  const tickets = (
+    await Promise.all(ticketIds.map((id) => deps.getTicket(id)))
+  ).filter((t): t is StOrderTicket => t != null);
+  return fillSignalExpressionTickets(tickets, marketDate, deps);
+}
+
 type FillOutcome = 'filled' | 'skipped' | 'unfillable';
 
 // ── Leg resolution ─────────────────────────────────────────────────────────

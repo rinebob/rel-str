@@ -33,6 +33,7 @@ import type { HistoricalOptionContract } from '../../../functions/src/types/part
 import type { StOrderTicket } from '../../../shared/st-order-tickets';
 import {
   fillSignalExpressionTickets,
+  fillSignalExpressionTicketsByIds,
   type SignalExpressionFillDeps,
 } from '../../../functions/src/paper-trading/passes/signal-expression-fill';
 import type { EntryFillInput } from '../../../functions/src/paper-trading/ledger';
@@ -533,3 +534,59 @@ describe('fillSignalExpressionTickets — guards (#1844)', () => {
     assert.equal(summary.errors[0].id, TICKET_ID);
   });
 });
+
+// ── ByIds adapter — accept-time drain seam (#1846) ─────────────────────────
+
+describe('fillSignalExpressionTicketsByIds (#1846)', () => {
+  it('fetches each id via getTicket and drains the resolved tickets', async () => {
+    const fetched: string[] = [];
+    // Distinct variants per ticket — the real fan-out emits one staged
+    // ticket per variant; identical terms would mint colliding trade ids.
+    const variants: Record<string, string> = {
+      'pap_QQQ_2026-11-20_D_SIG:cds-45-40-15': 'cds-45-40-15',
+      'pap_QQQ_2026-11-20_D_SIG:lp-45-30': 'lp-45-30',
+    };
+    const { deps, entryFills, ticketFills } = makeDeps({
+      getTicket: async (ticketId) => {
+        fetched.push(ticketId);
+        return stagedTicket({
+          id: ticketId,
+          terms: { ...stagedTicket().terms, expressionVariantId: variants[ticketId] },
+        });
+      },
+    });
+    const ids = Object.keys(variants);
+    const summary = await fillSignalExpressionTicketsByIds(ids, MARKET_DATE, deps);
+
+    // Adapter fetches once per id; the module's cancel-race re-check
+    // fetches each resolved ticket a second time — both observed here.
+    assert.deepEqual([...new Set(fetched)].sort(), [...ids].sort());
+    assert.equal(summary.filled, 2);
+    assert.deepEqual(entryFills.length, 2);
+    assert.deepEqual(ticketFills.map((f) => f.ticketId), ids);
+  });
+
+  it('skips ids whose ticket is gone — the rest still drain', async () => {
+    const { deps, ticketFills } = makeDeps({
+      getTicket: async (ticketId) =>
+        ticketId === 'pap_gone' ? null : stagedTicket({ id: ticketId }),
+    });
+    const summary = await fillSignalExpressionTicketsByIds(
+      ['pap_gone', TICKET_ID], MARKET_DATE, deps);
+
+    assert.equal(summary.filled, 1);
+    assert.deepEqual(ticketFills.map((f) => f.ticketId), [TICKET_ID]);
+    assert.equal(summary.errors.length, 0, 'a missing ticket is not an error');
+  });
+
+  it('all-miss run is a silent empty summary — no providers touched', async () => {
+    const { deps, entryFills } = makeDeps({
+      getTicket: async () => null,
+    });
+    const summary = await fillSignalExpressionTicketsByIds(['pap_gone'], MARKET_DATE, deps);
+
+    assert.deepEqual(summary, { filled: 0, skipped: 0, unfillable: 0, errors: [] });
+    assert.equal(entryFills.length, 0);
+  });
+});
+
