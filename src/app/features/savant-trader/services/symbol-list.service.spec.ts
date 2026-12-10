@@ -20,6 +20,8 @@ const mockBatch = {
 /** Holder assigned in beforeEach — constructing a Subject at module scope
  *  reads the rxjs import before it initializes under jest.mock hoisting. */
 const mockSnap = { subject: undefined as unknown as Subject<unknown> };
+/** Holder for the st-config/optionsEnabledSymbols doc watch (#1866). */
+const mockOptSnap = { subject: undefined as unknown as Subject<unknown> };
 
 jest.mock('@angular/fire/firestore', () => ({
   Firestore: class {},
@@ -31,6 +33,7 @@ jest.mock('@angular/fire/firestore', () => ({
   getDoc: jest.fn(() => Promise.resolve({ exists: () => false, data: () => undefined })),
   getDocs: jest.fn(),
   collectionSnapshots: jest.fn(() => mockSnap.subject.asObservable()),
+  docSnapshots: jest.fn(() => mockOptSnap.subject.asObservable()),
   query: jest.fn((...args: unknown[]) => ({ args })),
   where: jest.fn(),
   writeBatch: jest.fn(() => mockBatch),
@@ -45,7 +48,7 @@ jest.mock('@angular/fire/auth', () => ({
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { firstValueFrom, of, Subject } from 'rxjs';
-import { Firestore, setDoc, updateDoc, getDoc, getDocs, deleteDoc, writeBatch } from '@angular/fire/firestore';
+import { Firestore, setDoc, updateDoc, getDoc, getDocs, deleteDoc, writeBatch, doc, docSnapshots } from '@angular/fire/firestore';
 import { Auth } from '@angular/fire/auth';
 import { SymbolListService } from './symbol-list.service';
 import { SYSTEM_LIST_DEFS, type SymbolListDef } from '../common/symbol-list-defs';
@@ -66,6 +69,7 @@ function registryDoc(key: string, over: Record<string, unknown> = {}) {
 
 function setupService(): SymbolListService {
   mockSnap.subject = new Subject<unknown>();
+  mockOptSnap.subject = new Subject<unknown>();
   jest.clearAllMocks();
   // clearAllMocks doesn't reset implementations — restore getDoc's default.
   (getDoc as jest.Mock).mockImplementation(() =>
@@ -498,6 +502,65 @@ describe('SymbolListService user-list CRUD', () => {
   });
 });
 
+// =============================================================================
+// watchOptionsEnabledSymbols$ — st-config/optionsEnabledSymbols mirror (#1866)
+// =============================================================================
 
+describe('SymbolListService.watchOptionsEnabledSymbols$', () => {
+  let service: SymbolListService;
 
+  beforeEach(() => {
+    service = setupService();
+  });
 
+  function optEmit(snap: { exists: () => boolean; data: () => unknown }): void {
+    mockOptSnap.subject.next(snap);
+  }
+
+  it('reads the singleton doc path st-config/optionsEnabledSymbols', () => {
+    const sub = service.watchOptionsEnabledSymbols$().subscribe();
+
+    expect(doc).toHaveBeenCalledWith(expect.anything(), 'st-config/optionsEnabledSymbols');
+    expect(docSnapshots).toHaveBeenCalledWith({ path: 'st-config/optionsEnabledSymbols' });
+    sub.unsubscribe();
+  });
+
+  it('emits the symbols array from the singleton doc', async () => {
+    const emissions: string[][] = [];
+    const sub = service.watchOptionsEnabledSymbols$().subscribe((s) => emissions.push(s));
+
+    optEmit({ exists: () => true, data: () => ({ symbols: ['AAPL', 'MSFT'], source: 'sa-reconcile' }) });
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(emissions).toEqual([['AAPL', 'MSFT']]);
+    sub.unsubscribe();
+  });
+
+  it('missing doc emits [] — a never-synced mirror is an empty set, not an error', async () => {
+    const emissions: string[][] = [];
+    const sub = service.watchOptionsEnabledSymbols$().subscribe((s) => emissions.push(s));
+
+    optEmit({ exists: () => false, data: () => undefined });
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(emissions).toEqual([[]]);
+    sub.unsubscribe();
+  });
+
+  it('an existing doc without symbols emits []', async () => {
+    const emissions: string[][] = [];
+    const sub = service.watchOptionsEnabledSymbols$().subscribe((s) => emissions.push(s));
+
+    optEmit({ exists: () => true, data: () => ({ updatedAt: '2026-12-09' }) });
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(emissions).toEqual([[]]);
+    sub.unsubscribe();
+  });
+
+  it('propagates stream errors', async () => {
+    const err$ = firstValueFrom(service.watchOptionsEnabledSymbols$());
+    mockOptSnap.subject.error(new Error('permission-denied'));
+    await expect(err$).rejects.toThrow('permission-denied');
+  });
+});

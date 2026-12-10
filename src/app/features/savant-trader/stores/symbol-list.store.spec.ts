@@ -48,6 +48,9 @@ import { isLiveListFilter, OPTIONS_ENABLED } from '../common/constants';
 // =============================================================================
 
 let watchSubject: Subject<SymbolListDef[]>;
+/** Live mirror emissions for the watchOptionsEnabledSymbols$ mock (#1866). */
+let optSubject: Subject<string[]>;
+
 
 function def(key: string, over: Partial<SymbolListDef> = {}): SymbolListDef {
   return {
@@ -67,6 +70,7 @@ interface Setup {
     renameList: jest.Mock;
     deleteList: jest.Mock;
     setListOrder: jest.Mock;
+    watchOptionsEnabledSymbols$: jest.Mock;
   };
   db: { getTrackedSymbols$: jest.Mock };
   snackBar: { open: jest.Mock };
@@ -74,8 +78,10 @@ interface Setup {
 
 function setup(tracked: string[] = []): Setup {
   watchSubject = new Subject<SymbolListDef[]>();
+  optSubject = new Subject<string[]>();
   const listService = {
     watchLists$: jest.fn(() => watchSubject.asObservable()),
+    watchOptionsEnabledSymbols$: jest.fn(() => optSubject.asObservable()),
     moveToList: jest.fn(() => of(undefined)),
     addToList: jest.fn(() => of(undefined)),
     removeFromList: jest.fn(() => of(undefined)),
@@ -416,6 +422,73 @@ describe('OPTIONS_ENABLED pseudo-filter vocabulary', () => {
     await emit([def('PRIMARY', { order: 0 }), def('my-picks', { order: 100, role: 'nonexclusive' })]);
 
     expect(listStore.activeListFilter()).toBe(OPTIONS_ENABLED);
+  });
+});
+
+// =============================================================================
+// optionsEnabledSymbols slice — live st-config/optionsEnabledSymbols watch (#1866)
+// =============================================================================
+
+describe('SymbolListStore optionsEnabledSymbols slice (#1866)', () => {
+  it('defaults idle + empty before any load', () => {
+    const { listStore } = setup();
+    expect(listStore.optionsEnabledStatus()).toBe('idle');
+    expect(listStore.optionsEnabledSymbols()).toEqual([]);
+  });
+
+  it('loadSymbolLists opens the mirror watch — an emission patches the slice + ready', async () => {
+    const { listStore, listService } = setup();
+    listStore.loadSymbolLists();
+    expect(listService.watchOptionsEnabledSymbols$).toHaveBeenCalledTimes(1);
+    expect(listStore.optionsEnabledStatus()).toBe('loading');
+
+    optSubject.next(['AAPL', 'MSFT']);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(listStore.optionsEnabledSymbols()).toEqual(['AAPL', 'MSFT']);
+    expect(listStore.optionsEnabledStatus()).toBe('ready');
+  });
+
+  it('a missing mirror doc emits [] — a never-synced mirror is an empty set, not an error', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    optSubject.next([]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(listStore.optionsEnabledSymbols()).toEqual([]);
+    expect(listStore.optionsEnabledStatus()).toBe('ready');
+  });
+
+  it('repeat loadSymbolLists calls do not reopen the watch (one per store lifetime)', async () => {
+    const { listStore, listService } = setup();
+    listStore.loadSymbolLists();
+    listStore.loadSymbolLists();
+
+    expect(listService.watchOptionsEnabledSymbols$).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stream error patches error + resets the guard so a retry re-opens', async () => {
+    const { listStore, listService, snackBar } = setup();
+    listStore.loadSymbolLists();
+    optSubject.error(new Error('permission-denied'));
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(listStore.optionsEnabledStatus()).toBe('error');
+    expect(snackBar.open).toHaveBeenCalledWith(
+      expect.stringContaining('options-enabled'),
+      'Dismiss',
+      expect.anything(),
+    );
+
+    // Retry re-subscribes through the public method — the errored subject
+    // is terminated, so a fresh stream stands in for the next call.
+    optSubject = new Subject<string[]>();
+    listStore.loadOptionsEnabledSymbols();
+    expect(listService.watchOptionsEnabledSymbols$).toHaveBeenCalledTimes(2);
+    optSubject.next(['AAPL']);
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(listStore.optionsEnabledStatus()).toBe('ready');
+    expect(listStore.optionsEnabledSymbols()).toEqual(['AAPL']);
   });
 });
 

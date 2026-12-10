@@ -25,6 +25,7 @@ import {
   query,
   where,
   writeBatch,
+  docSnapshots,
   Timestamp,
   serverTimestamp,
   DocumentData,
@@ -34,7 +35,12 @@ import { Observable } from 'rxjs';
 import { map, switchMap, take, concatMap } from 'rxjs/operators';
 
 import { requireUserId } from './firestore-helpers';
-import { ST_SYMBOL_LISTS_ROOT } from '@st/collections';
+import {
+  ST_SYMBOL_LISTS_ROOT,
+  ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC,
+  stConfigDocPath,
+  type StOptionsEnabledSymbolsDoc,
+} from '@st/collections';
 import {
   SymbolListDef,
   symbolListDocId,
@@ -96,6 +102,34 @@ export class SymbolListService {
         );
       }),
     );
+  }
+
+  /**
+   * Live stream of the SA options-enabled mirror — the
+   * `st-config/optionsEnabledSymbols` singleton's `symbols` array (#1831).
+   * A missing doc emits `[]` (a never-synced mirror is a legitimate empty
+   * set, not an error). No userId scoping — the doc is a shared read-model
+   * allow-listed by the st-config rules.
+   */
+  watchOptionsEnabledSymbols$(): Observable<string[]> {
+    return new Observable<string[]>((subscriber) => {
+      const sub = runInInjectionContext(this.injector, () => {
+        const ref = doc(
+          this.firestore,
+          stConfigDocPath(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC),
+        );
+        return docSnapshots(ref)
+          .pipe(
+            map((snap) =>
+              snap.exists()
+                ? ((snap.data() as StOptionsEnabledSymbolsDoc).symbols ?? [])
+                : [],
+            ),
+          )
+          .subscribe(subscriber);
+      });
+      return () => sub.unsubscribe();
+    });
   }
 
   /**

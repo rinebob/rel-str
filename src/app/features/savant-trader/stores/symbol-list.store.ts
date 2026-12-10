@@ -55,6 +55,12 @@ export interface SymbolListState extends SymbolProfilesState {
    *  membership-derived numbers (scanner filter/badges) must distinguish
    *  'loading' and 'error' from a legitimately-empty universe. */
   trackedStatus: 'idle' | 'loading' | 'ready' | 'error';
+  /** SA options-enabled mirror — the st-config/optionsEnabledSymbols
+   *  singleton's `symbols` array (#1831, Thread #1832). Readiness mirrors
+   *  trackedStatus: 'error' means the watch failed, 'ready' an emission
+   *  landed (possibly the legitimately-empty never-synced set). */
+  optionsEnabledSymbols: string[];
+  optionsEnabledStatus: 'idle' | 'loading' | 'ready' | 'error';
 }
 
 const initialState: SymbolListState = {
@@ -63,6 +69,8 @@ const initialState: SymbolListState = {
   activeListFilter: SYSTEM_LIST_KEYS.PRIMARY,
   trackedSymbols: [],
   trackedStatus: 'idle',
+  optionsEnabledSymbols: [],
+  optionsEnabledStatus: 'idle',
   ...symbolProfilesInitialState,
 };
 
@@ -161,6 +169,8 @@ export const SymbolListStore = signalStore(
     /** One live list subscription per store lifetime; resets on error so a
      *  retry call re-opens it. */
     let listsWatched = false;
+    /** Same dedupe for the optionsEnabled mirror watch (#1866). */
+    let optionsEnabledWatched = false;
     /**
      * Serializes list writes — moveToList is a read-then-batch; two rapid
      * toggles could otherwise interleave reads before the first commit and
@@ -168,6 +178,42 @@ export const SymbolListStore = signalStore(
      * observe the previous one.
      */
     let writeQueue: Promise<void> = Promise.resolve();
+
+    /**
+     * Open the st-config/optionsEnabledSymbols watch — one subscription
+     * per store lifetime; each emission patches the slice + 'ready', an
+     * error patches 'error' and resets the guard so a retry re-opens.
+     */
+    function openOptionsEnabledWatch(): void {
+      if (optionsEnabledWatched) return;
+      optionsEnabledWatched = true;
+      patchState(state, { optionsEnabledStatus: 'loading' });
+
+      listService
+        .watchOptionsEnabledSymbols$()
+        .pipe(takeUntilDestroyed(destroyRef))
+        .subscribe({
+          next: (symbols) =>
+            patchState(state, {
+              optionsEnabledSymbols: symbols,
+              optionsEnabledStatus: 'ready',
+            }),
+          error: (err: unknown) => {
+            optionsEnabledWatched = false;
+            console.error(
+              '[SymbolListStore] watchOptionsEnabledSymbols$ failed',
+              err,
+            );
+            patchState(state, { optionsEnabledStatus: 'error' });
+            snackBar.open(
+              'Failed to load options-enabled symbols',
+              'Dismiss',
+              { duration: 5000 },
+            );
+          },
+        });
+    }
+
     /**
      * Enqueue a mutation; failures snackbar and the next snapshot reverts.
      * Resolves the write's result (e.g. createList's generated key) —
@@ -199,6 +245,12 @@ export const SymbolListStore = signalStore(
       listsWatched = true;
       patchState(state, { symbolListsLoading: true });
 
+
+      // The OPTIONS_ENABLED pseudo-filter resolves against the live
+      // mirror — open its watch here so every list-filter surface gets the
+      // slice without a separate call site (#1866).
+      openOptionsEnabledWatch();
+
       listService.watchLists$().pipe(takeUntilDestroyed(destroyRef)).subscribe({
         next: (defs) => {
           const live = isLiveListFilter(state.activeListFilter(), (key) =>
@@ -217,6 +269,13 @@ export const SymbolListStore = signalStore(
           snackBar.open('Failed to load symbol lists', 'Dismiss', { duration: 5000 });
         },
       });
+    },
+
+    /** Open the optionsEnabled mirror watch — no-op once live; retries
+     *  after an 'error'. `loadSymbolLists` already calls this; the method
+     *  exists for surfaces that want the slice without the catalog. */
+    loadOptionsEnabledSymbols(): void {
+      openOptionsEnabledWatch();
     },
 
     /** Set the active list filter for the grouped review. */

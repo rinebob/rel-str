@@ -29,6 +29,7 @@ function setupProfiles(profiles: StSymbolProfile[] = [], getAllSymbols?: jest.Mo
   const signalService = { getAllSymbols: getAllSymbols ?? jest.fn(() => of(profiles)) };
   const listService = {
     loadAllLists: jest.fn(() => of([])),
+    watchOptionsEnabledSymbols$: jest.fn(() => of([])),
     moveToList: jest.fn(() => of(undefined)),
     addToList: jest.fn(() => of(undefined)),
     removeFromList: jest.fn(() => of(undefined)),

@@ -109,6 +109,7 @@ function setupNav(
   };
   const listService = {
     watchLists$: jest.fn(() => watchSubject.asObservable()),
+    watchOptionsEnabledSymbols$: jest.fn(() => of([])),
     moveToList: jest.fn(() => of(undefined)),
     addToList: jest.fn(() => of(undefined)),
     removeFromList: jest.fn(() => of(undefined)),
