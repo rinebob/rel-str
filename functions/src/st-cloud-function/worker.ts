@@ -23,6 +23,7 @@ import { SymbolJobPayload } from '../common/st-shared-types';
 import { strategyRegistry } from './strategies/strategy-registry';
 import type { StrategyInput, StrategyOutput, StrategyAdapter } from './strategies/strategy-registry';
 import { StrategyId } from './strategies/base-strategy';
+import { computeZoneWindowStatuses, writeZoneWindowStatuses } from './zone-window-status';
 
 // Default strategy if none specified on the run document
 const DEFAULT_STRATEGY = StrategyId.ST_TREND_RIDER;
@@ -130,6 +131,19 @@ export const stProcessSymbol = onTaskDispatched<SymbolJobPayload>(
         results,
         barStatusByTimeframe,
       );
+
+      // 7.5 Zone-window statuses — the per-symbol state the FE derives its
+      //    "Zone window" virtual lists from. Independent of fired signals:
+      //    every symbol has a window state even on a no-signal night.
+      //    Warn-only — a stale status must not fail the job.
+      try {
+        const zoneWindowStatuses = computeZoneWindowStatuses(dailyBars, weeklyBars, monthlyBars);
+        await writeZoneWindowStatuses(symbol, zoneWindowStatuses);
+      } catch (zwErr: any) {
+        logger.warn('st_worker_zone_window_failed', {
+          runId, symbol, error: zwErr?.message,
+        });
+      }
 
       // 8. Mark job complete
       await progress.markComplete('SUCCESS', opportunityCount > 0, undefined, opportunityCount);

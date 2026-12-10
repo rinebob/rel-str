@@ -556,6 +556,38 @@ function generateHtfWindowData(
   return result;
 }
 
+/** Zone-window status vocabulary — the sign of the HTF zone V2 the chart
+ *  dots encode: >0 long window open, <0 short window open, 0 neutral. */
+export type ZoneWindowStatus = 'long' | 'short' | 'neutral';
+
+export interface ZoneWindowPoint {
+  status: ZoneWindowStatus;
+  /** The HTF bar date whose zoneV2 produced the status. */
+  barDate: string;
+}
+
+/**
+ * Latest HTF zone-window status as of a given LTF date — the same mapping
+ * `generateHtfWindowData` applies (most recent HTF bar with a finite zoneV2
+ * at or before the date), reduced to its status. Returns null when no HTF
+ * bar qualifies (insufficient history or no zone values).
+ */
+export function latestHtfWindowStatus(
+  htfData: IndicatorIntervalData,
+  asOfDate: string,
+): ZoneWindowPoint | null {
+  let winner: ZoneWindowPoint | null = null;
+  for (const p of htfData) {
+    if (p.d > asOfDate) break;
+    if (p.zoneV2 === null || !Number.isFinite(p.zoneV2)) continue;
+    winner = {
+      status: p.zoneV2 > 0 ? 'long' : p.zoneV2 < 0 ? 'short' : 'neutral',
+      barDate: p.d,
+    };
+  }
+  return winner;
+}
+
 /** Detect + partition one interval's zone signals (V1+V2), write its signals
  *  list (emitted only), its {emitted,suppressed} dotMarkers, and its HTF
  *  window dots. `htfKey` names the higher timeframe feeding the windows. */

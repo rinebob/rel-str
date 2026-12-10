@@ -186,6 +186,13 @@ export interface StSymbol {
   // Denormalized signal gate fields (written by worker on each signal)
   lastDailySignalDate?: string;   // YYYY-MM-DD
   lastWeeklySignalDate?: string;  // YYYY-MM-DD
+  // Zone-window statuses (written by worker every run — sign of latest HTF
+  // zoneV2; the FE derives "Zone window" virtual lists from these fields)
+  weeklyZoneWindow?: 'long' | 'short' | 'neutral';
+  weeklyZoneWindowBarDate?: string;  // YYYY-MM-DD — the weekly bar supplying the status
+  monthlyZoneWindow?: 'long' | 'short' | 'neutral';
+  monthlyZoneWindowBarDate?: string; // YYYY-MM-DD — the monthly bar supplying the status
+  zoneWindowComputedAt?: Timestamp | FieldValue;
   // Company overview (written by stOverviewSyncSymbol, Phase 1)
   name?: string;
   sector?: string;
@@ -247,5 +254,7 @@ export interface StSymbolProfile extends Omit<StOverviewFields, 'marketCapTier'>
   lastWeeklySignalDate?: string;
   lastDailySignalDirection?: string;
   lastWeeklySignalDirection?: string;
+  weeklyZoneWindow?: 'long' | 'short' | 'neutral';
+  monthlyZoneWindow?: 'long' | 'short' | 'neutral';
   marketCapTier?: string;
 }

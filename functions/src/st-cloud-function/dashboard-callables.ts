@@ -125,6 +125,8 @@ export async function handleStGetSymbolsWithSignals(
         lastWeeklySignalDate: d.lastWeeklySignalDate,
         lastDailySignalDirection: d.lastDailySignalDirection,
         lastWeeklySignalDirection: d.lastWeeklySignalDirection,
+        weeklyZoneWindow: d.weeklyZoneWindow,
+        monthlyZoneWindow: d.monthlyZoneWindow,
         name: d.name,
         sector: d.sector,
         industry: d.industry,
