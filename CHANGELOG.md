@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-10]
+
+### Added
+- [Signal Analytics] 1900-1920_BE-IMPL-BACKTEST: histogram universe resolution + attr join + dedupe (Thread #1901, Blueprint #1917) — `resolveUniverse` (st-symbol-lists `{uid}_{KEY}` PRIMARY/SECONDARY + `st-config/optionsEnabledSymbols` → deduped `symbol→lists[]` map + counts, deterministic first-uid + multi-doc warn), `joinSymbolAttrs` (st-symbols sector/industry/marketCapTier, UNCLASSIFIED per missing field/doc, `lists[]` carried), `dedupeSignals` ((sym,date,dir) collapse across merged V1+V2) — narrow `HistogramDb` structural seam; 6/6 specs; `@st/histogram-*` jest mapper lines (hunk-scoped)
+- [Signal Analytics] 1900-1920_BE-CHORE-BACKTEST: verify script `backtest-signal-histogram-1920-universe` — live prod reads (resolveUniverse 215/81/130→349 + lists[] invariants, joinSymbolAttrs slice + planted miss→UNCLASSIFIED, dedupe invariant; ADC, read-only) + task guide + README/run-all registration
+- [Signal Analytics] 1900-1920_DOCS-BACKTEST: Task #1920 docs — CODE-REVIEW (PASS — 2 passes, 2 scope-suppressed nits, AC4 cwd deviation recorded), UAT (Complete, QA #1927 — S1–S3 green), IMPL/TEST-BE verify-relay corrected to repo-root jest invocation + changelog
+
+### Fixed
+- [Signal Analytics] 1900-1919_SHARED-CHORE-BACKTEST: drop unused `SignalHistogramRow` import in `backtest-signal-histogram-1919-aggregate.ts` (flagged by `tsc --noEmit`)
+
 ## [2026-12-09]
 
 ### Added

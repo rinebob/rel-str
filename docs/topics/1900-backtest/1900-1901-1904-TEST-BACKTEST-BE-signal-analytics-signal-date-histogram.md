@@ -9,7 +9,7 @@
 **Type:** TEST  
 **Status:** Draft  
 **Created:** 2026-12-09  
-**Last Updated:** 2026-12-09  
+**Last Updated:** 2026-12-10  
 
 # Test Plan — BE: Signal Date Histogram Generator
 
@@ -62,8 +62,8 @@ BE area — the generator script and its universe-resolution/attr-join/dedupe he
 ## Verify relay
 
 ```powershell
+npx jest functions/scripts/analysis/signal-histogram-universe.spec.ts   # jest runs from repo root (root jest.config.js)
 cd functions
-npx jest scripts/analysis/signal-histogram-universe.spec.ts
 npx tsx scripts/analysis/signal-histogram-generate.ts    # SYMBOLS=SPY,QQQ slice first
 # then full run; validate output parses:
 node -e "const a=require('../src/assets/data/signal-histogram.json'); console.log(a.signals.length, Object.keys(a.symbols).length)"

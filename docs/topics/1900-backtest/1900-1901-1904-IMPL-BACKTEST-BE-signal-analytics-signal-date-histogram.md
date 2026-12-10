@@ -9,7 +9,7 @@
 **Type:** IMPL  
 **Status:** Draft  
 **Created:** 2026-12-09  
-**Last Updated:** 2026-12-09  
+**Last Updated:** 2026-12-10  
 
 # Implementation Plan — BE: Signal Date Histogram Generator
 
@@ -100,8 +100,8 @@ Writes `SignalHistogramArtifact` (SHARED) to `src/assets/data/signal-histogram.j
 ## Verify relay
 
 ```powershell
+npx jest functions/scripts/analysis/signal-histogram-universe.spec.ts   # jest runs from repo root (root jest.config.js)
 cd functions
-npx jest scripts/analysis/signal-histogram-universe.spec.ts
 npx tsx scripts/analysis/signal-histogram-generate.ts   # SYMBOLS=SPY,QQQ,AAPL first
 ```
 
