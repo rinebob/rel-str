@@ -41,7 +41,7 @@ export enum PartnerEndpointPath {
   LIST_CONTRACTS_V2 = 'partnerListContractsV2',
   CONTRACT_CATALOG_V2 = 'partnerContractCatalogV2',
   CONTRACT_AVAILABILITY_V1 = 'partnerContractAvailabilityV1',
-  SPREAD_TIME_SERIES = 'partnerSpreadTimeSeries',
+  SPREAD_TIME_SERIES_BATCH = 'partnerSpreadTimeSeriesBatch',
   REALTIME_OPTIONS = 'partnerRealtimeOptions',
   IV_METRICS_V2 = 'partnerIvMetricsV2',
   IV_RANK_V2 = 'partnerIvRankV2',
