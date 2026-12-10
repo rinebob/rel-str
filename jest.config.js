@@ -64,6 +64,8 @@ module.exports = {
     '^@st/position-groups$': '<rootDir>/shared/st-position-groups.ts',
     '^@st/strategy-instances$': '<rootDir>/shared/st-strategy-instances.ts',
     '^@st/scanner$': '<rootDir>/shared/scanner-contracts.ts',
+    '^@st/histogram-artifact$': '<rootDir>/shared/signal-histogram-artifact.ts',
+    '^@st/histogram-aggregate$': '<rootDir>/shared/signal-histogram-aggregate.ts',
     '^@screenshot-capture/contracts$': '<rootDir>/shared/screenshot-capture-contracts.ts',
     '^@screenshot-capture/utils$': '<rootDir>/shared/screenshot-capture-utils.ts',
     '^@flex-chart/theme$': '<rootDir>/shared/flex-chart-theme.ts',
