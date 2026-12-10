@@ -41,6 +41,7 @@ import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
 import { SignalService } from '../services/signal.service';
 import { SYSTEM_LIST_DEFS, type SymbolListDef } from '../common/symbol-list-defs';
 import type { SymbolListFilter } from '../common/constants';
+import { isLiveListFilter, OPTIONS_ENABLED } from '../common/constants';
 
 // =============================================================================
 // Fixtures
@@ -354,9 +355,10 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
-    expect(groups.map((g) => g.label)).toEqual(['Triage', 'My lists']);
+    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'My lists']);
     expect(groups[0].options.map((o) => o.value)).toEqual(['PRIMARY', 'NO_MEMBERSHIP']);
-    expect(groups[1].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
+    expect(groups[1].options.map((o) => o.value)).toEqual(['OPTIONS_ENABLED']);
+    expect(groups[2].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
   });
 
   it('omits My lists when no nonexclusive defs exist; hidden defs are excluded', async () => {
@@ -368,7 +370,16 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
-    expect(groups.map((g) => g.label)).toEqual(['Triage']);
+    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe']);
+  });
+
+  it('Universe group carries exactly the Options enabled option — always present regardless of mirror contents', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0 })]);
+
+    const universe = listStore.filterOptionGroups().find((g) => g.label === 'Universe');
+    expect(universe?.options).toEqual([{ value: OPTIONS_ENABLED, label: 'Options enabled' }]);
   });
 
   it('falls back to ALL when the active user-list key disappears from a live snapshot', async () => {
@@ -384,6 +395,27 @@ describe('SymbolListStore.filterOptionGroups', () => {
     await emit([def('PRIMARY', { order: 0 })]);
 
     expect(listStore.activeListFilter()).toBe('ALL');
+  });
+});
+
+// =============================================================================
+// OPTIONS_ENABLED pseudo-filter vocabulary (#1864)
+// =============================================================================
+
+describe('OPTIONS_ENABLED pseudo-filter vocabulary', () => {
+  it('isLiveListFilter accepts OPTIONS_ENABLED as always-valid', () => {
+    expect(isLiveListFilter(OPTIONS_ENABLED, () => false)).toBe(true);
+  });
+
+  it('a persisted OPTIONS_ENABLED selection survives a live snapshot without the key — never flushes to ALL', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0 })]);
+    listStore.setActiveListFilter(OPTIONS_ENABLED);
+
+    await emit([def('PRIMARY', { order: 0 }), def('my-picks', { order: 100, role: 'nonexclusive' })]);
+
+    expect(listStore.activeListFilter()).toBe(OPTIONS_ENABLED);
   });
 });
 

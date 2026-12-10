@@ -22,16 +22,25 @@ export { SignalDirection };
 export const NO_MEMBERSHIP = 'NO_MEMBERSHIP';
 
 /**
- * True when a list-filter value resolves against the live catalog — 'ALL'
- * and NO_MEMBERSHIP are always valid; any other value must be a current
- * list key. Surfaces use this to fall back to their show-everything anchor
- * when a stored filter references a deleted list.
+ * Filter value for the "Options enabled" pseudo-filter — symbols mirrored
+ * from SA's options-enabled set (#1831). Membership resolves against the
+ * `st-config/optionsEnabledSymbols` singleton, not a st-symbol-lists doc —
+ * the key is pseudo like NO_MEMBERSHIP and must never flush to 'ALL' even
+ * when the mirror is empty or not yet synced.
+ */
+export const OPTIONS_ENABLED = 'OPTIONS_ENABLED';
+
+/**
+ * True when a list-filter value resolves against the live catalog — 'ALL',
+ * NO_MEMBERSHIP, and OPTIONS_ENABLED are always valid; any other value
+ * must be a current list key. Surfaces use this to fall back to their
+ * show-everything anchor when a stored filter references a deleted list.
  */
 export function isLiveListFilter(
   filter: string,
   hasListKey: (key: string) => boolean,
 ): boolean {
-  return filter === 'ALL' || filter === NO_MEMBERSHIP || hasListKey(filter);
+  return filter === 'ALL' || filter === NO_MEMBERSHIP || filter === OPTIONS_ENABLED || hasListKey(filter);
 }
 
 /**

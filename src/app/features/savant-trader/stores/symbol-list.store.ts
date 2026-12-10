@@ -31,7 +31,7 @@ import { map } from 'rxjs/operators';
 import { SymbolListService } from '../services/symbol-list.service';
 import { SignalService } from '../services/signal.service';
 import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
-import { isLiveListFilter, NO_MEMBERSHIP, type SymbolListFilter } from '../common/constants';
+import { isLiveListFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, type SymbolListFilter } from '../common/constants';
 import type { RhSelectOption, RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import { SymbolListDef, SYSTEM_LIST_KEYS } from '../common/symbol-list-defs';
 import { normalizeTrackedSymbols } from '../utils/utils';
@@ -126,6 +126,10 @@ export const SymbolListStore = signalStore(
       const myLists = visible.filter((d) => d.role === 'nonexclusive').map(toOption);
       return [
         { label: 'Triage', options: triage },
+        // Universe group — pseudo-filters over st-symbols flags, not list
+        // membership (#1831). Always present: an empty mirror just filters
+        // to an empty list, it never hides the option.
+        { label: 'Universe', options: [{ value: OPTIONS_ENABLED, label: 'Options enabled' }] },
         ...(myLists.length
           ? [{ label: 'My lists', options: myLists } satisfies RhSelectOptionGroup<SymbolListFilter>]
           : []),
