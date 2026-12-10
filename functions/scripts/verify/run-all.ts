@@ -97,6 +97,7 @@ const scripts = [
   'options-enabled-sync-fromsa-1867.ts',
   'zone-window-status-1909.ts',
   'backtest-signal-histogram-1919-aggregate.ts',
+  'backtest-signal-histogram-1920-universe.ts',
   'multi-leg-spread-1887-callable.ts',
 ];
 
