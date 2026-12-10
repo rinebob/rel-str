@@ -24,7 +24,6 @@ import {
 } from '@st/histogram-artifact';
 import type {
   SignalHistogramArtifact,
-  SignalHistogramRow,
 } from '@st/histogram-artifact';
 import { aggregateSignalRows } from '@st/histogram-aggregate';
 
