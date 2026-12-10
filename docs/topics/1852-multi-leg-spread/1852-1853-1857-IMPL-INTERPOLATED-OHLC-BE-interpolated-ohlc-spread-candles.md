@@ -7,7 +7,7 @@
 **Topic Parent:** #1852  
 **Domain:** MULTI-LEG-SPREAD  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-08  
 **Last Updated:** 2026-12-08  
 
@@ -33,7 +33,7 @@ functions/src/index.ts                  — modified: export getSpreadTimeSeries
 functions/src/spread-run-orchestrator.ts — DELETED
 functions/src/spread-run-worker.ts      — DELETED
 functions/src/spread-run-model.ts       — DELETED
-functions/src/*.spec.ts                 — NEW/updated callable spec
+tests/functions/spread-*.test.ts       — node:test callable + proxy specs (BE convention; no spec.ts under functions/)
 firestore.rules                         — modified: delete `match /spread-runs/{runId}` and `match /spread-lists/{listId}` blocks (+ any spread-jobs sub-match)
 firestore.indexes.json                  — verify: remove any spread-runs/spread-lists indexes
 ```
@@ -48,15 +48,15 @@ SPREAD_TIME_SERIES_BATCH = 'partnerSpreadTimeSeriesBatch',
 
 ### 2. `functions/src/spread-proxy.ts` — `callPartnerSpreadTimeSeriesBatch` (modified)
 
-Replace `callPartnerSpreadTimeSeries` — same `generateIdTokenWithEmail` + `fetchWithRetry` skeleton, `POST` to `${PARTNER_AUDIENCE}/partnerSpreadTimeSeriesBatch`, body `JSON.stringify(req)` where `req: SpreadTimeSeriesBatchRequest` with null-stripped optionals (same cleaning loop). Returns `SpreadTimeSeriesBatchResponse`; `!resp.ok` → `PartnerHttpError(errorText, resp.status)` unchanged. Keep per-call logging identical in spirit (`spread-count`, `succeeded`, `failed`).
+Replace `callPartnerSpreadTimeSeries` — same `generateIdTokenWithEmail` + `fetchWithRetry` skeleton, `POST` to `${PARTNER_AUDIENCE}/partnerSpreadTimeSeriesBatch`, body `JSON.stringify(req)` where `req: SpreadBatchRequest` with null-stripped optionals (same cleaning loop). Returns `SpreadBatchResponse`; `!resp.ok` → `PartnerHttpError(errorText, resp.status)` unchanged. Keep per-call logging identical in spirit (`spread-count`, `succeeded`, `failed`).
 
 ### 3. `functions/src/spread.callables.ts` — `getSpreadTimeSeriesBatch` (new)
 
 ```ts
 export const getSpreadTimeSeriesBatch = onCall(
   { region: 'us-central1', cors: ST_ALLOWED_ORIGINS },
-  async (req): Promise<SpreadTimeSeriesBatchResponse> => {
-    const { spreads, startDate, endDate } = (req.data || {}) as SpreadTimeSeriesBatchRequest;
+  async (req): Promise<SpreadBatchResponse> => {
+    const { spreads, startDate, endDate } = (req.data || {}) as SpreadBatchRequest;
     // validate: non-empty array, ≤200, each {spreadType ∈ 4 named, symbol, legs[] ≥2}
     // → callPartnerSpreadTimeSeriesBatch → return verbatim
     // PartnerHttpError → partnerHttpErrorToCallableCode + HttpsError (catalog pattern)
@@ -75,7 +75,7 @@ Validation is shape-level only (array bounds, required fields present, named spr
 
 ## Contracts
 
-`getSpreadTimeSeriesBatch` wire shape = `SpreadTimeSeriesBatchRequest` → `SpreadTimeSeriesBatchResponse` verbatim (SHARED blueprint). No Firestore doc shapes — the callable is stateless.
+`getSpreadTimeSeriesBatch` wire shape = `SpreadBatchRequest` → `SpreadBatchResponse` verbatim (SHARED blueprint). No Firestore doc shapes — the callable is stateless.
 
 ## Decisions
 
