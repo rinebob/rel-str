@@ -462,6 +462,11 @@ _Avoid_: observation (that's raw inputs), ledger entry
 The upstream-owned set of symbols ST's data pipeline syncs and scans — ~925 names fetched via `partnerListTrackedSymbolsV2` and cached at `app/trackedSymbolsCache`. Read-only from ST; membership changes happen upstream (adds arrive via `partner-symbol-added` Pub/Sub → backfill → `rh-agent-symbols` enable). Distinct from user symbol lists, which are locally writable triage buckets layered on top.
 _Avoid_: watchlist, symbol list, tracked list (ambiguous without "universe")
 
+## Zone Window Status
+
+The sign of a symbol's most recent higher-timeframe `zoneV2` value — `long` (> 0), `short` (< 0), or `neutral` (= 0) — mirroring what the zone-window indicators plot on the chart (green dot = long window open, red = short, both = neutral). Persisted per symbol on `st-symbols/{SYM}` as `weeklyZoneWindow` / `monthlyZoneWindow` (+ `*BarDate`, `zoneWindowComputedAt`), stamped by `stProcessSymbol` on every worker run. Surfaced to users as derived `zw:{tf}-{status}` filter keys in the list-picker — pseudo-lists like `OPTIONS_ENABLED`: an attribute of the universe, not a Symbol List (no per-user doc, no membership to toggle). `barDate` records which HTF bar produced the status — it is always "as of the last worker run".
+_Avoid_: zone window state (ambiguous with the on-chart window open/close rendering), zone list (collides with Symbol List vocabulary)
+
 ## Untracked Symbol
 
 A symbol returned by a scan (or entered manually) that is absent from the Tracked Symbol Universe — the scanner badges it "new". Untracked symbols have no synced `symbol-data` bars and no list memberships; they can still be filed into triage lists (membership ≠ tracking — universe enrollment stays upstream, ADR-011) and chart via on-demand RH historicals.

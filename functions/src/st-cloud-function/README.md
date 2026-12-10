@@ -55,6 +55,7 @@ stTriggerDaily (manual) / SDS consumer dispatch (automatic)
 | `callables.ts` | `stManualRun` | HTTPS callable for dashboard "Run Now" button |
 | `dashboard-callables.ts` | `stGetStatus`, `stGetRunHistory`, `stGetSymbolsWithSignals` | Dashboard status, run history, and grouped-review symbol query |
 | `signal-date-writer.ts` | `SignalDateWriter` | Persists canonical `st-signals` occurrence docs + `st-symbols` gate fields (#984; legacy subcollection writes retired #1019) |
+| `zone-window-status.ts` | `computeZoneWindowStatuses`, `writeZoneWindowStatuses` | Per-symbol weekly/monthly zone-window status (sign of latest HTF zoneV2) merged onto `st-symbols` each worker run — feeds the FE "Zone window" virtual lists |
 | `overview-sync-orchestrator.ts` / `overview-sync-worker.ts` | `stOverviewSync`, `stOverviewSyncSymbol` | Enqueues company-overview backfill tasks |
 | `seed-admin.ts` | `clearStSymbolsAdmin`, `seedAllSymbolsFromPartner` | Symbol list management |
 | `strategies/` | `base-strategy`, `signal-detection`, `st-trend-rider.strategy` | Strategy adapter, signal state machine, and concrete trend-rider strategy |
@@ -63,7 +64,7 @@ stTriggerDaily (manual) / SDS consumer dispatch (automatic)
 
 | Collection | Doc ID | Purpose |
 |-----------|--------|---------|
-| `st-symbols` | `{symbol}` | Monitored symbols with `enabled`, overview, and last-signal fields (#1159 — canonical) |
+| `st-symbols` | `{symbol}` | Monitored symbols with `enabled`, overview, last-signal, and zone-window fields (#1159 — canonical) |
 | ~~`savant-trader/data/symbols/{symbol}/run-ids`~~ | `{runId}` | ~~Per-run signal entries~~ retired in #1019 — superseded by `runIds[]` on st-signals |
 | ~~`savant-trader/data/symbols/{symbol}/signal-history`~~ | `{barDate}` | ~~EOD signal entries~~ retired in #1019 — superseded by st-signals |
 | `st-signals` | `{SYM}_{barDate}_{signalType}` | Canonical signal occurrence docs (#984) — sole signal record since #1019 |

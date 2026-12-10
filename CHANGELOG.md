@@ -17,6 +17,10 @@
 - [Signal Analytics] 1900-1902_CHORE-BACKTEST: `functions/scripts/analysis/zone-signal-date-histogram.ts` — the st-signals barDate clustering scan whose CSV output seeded this Thread's idea (14,849 docs, top dates ~150–245 signals/day, 100% LONG)
 - [Signal Analytics] 1900-1919_DOCS-BACKTEST: Thread #1901 docs — PRD (Approved), IMPL×3 + TEST×3 (SHARED pair Complete), CODE-REVIEW (PASS — 2 passes, 2 nits fixed in-review), UAT (Complete, QA #1926 — S1–S3 green) + changelog
 
+- [Zone Window Status Tracker] 1896-1909_BE-IMPL-SAVANT-TRADER: zone-window status persistence (Thread #1897, Blueprint #1907) — `zone-window-status.ts` module: `computeZoneWindowStatuses` (weekly anchored on last daily bar, monthly on last weekly — the indicators' LTF mapping) via new `latestHtfWindowStatus` in indicator-computation.ts (sign of latest HTF zoneV2 ≤ as-of date; `ZoneWindowStatus`/`ZoneWindowPoint` types); warn-only worker step 7.5 (every symbol, fired signals or not) merge-writing `weeklyZoneWindow`, `monthlyZoneWindow`, `*BarDate`, `zoneWindowComputedAt` to `st-symbols/{symbol}` (null status leaves prior field); `assertProdWritesAllowed` on the ambient dep seam; `StSymbol`/`StSymbolProfile` fields + dashboard-callables mapping; 10/10 node:test
+- [Zone Window Status Tracker] 1896-1909_BE-CHORE-SAVANT-TRADER: verify script `zone-window-status-1909` — dep-seam self-test (FAIL-loud), real SPY `getCachedBarsFromSymbolData` → real `computeIndicatorInterval` statuses, post-deploy `st-symbols` stamped-doc coverage probe (read-only; WARNs pre-deploy) + task guide + README/run-all registration
+- [Zone Window Status Tracker] 1896-1909_DOCS-SAVANT-TRADER: Thread #1897 docs — PRD (Approved — weekly long/short dropdown scope; monthly+neutral persisted-but-unsurfaced), IMPL-BE + TEST-BE (Complete), CODE-REVIEW (PASS — 2 passes, 0 critical/major, 1 minor + 2 nits; axes run in-context, subagent backend unavailable), UAT (Complete, QA #1912 — S1–S6 green incl. live backfill `2026-12-09_wed_232053_manual`, 920/927 stamped) + CONTEXT `Zone Window Status` term + changelog
+
 ## [2026-12-08]
 
 
