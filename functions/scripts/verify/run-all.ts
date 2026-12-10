@@ -95,6 +95,7 @@ const scripts = [
   'options-enabled-symbols-rules-1863.ts',
   'options-enabled-sync-1865.ts',
   'options-enabled-sync-fromsa-1867.ts',
+  'backtest-signal-histogram-1919-aggregate.ts',
   'multi-leg-spread-1887-callable.ts',
 ];
 

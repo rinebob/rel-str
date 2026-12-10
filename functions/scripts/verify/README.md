@@ -105,6 +105,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1863 | `options-enabled-symbols-rules-1863.ts` | `st-config` read allow-list += `optionsEnabledSymbols` — docId list membership in `allow read`, siblings retained, `rhCredentialCanary` admission modes kept distinct, per-user fallthrough preserved (instant, read-only, no env) | [options-enabled-symbols-rules-1863.md](options-enabled-symbols-rules-1863.md) |
 | #1865 | `options-enabled-sync-1865.ts` | sync-writer seam + real-CLI DRY_RUN — `computeWritePlan`/`parseModeArgs` self-test (FAIL-loud), then add/remove DRY_RUN against prod (ghost skipped, report shape, zero writes) + `--from-sa` live reconcile leg (needs ADC + SA env, read-only) | [options-enabled-sync-1865.md](options-enabled-sync-1865.md) |
 | #1867 | `options-enabled-sync-fromsa-1867.ts` | `--from-sa` reconcile transport — `sourceForMode` provenance + reconcile-arm seam self-test (FAIL-loud), then a live `partnerListTrackedSymbolsV2?optionsEnabled=true` DRY_RUN with report-count invariants (needs ADC + SA env, read-only) | [options-enabled-sync-fromsa-1867.md](options-enabled-sync-fromsa-1867.md) |
+| #1919 | `backtest-signal-histogram-1919-aggregate.ts` | SHARED histogram artifact contract + `aggregateSignalRows` — constants, JSON round-trip, every filter dimension AND/OR, attr-miss→UNCLASSIFIED (no env, no ADC) | [backtest-signal-histogram-1919.md](backtest-signal-histogram-1919.md) |
 | #1887 | `multi-leg-spread-1887-callable.ts` | `getSpreadTimeSeriesBatch` callable + `partnerSpreadTimeSeriesBatch` proxy — fetch-stubbed transport seam (URL/verb/headers/body), 200/201 ceiling + member-shape validation, run-infra deletion greps; then a live 2-definition SA batch + nonsense-symbol per-item failure (needs ADC + SA env, read-only POSTs) | [multi-leg-spread-1887-callable.md](multi-leg-spread-1887-callable.md) |
 
 ## Order across tasks
@@ -180,6 +181,7 @@ npx tsx scripts/verify/{script-name}.ts
 76. **#1863** — `options-enabled-symbols-rules-1863.ts` (st-config read allow-list += optionsEnabledSymbols: docId list membership in `allow read`, status/autoPaper retained, rhCredentialCanary admission modes kept distinct, per-user fallthrough preserved; instant, read-only, no env)
 77. **#1865** — `options-enabled-sync-1865.ts` (sync-writer verification: seam self-test then real add/remove DRY_RUN vs prod — ghost skipped, report shape, zero writes — plus a live `--from-sa` reconcile leg; needs ADC + SA env, read-only)
 78. **#1867** — `options-enabled-sync-fromsa-1867.ts` (`--from-sa` transport: `sourceForMode` provenance + reconcile-arm seam self-test (FAIL-loud), then live `partnerListTrackedSymbolsV2?optionsEnabled=true` DRY_RUN with report-count invariants; needs ADC + SA env, read-only)
+80. **#1919** — `backtest-signal-histogram-1919-aggregate.ts` (SHARED contract + aggregate: artifact shape round-trip + all filter paths + attr-miss bucketing; no env, no ADC — pure shared-module run)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,
