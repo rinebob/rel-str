@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-11]
+
+### Added
+- [Zone Window Status Tracker] 1896-1910_FE-IMPL-SAVANT-TRADER: derived zw:* list options in the shared list-picker (Thread #1897, Blueprint #1908) — `ZoneWindowStatus` + `weeklyZoneWindow`/`monthlyZoneWindow`+`*BarDate` on StSymbolProfile + mapSymbolProfile; `ZONE_WINDOW_FILTERS` (`zw:w-long`/`zw:w-short` under "Zone window (W)") + `isZoneWindowFilter`/`zoneWindowFilterSpec`; `isLiveListFilter` treats zw:* as always-live; `symbolLists` derives membership from session-cached profiles (loadSymbolLists kicks loadProfiles); filterOptionGroups emits the group after My lists; chart-view 'ALL' union iterates real catalog defs (statused-but-unlisted never leaks); non-exclusive by construction — triage math untouched
+- [Zone Window Status Tracker] 1896-1910_DOCS-SAVANT-TRADER: Task #1910 docs — TEST-FE (Complete), CODE-REVIEW (PASS — axes inline, 0 critical/major, 1 minor: zw prefix-match liveness), UAT (Complete, QA #1931 — S1–S6 + refinement green; S4 rewritten mid-run: reload resets all filters, pre-existing app behavior) + changelog
+
 ## [2026-12-10]
 
 ### Added
