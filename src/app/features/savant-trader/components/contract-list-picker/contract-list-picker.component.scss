@@ -186,6 +186,18 @@
     color: var(--ds-on-accent-container);
   }
 
+  // Multi-leg marker (#1890) — flags that the checkbox selects the whole
+  // day's position; leg sub-rows render the repeat badge on leg 1 only.
+  .legs-badge {
+    margin-left: 6px;
+    padding: 1px 5px;
+    border-radius: 8px;
+    font-size: 0.7rem;
+    background: var(--ds-surface-raised);
+    color: var(--ds-on-surface);
+    border: 1px solid var(--ds-outline-variant);
+  }
+
   .no-selection-row td {
     opacity: 0.45;
     font-style: italic;

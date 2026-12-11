@@ -5,8 +5,9 @@
  * a provenance header, a rows tab (per-row checkboxes, toolbar ops —
  * all/none/invert/stride/random/range/filter — disabled no-selection
  * markers, ↻ repeat badges), and a lines preview that mirrors
- * `store.emittedLines()` exactly. Send calls `store.sendSelected()`,
- * forwards the lines through the page's `onSend` callback, and closes
+ * `store.emittedLines()` exactly. Send calls `store.sendSelectedEntries()`,
+ * forwards the `{entries, rejected}` result through the page's `onSend`
+ * callback, and closes
  * — the chart only plots once the dialog is out of the way (#1419).
  * The Chunks tab (#1363) sits between Rows and Lines — a stepper and
  * click-to-toggle timeline over the doc window, and add-chunk
@@ -20,9 +21,11 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 
+import { TradeSide } from '@common';
 import type { NoSelectionReason } from '@options-replay/contracts';
 import { DAYS, daysBetween } from '../../../shared/utils/date.util';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
+import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
 import { OptionGroupGeneratorStore } from '../../stores/option-group-generator.store';
 import {
   CHUNK_SIZE_OPTIONS,
@@ -47,9 +50,10 @@ interface TimelineTick {
 }
 
 /** Dialog-data contract — the page injects the emit callback Send
- *  forwards the plotted lines through. */
+ *  forwards the plotted `{entries, rejected}` through (#1890: the send
+ *  is entries-shaped — spreads can't serialize to `date,id` lines). */
 export interface ContractListPickerData {
-  onSend?: (lines: string[]) => void;
+  onSend?: (result: RowsToEntriesResult) => void;
 }
 
 @Component({
@@ -175,15 +179,15 @@ export class ContractListPickerComponent {
   ];
   readonly copied = signal(false);
 
-  /** Emit the selection, close, then hand the lines to the page —
+  /** Emit the selection, close, then hand the entries to the page —
    *  `onSend` runs the >50-confirm/load path and must open on a clean
    *  page, not nested inside this dialog; closing first also means a
    *  thrown send can't strand the picker open (#1419). */
   send(): void {
     if (!this.canSend()) return;
-    const lines = this.store.sendSelected();
+    const result = this.store.sendSelectedEntries();
     this.dialogRef.close();
-    this.data?.onSend?.(lines);
+    this.data?.onSend?.(result);
   }
 
   /** Chunk stepper — cursor navigation only, never emits (#1419). */
@@ -269,6 +273,11 @@ export class ContractListPickerComponent {
 
   dow(iso: string): string {
     return DAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+  }
+
+  /** BTO/STO tag on leg cells (stock legs name their side explicitly). */
+  sideLabel(side: TradeSide): string {
+    return side === TradeSide.SHORT ? 'STO' : 'BTO';
   }
 
   noSelectionLabel(reason?: NoSelectionReason): string {

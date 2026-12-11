@@ -8,7 +8,7 @@
  * The full picker over the page-scoped session store: provenance header,
  * rows tab (checkboxes, toolbar ops, no-selection markers, repeat badges),
  * and a lines preview that mirrors `store.emittedLines()` exactly. Send
- * emits through `store.sendSelected()` + the page's `onSend` callback,
+ * emits through `store.sendSelectedEntries()` + the page's `onSend` callback,
  * then closes the dialog.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -17,7 +17,14 @@ import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 import { NEVER, of } from 'rxjs';
 
 import { TradeSide } from '@common';
-import type { ContractListNoSelectionRowV1, ContractListPickRowV1, ContractListRowV1 } from '@options-replay/contracts';
+import type {
+  ContractListNoSelectionRow,
+  ContractListPositionRow,
+  ContractListRow,
+  NoSelectionReason,
+  PickDocCoordinate,
+  PositionLeg,
+} from '@options-replay/contracts';
 import { OptionType } from '@options/common';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import { ContractListService } from '../../services/contract-list.service';
@@ -26,16 +33,17 @@ import { ContractListSessionStore } from '../../stores/contract-list-session.sto
 import { OptionGroupGeneratorStore } from '../../stores/option-group-generator.store';
 import { ContractListPickerComponent, type ContractListPickerData } from './contract-list-picker.component';
 
-const pick = (
-  entryDate: string,
-  contractId: string,
-  over: Partial<ContractListPickRowV1> = {},
-): ContractListPickRowV1 => ({
-  kind: 'pick',
-  entryDate,
-  contractId,
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+const optionLeg = (contractId: string, over: Partial<PositionLeg> = {}): PositionLeg => ({
+  kind: 'option',
   side: TradeSide.LONG,
-  repeatsPrevious: false,
+  coordinate: COORDINATE,
+  contractId,
   underlyingClose: 500,
   expiration: '2026-06-19',
   dte: 9,
@@ -48,17 +56,30 @@ const pick = (
   volume: 100,
   openInterest: 1000,
   ...over,
+} as PositionLeg);
+
+const pick = (
+  entryDate: string,
+  contractId: string,
+  over: Partial<ContractListPositionRow> = {},
+): ContractListPositionRow => ({
+  kind: 'position',
+  entryDate,
+  legs: [optionLeg(contractId)],
+  repeatsPrevious: false,
+  ...over,
 });
 
-const noSel = (entryDate: string, reason: ContractListNoSelectionRowV1['reason'] = 'miss'): ContractListNoSelectionRowV1 => ({
+const noSel = (entryDate: string, reason: NoSelectionReason = 'miss'): ContractListNoSelectionRow => ({
   kind: 'no-selection',
   entryDate,
   reason,
+  legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason }],
 });
 
 /** 13 rows / 12 picks: one no-selection marker mid-list, one repeatsPrevious
  *  flag on the second BBB pick (still a distinct dated position entry). */
-const mkRows = (): ContractListRowV1[] => [
+const mkRows = (): ContractListRow[] => [
   pick('2026-06-01', 'AAA'),
   pick('2026-06-02', 'BBB'),
   noSel('2026-06-03'),
@@ -73,8 +94,18 @@ const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractList
   templateId: 'csp-45-20',
   status: 'success',
   rows: mkRows(),
+  legMetas: [
+    {
+      coordinate: COORDINATE,
+      gridVersion: 3,
+      pickCount: 12,
+      missCount: 1,
+      firstDate: '2026-06-01',
+      lastDate: '2026-06-13',
+    },
+  ],
   pickDocMeta: {
-    coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
+    coordinate: COORDINATE,
     gridVersion: 3,
     pickCount: 12,
     missCount: 1,
@@ -233,7 +264,7 @@ describe('ContractListPickerComponent', () => {
 
     expect(store.selectedRows()).toHaveLength(1);
     expect(ctrl(fixture, '.readout').textContent).toContain('1 rows selected');
-    expect(ctrl(fixture, '.readout').textContent).toContain('1 unique contracts');
+    expect(ctrl(fixture, '.readout').textContent).toContain('1 unique entries');
   });
 
   it('the readout counts distinct contract ids (two BBB picks → 1 unique)', async () => {
@@ -243,7 +274,7 @@ describe('ContractListPickerComponent', () => {
 
     expect(store.selectedRows()).toHaveLength(2);
     expect(ctrl(fixture, '.readout').textContent).toContain('2 rows selected');
-    expect(ctrl(fixture, '.readout').textContent).toContain('1 unique contracts');
+    expect(ctrl(fixture, '.readout').textContent).toContain('1 unique entries');
   });
 
   it('toolbar All / None / Invert drive the store selection', async () => {
@@ -375,7 +406,13 @@ describe('ContractListPickerComponent', () => {
     fixture.detectChanges();
 
     expect(store.selectedRows()).toHaveLength(9);
-    expect(store.selectedRows().every((r) => r.contractId.includes('CCC'))).toBe(true);
+    expect(
+      store
+        .selectedRows()
+        .every((r) =>
+          r.legs.some((l) => l.kind === 'option' && l.contractId.includes('CCC')),
+        ),
+    ).toBe(true);
   });
 
   it('renders the no-selection row disabled with its reason, never emittable', async () => {
@@ -471,7 +508,7 @@ describe('ContractListPickerComponent', () => {
     expect(close).toHaveBeenCalled();
   });
 
-  it('Send closes first, then forwards the emitted lines to onSend (#1419 ordering)', async () => {
+  it('Send closes first, then forwards the emitted entries to onSend (#1419 ordering)', async () => {
     await setup();
     const order: string[] = [];
     const onSend = jest.fn(() => { order.push('send'); });
@@ -485,11 +522,14 @@ describe('ContractListPickerComponent', () => {
     // The >50-confirm/load path must open on a clean page — onSend can
     // open a second dialog, so the picker detaches first.
     expect(order).toEqual(['close', 'send']);
-    expect(onSend).toHaveBeenCalledWith(store.emittedLines());
-    // Literal pin — not just the SUT's own emittedLines() back.
-    expect(onSend).toHaveBeenCalledWith(
-      expect.arrayContaining(['2026-06-01,AAA']),
-    );
+    // Literal pin — the send is entries-shaped (#1890): one contract
+    // entry per unique contract, markerDates unioned across pick days.
+    expect(onSend).toHaveBeenCalledWith({
+      rejected: [],
+      entries: expect.arrayContaining([
+        { contractId: 'AAA', openDate: '2026-06-01', markerDates: ['2026-06-01'] },
+      ]),
+    });
   });
 
   it('Send is disabled on an empty selection', async () => {

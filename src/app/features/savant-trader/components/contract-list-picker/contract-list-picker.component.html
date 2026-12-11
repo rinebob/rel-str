@@ -14,7 +14,7 @@
       }
     </p>
     <p class="readout">
-      {{ store.selectedRows().length }} rows selected → {{ store.uniqueCount() }} unique contracts
+      {{ store.selectedRows().length }} rows selected → {{ store.uniqueCount() }} unique entries
     </p>
 
     <div class="dse-tabs picker-tabs">
@@ -102,32 +102,53 @@
               </thead>
               <tbody>
                 @for (row of rows(); track row.entryDate) {
-                  @if (row.kind === 'pick') {
-                    <tr class="pick-row" [class.selected]="store.selection().has(row.entryDate)" [class.week-alt]="weekParity().get(row.entryDate)">
-                      <td>
-                        <input type="checkbox" [checked]="store.selection().has(row.entryDate)"
-                          [attr.aria-label]="'Select ' + row.entryDate" (change)="onToggle(row.entryDate, $event)">
-                      </td>
-                      <td class="entry-date">{{ row.entryDate }}</td>
-                      <td class="dow-cell">{{ dow(row.entryDate) }}</td>
-                      <td class="num">{{ row.underlyingClose | number:'1.2-2' }}</td>
-                      <td class="num">{{ row.delta | number:'1.2-2' }}</td>
-                      <td class="num">{{ row.iv | percent:'1.0-1' }}</td>
-                      <td class="contract-id" [title]="row.contractId">
-                        {{ row.contractId }}
-                        @if (row.repeatsPrevious) {
-                          <span class="repeat-badge" title="Same contract as the prior trading day — still a distinct position entry">↻ repeat</span>
+                  @if (row.kind === 'position') {
+                    @for (leg of row.legs; track $index; let first = $first) {
+                      <tr class="pick-row" [class.selected]="store.selection().has(row.entryDate)" [class.week-alt]="weekParity().get(row.entryDate)">
+                        <td>
+                          @if (first) {
+                            <input type="checkbox" [checked]="store.selection().has(row.entryDate)"
+                              [attr.aria-label]="'Select ' + row.entryDate" (change)="onToggle(row.entryDate, $event)">
+                          }
+                        </td>
+                        <td class="entry-date">{{ first ? row.entryDate : '' }}</td>
+                        <td class="dow-cell">{{ first ? dow(row.entryDate) : '' }}</td>
+                        <td class="num">{{ leg.underlyingClose | number:'1.2-2' }}</td>
+                        @if (leg.kind === 'option') {
+                          <td class="num">{{ leg.delta | number:'1.2-2' }}</td>
+                          <td class="num">{{ leg.iv | percent:'1.0-1' }}</td>
+                          <td class="contract-id" [title]="leg.contractId">
+                            {{ leg.contractId }}
+                            @if (first && row.repeatsPrevious) {
+                              <span class="repeat-badge" title="Same position as the prior trading day — still a distinct position entry">↻ repeat</span>
+                            }
+                            @if (first && row.legs.length > 1) {
+                              <span class="legs-badge" title="Position row — the checkbox selects the whole day">{{ row.legs.length }} legs</span>
+                            }
+                          </td>
+                          <td class="num">{{ leg.mark | number:'1.2-2' }}</td>
+                          <td class="num">{{ leg.strike | number:'1.2-2' }}</td>
+                          <td>{{ leg.expiration }}</td>
+                          <td class="num">{{ leg.dte }}</td>
+                          <td class="num">{{ leg.bid | number:'1.2-2' }}</td>
+                          <td class="num">{{ leg.ask | number:'1.2-2' }}</td>
+                          <td class="num">{{ leg.volume }}</td>
+                          <td class="num">{{ leg.openInterest }}</td>
+                        } @else {
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="contract-id" title="Stock leg — plots only inside a supported option-leg set">STOCK {{ sideLabel(leg.side) }}</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td>—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
                         }
-                      </td>
-                      <td class="num">{{ row.mark | number:'1.2-2' }}</td>
-                      <td class="num">{{ row.strike | number:'1.2-2' }}</td>
-                      <td>{{ row.expiration }}</td>
-                      <td class="num">{{ row.dte }}</td>
-                      <td class="num">{{ row.bid | number:'1.2-2' }}</td>
-                      <td class="num">{{ row.ask | number:'1.2-2' }}</td>
-                      <td class="num">{{ row.volume }}</td>
-                      <td class="num">{{ row.openInterest }}</td>
-                    </tr>
+                      </tr>
+                    }
                   } @else {
                     <tr class="no-selection-row" [class.week-alt]="weekParity().get(row.entryDate)">
                       <td>
