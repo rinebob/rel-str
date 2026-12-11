@@ -254,6 +254,7 @@ export const GroupStore = signalStore(
         dimension: state.groupDimension(),
         symbolLists: symbolListStore.symbolLists(),
         exclusiveListKeys: symbolListStore.exclusiveListKeys(),
+        optionsEnabledSymbols: new Set(symbolListStore.optionsEnabledSymbols()),
         activeListFilter: symbolListStore.activeListFilter(),
         reviewFlagSymbols: new Set(
           Object.entries(triageStore.reviewFlags())
@@ -281,6 +282,7 @@ export const GroupStore = signalStore(
         showAll: state.showAllSymbols(),
         symbolLists: symbolListStore.symbolLists(),
         exclusiveListKeys: symbolListStore.exclusiveListKeys(),
+        optionsEnabledSymbols: new Set(symbolListStore.optionsEnabledSymbols()),
         activeListFilter: symbolListStore.activeListFilter(),
       });
       return candidates.filter((p) => profileMatchesSignalFilter(p, uiStore.signalFilter()));

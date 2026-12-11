@@ -141,6 +141,7 @@ export class PortfolioGalleryFacade {
   private readonly listContext = computed(() => ({
     symbolLists: this.symbolStore.symbolLists(),
     exclusiveListKeys: this.symbolStore.exclusiveListKeys(),
+    optionsEnabledSymbols: new Set(this.symbolStore.optionsEnabledSymbols()),
   }));
 
   private readonly activeFilter = computed(() => ({

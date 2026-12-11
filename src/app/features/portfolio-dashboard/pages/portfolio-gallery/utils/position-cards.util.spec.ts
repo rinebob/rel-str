@@ -59,7 +59,7 @@ function makeProfile(overrides: Partial<StSymbolProfile> = {}): StSymbolProfile 
 }
 
 const NO_FILTERS: PositionCardFilter = { side: 'all', listFilter: 'ALL' };
-const NO_LISTS = { symbolLists: {}, exclusiveListKeys: [] as string[] };
+const NO_LISTS = { symbolLists: {}, exclusiveListKeys: [] as string[], optionsEnabledSymbols: new Set<string>() };
 
 function buildOne(overrides: {
   position?: Partial<EquityPositionWithPnL>;
@@ -260,7 +260,7 @@ describe('filterPositionCards', () => {
   });
 
   it('filters by symbol-list membership', () => {
-    const lists = { symbolLists: { PRIMARY: ['AAPL'] }, exclusiveListKeys: ['PRIMARY'] };
+    const lists = { symbolLists: { PRIMARY: ['AAPL'] }, exclusiveListKeys: ['PRIMARY'], optionsEnabledSymbols: new Set<string>() };
     const out = filterPositionCards(cards, { ...NO_FILTERS, listFilter: 'PRIMARY' }, lists);
     expect(out.map((c) => c.symbol)).toEqual(['AAPL']);
   });

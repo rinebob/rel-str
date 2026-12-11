@@ -317,7 +317,7 @@ describe('GalleryCardChartComponent', () => {
     const [filtered] = filterGalleryCards(
       [built],
       { timeframe: SignalTimeframe.DAILY, direction: SignalDirection.ALL, listFilter: 'ALL' },
-      { symbolLists: {}, exclusiveListKeys: [] },
+      { symbolLists: {}, exclusiveListKeys: [], optionsEnabledSymbols: new Set<string>() },
       new Map(),
     );
     expect(filtered.occurrences).toHaveLength(1); // daily only — trimmed

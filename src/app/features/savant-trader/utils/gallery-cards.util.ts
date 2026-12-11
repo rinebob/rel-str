@@ -81,6 +81,8 @@ export interface GalleryListContext {
   symbolLists: Record<string, string[]>;
   /** Exclusive (triage-bucket) list keys — drives the untriaged/NO_MEMBERSHIP derivation. */
   exclusiveListKeys: string[];
+  /** Options-enabled mirror as a Set — the OPTIONS_ENABLED pseudo-filter's membership source (#1868). */
+  optionsEnabledSymbols: ReadonlySet<string>;
 }
 
 /** Session/ticket state the card pipeline reads (#755; #1017 — the
@@ -148,7 +150,7 @@ export function filterGalleryCards(
   return cards
     .filter((c) => filter.direction === SignalDirection.ALL || c.direction === filter.direction)
     .filter((c) =>
-      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys),
+      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys, lists.optionsEnabledSymbols),
     )
     .map((c) => ({
       ...c,

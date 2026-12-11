@@ -70,6 +70,7 @@ function signal(
 const noLists: GalleryListContext = {
   symbolLists: {},
   exclusiveListKeys: [],
+  optionsEnabledSymbols: new Set<string>(),
 };
 
 const allFilter: GalleryFilter = {
@@ -166,6 +167,7 @@ describe('filterGalleryCards', () => {
     const lists: GalleryListContext = {
       symbolLists: { PRIMARY: ['AAPL'], MONITOR: ['TSLA'] },
       exclusiveListKeys: ['PRIMARY'],
+      optionsEnabledSymbols: new Set<string>(),
     };
     const out = filterGalleryCards(cards, { ...allFilter, listFilter: 'PRIMARY' }, lists, noRejections);
     expect(out.map((c) => c.symbol)).toEqual(['AAPL']);
@@ -177,6 +179,7 @@ describe('filterGalleryCards', () => {
     const lists: GalleryListContext = {
       symbolLists: { PRIMARY: ['AAPL', 'MSFT'], MONITOR: ['TSLA'] },
       exclusiveListKeys: ['PRIMARY'],
+      optionsEnabledSymbols: new Set<string>(),
     };
     const out = filterGalleryCards(cards, { ...allFilter, listFilter: NO_MEMBERSHIP }, lists, noRejections);
     expect(out.map((c) => c.symbol)).toEqual(['TSLA']);

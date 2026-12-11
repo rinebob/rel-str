@@ -76,6 +76,8 @@ export interface PositionCardFilter {
 export interface PositionListContext {
   symbolLists: Record<string, string[]>;
   exclusiveListKeys: readonly string[];
+  /** Options-enabled mirror as a Set — the OPTIONS_ENABLED pseudo-filter's membership source (#1868). */
+  optionsEnabledSymbols: ReadonlySet<string>;
 }
 
 /** Calendar days between an ISO entry timestamp and `now`. */
@@ -180,7 +182,7 @@ export function filterPositionCards(
   return cards.filter(
     (c) =>
       (filter.side === 'all' || c.side === filter.side) &&
-      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys),
+      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys, lists.optionsEnabledSymbols),
   );
 }
 

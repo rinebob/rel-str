@@ -1,4 +1,4 @@
-import { SignalTimeframe, SignalDirection, SignalStatus, SIGNAL_FILTER_ALL, GroupDimension, NO_MEMBERSHIP } from '../common/constants';
+import { SignalTimeframe, SignalDirection, SignalStatus, SIGNAL_FILTER_ALL, GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED } from '../common/constants';
 import type { StSignalItem, StSymbolProfile } from '../services/types';
 import type { SymbolGroup } from '../stores/group.store';
 import {
@@ -161,6 +161,7 @@ describe('buildSymbolGroups', () => {
     dimension: GroupDimension.SECTOR,
     symbolLists: {},
     exclusiveListKeys: [],
+    optionsEnabledSymbols: new Set<string>(),
     activeListFilter: 'ALL',
     reviewFlagSymbols: new Set<string>(),
     historyCache: {},
@@ -338,22 +339,38 @@ describe('isUntriaged', () => {
 describe('shouldShowInListFilter', () => {
   const lists = { PRIMARY: ['AAPL', 'MSFT'], AVOID: ['TSLA'], 'user-list': ['NVDA'] };
   const exclusiveKeys = ['PRIMARY', 'AVOID'];
+  const enabled = new Set(['AAPL', 'MSFT']);
+  const noEnabled = new Set<string>();
 
   it('ALL shows every symbol', () => {
-    expect(shouldShowInListFilter('NVDA', lists, 'ALL', exclusiveKeys)).toBe(true);
-    expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys)).toBe(true);
+    expect(shouldShowInListFilter('NVDA', lists, 'ALL', exclusiveKeys, noEnabled)).toBe(true);
+    expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys, noEnabled)).toBe(true);
   });
 
   it('a catalog list key shows only its members', () => {
-    expect(shouldShowInListFilter('AAPL', lists, 'PRIMARY', exclusiveKeys)).toBe(true);
-    expect(shouldShowInListFilter('NVDA', lists, 'user-list', exclusiveKeys)).toBe(true);
-    expect(shouldShowInListFilter('TSLA', lists, 'PRIMARY', exclusiveKeys)).toBe(false);
+    expect(shouldShowInListFilter('AAPL', lists, 'PRIMARY', exclusiveKeys, noEnabled)).toBe(true);
+    expect(shouldShowInListFilter('NVDA', lists, 'user-list', exclusiveKeys, noEnabled)).toBe(true);
+    expect(shouldShowInListFilter('TSLA', lists, 'PRIMARY', exclusiveKeys, noEnabled)).toBe(false);
   });
 
   it('NO_MEMBERSHIP uses the supplied exclusive-role keys only', () => {
-    expect(shouldShowInListFilter('NVDA', lists, NO_MEMBERSHIP, exclusiveKeys)).toBe(true);
-    expect(shouldShowInListFilter('AAPL', lists, NO_MEMBERSHIP, exclusiveKeys)).toBe(false);
-    expect(shouldShowInListFilter('TSLA', lists, NO_MEMBERSHIP, exclusiveKeys)).toBe(false);
+    expect(shouldShowInListFilter('NVDA', lists, NO_MEMBERSHIP, exclusiveKeys, noEnabled)).toBe(true);
+    expect(shouldShowInListFilter('AAPL', lists, NO_MEMBERSHIP, exclusiveKeys, noEnabled)).toBe(false);
+    expect(shouldShowInListFilter('TSLA', lists, NO_MEMBERSHIP, exclusiveKeys, noEnabled)).toBe(false);
+  });
+
+  it('OPTIONS_ENABLED shows only symbols in the enabled set — list membership is irrelevant', () => {
+    expect(shouldShowInListFilter('AAPL', lists, OPTIONS_ENABLED, exclusiveKeys, enabled)).toBe(true);
+    expect(shouldShowInListFilter('NVDA', lists, OPTIONS_ENABLED, exclusiveKeys, enabled)).toBe(false);
+  });
+
+  it('OPTIONS_ENABLED excludes symbols with no optionsEnabled flag', () => {
+    expect(shouldShowInListFilter('TSLA', lists, OPTIONS_ENABLED, exclusiveKeys, enabled)).toBe(false);
+    expect(shouldShowInListFilter('AAPL', lists, OPTIONS_ENABLED, exclusiveKeys, noEnabled)).toBe(false);
+  });
+
+  it('OPTIONS_ENABLED membership is case-insensitive', () => {
+    expect(shouldShowInListFilter('aapl', lists, OPTIONS_ENABLED, exclusiveKeys, enabled)).toBe(true);
   });
 });
 

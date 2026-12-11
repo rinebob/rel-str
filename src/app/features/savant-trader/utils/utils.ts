@@ -7,7 +7,7 @@ import { MarketCapTier, StSignalItem, StSymbolProfile, ST_SCHEDULE_CRON, StSymbo
 import type { SymbolRow, SymbolGroup } from '../stores/group.store';
 import type { PriceBar } from '../../shared/components/flex-chart/flex-chart.types';
 import type { OhlcBar } from '../../../core/models/market-data.types';
-import { GroupDimension, NO_MEMBERSHIP, SignalFilter, SignalTimeframe, SignalDirection, type SymbolListFilter } from '../common/constants';
+import { GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED, SignalFilter, SignalTimeframe, SignalDirection, type SymbolListFilter } from '../common/constants';
 import type { Company } from '../../shared/types/rs.interfaces';
 
 /** Format a YYYY-MM-DD date string as a UTC date with the given Intl options. */
@@ -225,8 +225,10 @@ export function shouldShowInListFilter(
   lists: Record<string, string[]>,
   filter: SymbolListFilter,
   exclusiveKeys: readonly string[],
+  optionsEnabledSymbols: ReadonlySet<string>,
 ): boolean {
   if (filter === 'ALL') return true;
+  if (filter === OPTIONS_ENABLED) return optionsEnabledSymbols.has(symbol.toUpperCase());
   if (filter === NO_MEMBERSHIP) return isUntriaged(symbol, lists, exclusiveKeys);
   const list = lists[filter] ?? [];
   return list.includes(symbol.toUpperCase());
@@ -694,6 +696,8 @@ export interface BuildFilteredCandidatesInput {
   symbolLists: Record<string, string[]>;
   /** Current catalog keys whose role is exclusive — required so NO_MEMBERSHIP can't silently degenerate to everything-untriaged. */
   exclusiveListKeys: readonly string[];
+  /** Options-enabled mirror as a Set — the OPTIONS_ENABLED pseudo-filter's membership source (#1868). */
+  optionsEnabledSymbols: ReadonlySet<string>;
   activeListFilter: SymbolListFilter;
 }
 
@@ -705,7 +709,7 @@ export interface BuildFilteredCandidatesInput {
 export function buildFilteredCandidates(input: BuildFilteredCandidatesInput): StSymbolProfile[] {
   const {
     signalSymbols, allSymbols, showAll, symbolLists,
-    exclusiveListKeys, activeListFilter,
+    exclusiveListKeys, optionsEnabledSymbols, activeListFilter,
   } = input;
   const signalSet = new Set(signalSymbols.map((s) => s.symbol));
   const candidates = [
@@ -713,7 +717,7 @@ export function buildFilteredCandidates(input: BuildFilteredCandidatesInput): St
     ...(showAll ? allSymbols.filter((p) => !signalSet.has(p.symbol)) : []),
   ];
   return candidates.filter((p) =>
-    shouldShowInListFilter(p.symbol, symbolLists, activeListFilter, exclusiveListKeys),
+    shouldShowInListFilter(p.symbol, symbolLists, activeListFilter, exclusiveListKeys, optionsEnabledSymbols),
   );
 }
 
@@ -726,6 +730,8 @@ export interface BuildSymbolGroupsInput {
   symbolLists: Record<string, string[]>;
   /** Current catalog keys whose role is exclusive. */
   exclusiveListKeys: readonly string[];
+  /** Options-enabled mirror as a Set — threaded to buildFilteredCandidates (#1868). */
+  optionsEnabledSymbols: ReadonlySet<string>;
   activeListFilter: SymbolListFilter;
   /** Set of symbols flagged for review (bookmark), independent of ticket actions. */
   reviewFlagSymbols: Set<string>;
@@ -747,6 +753,7 @@ export function buildSymbolGroups(input: BuildSymbolGroupsInput): SymbolGroup[] 
     dimension,
     symbolLists,
     exclusiveListKeys,
+    optionsEnabledSymbols,
     activeListFilter,
     reviewFlagSymbols,
     historyCache,
@@ -763,6 +770,7 @@ export function buildSymbolGroups(input: BuildSymbolGroupsInput): SymbolGroup[] 
     showAll,
     symbolLists,
     exclusiveListKeys,
+    optionsEnabledSymbols,
     activeListFilter,
   });
 

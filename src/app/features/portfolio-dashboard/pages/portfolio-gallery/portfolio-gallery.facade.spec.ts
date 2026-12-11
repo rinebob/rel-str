@@ -183,6 +183,7 @@ function setup(overrides: {
           loadSymbolLists: mocks.loadSymbolLists,
           symbolLists: mocks.symbolLists,
           exclusiveListKeys: computed(() => ['PRIMARY']),
+          optionsEnabledSymbols: signal<string[]>([]),
           filterOptionGroups: signal([]),
         },
       },

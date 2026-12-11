@@ -73,6 +73,7 @@ export class GalleryFacade {
   private readonly listContext = computed((): GalleryListContext => ({
     symbolLists: this.symbolListStore.symbolLists(),
     exclusiveListKeys: this.symbolListStore.exclusiveListKeys(),
+    optionsEnabledSymbols: new Set(this.symbolListStore.optionsEnabledSymbols()),
   }));
 
   private readonly activeFilter = computed((): GalleryFilter => ({

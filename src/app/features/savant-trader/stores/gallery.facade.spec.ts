@@ -115,6 +115,7 @@ describe('GalleryFacade', () => {
   let symbolListStoreMock: {
     symbolLists: ReturnType<typeof signal<Record<string, string[]>>>;
     exclusiveListKeys: ReturnType<typeof computed<string[]>>;
+    optionsEnabledSymbols: ReturnType<typeof signal<string[]>>;
     symbolListsLoading: ReturnType<typeof signal<boolean>>;
     filterOptionGroups: ReturnType<typeof signal<{ label: string; options: { value: string; label: string }[] }[]>>;
   };
@@ -163,6 +164,7 @@ describe('GalleryFacade', () => {
     symbolListStoreMock = {
       symbolLists: signal<Record<string, string[]>>({}),
       exclusiveListKeys: computed(() => ['PRIMARY']),
+      optionsEnabledSymbols: signal<string[]>([]),
       symbolListsLoading: signal(false),
       filterOptionGroups: signal<{ label: string; options: { value: string; label: string }[] }[]>([]),
     };
