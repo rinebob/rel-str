@@ -31,6 +31,7 @@ import { map } from 'rxjs/operators';
 import { SymbolListService } from '../services/symbol-list.service';
 import { SignalService } from '../services/signal.service';
 import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
+import { isLiveListFilter, isZoneWindowFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, type SymbolListFilter } from '../common/constants';
 import { isLiveListFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, type SymbolListFilter } from '../common/constants';
 import type { RhSelectOption, RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import { SymbolListDef, SYSTEM_LIST_KEYS } from '../common/symbol-list-defs';
@@ -101,6 +102,17 @@ export const SymbolListStore = signalStore(
     const symbolLists = computed(() => {
       const record: Record<string, string[]> = {};
       for (const d of catalog()) record[d.key] = [...d.symbols];
+      // Derived zone-window lists (zw:* keys) — membership comes from the
+      // worker-stamped fields on session-cached st-symbols profiles, not a
+      // registry doc. Non-exclusive by construction: they never land in
+      // exclusiveListKeys, so triage/untriaged math is untouched.
+      for (const f of ZONE_WINDOW_FILTERS) record[f.key] = [];
+      for (const p of state.profiles()) {
+        for (const f of ZONE_WINDOW_FILTERS) {
+          if (p[f.profileField] === f.status) record[f.key].push(p.symbol.toUpperCase());
+        }
+      }
+      for (const d of catalog()) record[d.key] = [...d.symbols];
       return record;
     });
     /**
@@ -132,6 +144,15 @@ export const SymbolListStore = signalStore(
         { value: NO_MEMBERSHIP, label: 'Not triaged' },
       ];
       const myLists = visible.filter((d) => d.role === 'nonexclusive').map(toOption);
+      // Derived zone-window groups — one per distinct groupLabel, options
+      // always offered (an uncomputed status just filters to an empty list).
+      const zwGroups = [...new Set(ZONE_WINDOW_FILTERS.map((f) => f.groupLabel))].map((label) => ({
+        label,
+        options: ZONE_WINDOW_FILTERS.filter((f) => f.groupLabel === label).map(
+          (f): RhSelectOption<SymbolListFilter> => ({ value: f.key, label: f.label }),
+        ),
+      }));
+      const myLists = visible.filter((d) => d.role === 'nonexclusive').map(toOption);
       return [
         { label: 'Triage', options: triage },
         // Universe group — pseudo-filters over st-symbols flags, not list
@@ -140,6 +161,8 @@ export const SymbolListStore = signalStore(
         { label: 'Universe', options: [{ value: OPTIONS_ENABLED, label: 'Options enabled' }] },
         ...(myLists.length
           ? [{ label: 'My lists', options: myLists } satisfies RhSelectOptionGroup<SymbolListFilter>]
+          : []),
+        ...zwGroups,
           : []),
       ];
     });
@@ -157,6 +180,12 @@ export const SymbolListStore = signalStore(
       ...symbolProfilesComputed(state),
     };
   }),
+  // Profiles slice first — the main block below calls `loadProfiles` from
+  // `loadSymbolLists`, and later withMethods blocks only see earlier ones.
+  withMethods((state, signalService = inject(SignalService)) =>
+    symbolProfilesMethods(state, { signalService }),
+  ),
+  withMethods((
   withMethods((
     state,
     listService = inject(SymbolListService),
@@ -243,6 +272,12 @@ export const SymbolListStore = signalStore(
     loadSymbolLists(): void {
       if (listsWatched) return;
       listsWatched = true;
+      patchState(state, { symbolListsLoading: true });
+
+      // Zone-window lists derive from session-cached profiles — kick the
+      // one-shot fetch alongside the catalog so every surface that loads
+      // lists gets populated zw:* options (deduped, no-op when loaded).
+      void state.loadProfiles();
       patchState(state, { symbolListsLoading: true });
 
 
@@ -412,9 +447,4 @@ export const SymbolListStore = signalStore(
     },
     };
   }),
-
-  // Symbol profiles slice — see symbol-profiles.feature.ts.
-  withMethods((state, signalService = inject(SignalService)) =>
-    symbolProfilesMethods(state, { signalService }),
-  ),
 );

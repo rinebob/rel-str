@@ -293,6 +293,27 @@ describe('mapSymbolProfile', () => {
     expect(profile.marketCap).toBeUndefined();
     expect(profile.createdAt).toBe('');
   });
+
+  it('maps zone-window statuses + bar dates; invalid status values drop out', () => {
+    const profile = mapSymbolProfile({
+      symbol: 'AAPL',
+      weeklyZoneWindow: 'long',
+      weeklyZoneWindowBarDate: '2026-12-05',
+      monthlyZoneWindow: 'short',
+      monthlyZoneWindowBarDate: '2026-11-28',
+    });
+    expect(profile.weeklyZoneWindow).toBe('long');
+    expect(profile.weeklyZoneWindowBarDate).toBe('2026-12-05');
+    expect(profile.monthlyZoneWindow).toBe('short');
+    expect(profile.monthlyZoneWindowBarDate).toBe('2026-11-28');
+
+    const bad = mapSymbolProfile({ symbol: 'X', weeklyZoneWindow: 'bullish' });
+    expect(bad.weeklyZoneWindow).toBeUndefined();
+
+    const absent = mapSymbolProfile({ symbol: 'Y' });
+    expect(absent.weeklyZoneWindow).toBeUndefined();
+    expect(absent.weeklyZoneWindowBarDate).toBeUndefined();
+  });
 });
 
 describe('isUntriaged', () => {

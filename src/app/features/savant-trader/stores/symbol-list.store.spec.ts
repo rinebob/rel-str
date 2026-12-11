@@ -41,6 +41,8 @@ import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
 import { SignalService } from '../services/signal.service';
 import { SYSTEM_LIST_DEFS, type SymbolListDef } from '../common/symbol-list-defs';
 import type { SymbolListFilter } from '../common/constants';
+import { isLiveListFilter, isZoneWindowFilter, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, zoneWindowFilterSpec } from '../common/constants';
+import type { StSymbolProfile } from '../services/types';
 import { isLiveListFilter, OPTIONS_ENABLED } from '../common/constants';
 
 // =============================================================================
@@ -49,6 +51,13 @@ import { isLiveListFilter, OPTIONS_ENABLED } from '../common/constants';
 
 let watchSubject: Subject<SymbolListDef[]>;
 /** Live mirror emissions for the watchOptionsEnabledSymbols$ mock (#1866). */
+let optSubject: Subject<string[]>;
+
+/** The six derived zone-window lists with no profile data — the baseline
+ *  zw keys present in every `symbolLists` emission. */
+const EMPTY_ZW_LISTS: Record<string, string[]> = Object.fromEntries(
+  ZONE_WINDOW_FILTERS.map((f) => [f.key, []]),
+);
 let optSubject: Subject<string[]>;
 
 
@@ -76,6 +85,7 @@ interface Setup {
   snackBar: { open: jest.Mock };
 }
 
+function setup(tracked: string[] = [], profiles: StSymbolProfile[] = []): Setup {
 function setup(tracked: string[] = []): Setup {
   watchSubject = new Subject<SymbolListDef[]>();
   optSubject = new Subject<string[]>();
@@ -100,6 +110,7 @@ function setup(tracked: string[] = []): Setup {
       provideZonelessChangeDetection(),
       { provide: SymbolListService, useValue: listService },
       { provide: RelStrDbV2Service, useValue: db },
+      { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of(profiles)) } },
       { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of([])) } },
       { provide: DsToastService, useValue: snackBar },
       SymbolListStore,
@@ -132,6 +143,11 @@ describe('SymbolListStore catalog', () => {
     expect(listStore.catalog().map((d) => d.key)).toEqual(['PRIMARY', 'MONITOR']);
     expect(listStore.byKey().get('MONITOR')?.role).toBe('nonexclusive');
     expect(listStore.byRole().nonexclusive.map((d) => d.key)).toEqual(['MONITOR']);
+    expect(listStore.symbolLists()).toEqual({
+      PRIMARY: ['AAPL'],
+      MONITOR: ['AAPL', 'MSFT'],
+      ...EMPTY_ZW_LISTS,
+    });
     expect(listStore.symbolLists()).toEqual({ PRIMARY: ['AAPL'], MONITOR: ['AAPL', 'MSFT'] });
     expect(listStore.symbolListsLoading()).toBe(false);
   });
@@ -361,9 +377,12 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
+    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'My lists', 'Zone window (W)']);
     expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'My lists']);
     expect(groups[0].options.map((o) => o.value)).toEqual(['PRIMARY', 'NO_MEMBERSHIP']);
     expect(groups[1].options.map((o) => o.value)).toEqual(['OPTIONS_ENABLED']);
+    expect(groups[2].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
+    expect(groups[3].options.map((o) => o.value)).toEqual(['zw:w-long', 'zw:w-short']);
     expect(groups[2].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
   });
 
@@ -376,6 +395,7 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
+    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'Zone window (W)']);
     expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe']);
   });
 
@@ -489,6 +509,174 @@ describe('SymbolListStore optionsEnabledSymbols slice (#1866)', () => {
     await new Promise<void>((r) => setTimeout(r, 0));
     expect(listStore.optionsEnabledStatus()).toBe('ready');
     expect(listStore.optionsEnabledSymbols()).toEqual(['AAPL']);
+  });
+});
+
+// =============================================================================
+// Zone-window derived lists (zw:* keys — membership from st-symbols profiles)
+// =============================================================================
+
+describe('zone-window filter helpers', () => {
+  it('isZoneWindowFilter matches zw: keys only — scan:/list keys unaffected', () => {
+    expect(isZoneWindowFilter('zw:w-long')).toBe(true);
+    expect(isZoneWindowFilter('zw:m-short')).toBe(true);
+    expect(isZoneWindowFilter('scan:abc')).toBe(false);
+    expect(isZoneWindowFilter('PRIMARY')).toBe(false);
+    expect(isZoneWindowFilter('ALL')).toBe(false);
+  });
+
+  it('zoneWindowFilterSpec resolves known keys and misses everything else', () => {
+    expect(zoneWindowFilterSpec('zw:w-long')?.profileField).toBe('weeklyZoneWindow');
+    expect(zoneWindowFilterSpec('zw:w-short')?.status).toBe('short');
+    expect(zoneWindowFilterSpec('zw:m-long')).toBeUndefined();
+    expect(zoneWindowFilterSpec('PRIMARY')).toBeUndefined();
+  });
+
+  it('isLiveListFilter treats zw:* values as always-live; deleted list keys still fall back', () => {
+    expect(isLiveListFilter('zw:w-long', () => false)).toBe(true);
+    expect(isLiveListFilter('zw:garbage', () => false)).toBe(true); // prefix-match, by design
+    expect(isLiveListFilter('deleted-list', () => false)).toBe(false);
+    expect(isLiveListFilter('deleted-list', (k) => k === 'deleted-list')).toBe(true);
+  });
+});
+
+describe('SymbolListStore zone-window lists', () => {
+  const profiles: StSymbolProfile[] = [
+    { symbol: 'AAPL', enabled: true, createdAt: '', weeklyZoneWindow: 'long', monthlyZoneWindow: 'short' },
+    { symbol: 'MSFT', enabled: true, createdAt: '', weeklyZoneWindow: 'long', monthlyZoneWindow: 'neutral' },
+    { symbol: 'TSLA', enabled: true, createdAt: '', weeklyZoneWindow: 'short' },
+    { symbol: 'NVDA', enabled: true, createdAt: '' },
+  ];
+
+  it('symbolLists carries zw:* memberships derived from profile fields', async () => {
+    const { listStore } = setup([], profiles);
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0, symbols: ['AAPL'] })]);
+    await new Promise<void>((r) => setTimeout(r, 0)); // let loadProfiles resolve
+
+    const lists = listStore.symbolLists();
+    expect(lists['zw:w-long']).toEqual(['AAPL', 'MSFT']);
+    expect(lists['zw:w-short']).toEqual(['TSLA']);
+    // Monthly + neutral statuses are persisted on profiles but unsurfaced —
+    // no zw:m-* or *-neutral keys exist.
+    expect(lists['zw:w-neutral']).toBeUndefined();
+    expect(lists['zw:m-short']).toBeUndefined();
+  });
+
+  it('loadSymbolLists kicks the profiles fetch (zw lists populate without a separate call)', async () => {
+    const { listStore } = setup([], profiles);
+    const svc = TestBed.inject(SignalService);
+    listStore.loadSymbolLists();
+    expect(svc.getAllSymbols).toHaveBeenCalled();
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(listStore.profilesLoaded()).toBe(true);
+  });
+
+  it('zw keys stay out of exclusiveListKeys — memberships never count toward triage', async () => {
+    const { listStore } = setup(['AAPL'], profiles);
+    listStore.loadSymbolLists();
+    await listStore.loadTrackedSymbols();
+    await emit([def('PRIMARY', { order: 0 })]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    // AAPL is in zero exclusive lists — a zw:* membership can't save it.
+    expect(listStore.untriagedSymbols()).toEqual(['AAPL']);
+    expect(listStore.exclusiveListKeys().some((k) => k.startsWith('zw:'))).toBe(false);
+  });
+
+  it('a zw activeListFilter survives a live emission (derived keys are always live)', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0 })]);
+    listStore.setActiveListFilter('zw:w-long');
+
+    await emit([def('PRIMARY', { order: 0 })]);
+
+    expect(listStore.activeListFilter()).toBe('zw:w-long');
+  });
+});
+
+// =============================================================================
+// Zone-window derived lists (zw:* keys — membership from st-symbols profiles)
+// =============================================================================
+
+describe('zone-window filter helpers', () => {
+  it('isZoneWindowFilter matches zw: keys only — scan:/list keys unaffected', () => {
+    expect(isZoneWindowFilter('zw:w-long')).toBe(true);
+    expect(isZoneWindowFilter('zw:m-short')).toBe(true);
+    expect(isZoneWindowFilter('scan:abc')).toBe(false);
+    expect(isZoneWindowFilter('PRIMARY')).toBe(false);
+    expect(isZoneWindowFilter('ALL')).toBe(false);
+  });
+
+  it('zoneWindowFilterSpec resolves known keys and misses everything else', () => {
+    expect(zoneWindowFilterSpec('zw:w-long')?.profileField).toBe('weeklyZoneWindow');
+    expect(zoneWindowFilterSpec('zw:w-short')?.status).toBe('short');
+    expect(zoneWindowFilterSpec('zw:m-long')).toBeUndefined();
+    expect(zoneWindowFilterSpec('PRIMARY')).toBeUndefined();
+  });
+
+  it('isLiveListFilter treats zw:* values as always-live; deleted list keys still fall back', () => {
+    expect(isLiveListFilter('zw:w-long', () => false)).toBe(true);
+    expect(isLiveListFilter('zw:garbage', () => false)).toBe(true); // prefix-match, by design
+    expect(isLiveListFilter('deleted-list', () => false)).toBe(false);
+    expect(isLiveListFilter('deleted-list', (k) => k === 'deleted-list')).toBe(true);
+  });
+});
+
+describe('SymbolListStore zone-window lists', () => {
+  const profiles: StSymbolProfile[] = [
+    { symbol: 'AAPL', enabled: true, createdAt: '', weeklyZoneWindow: 'long', monthlyZoneWindow: 'short' },
+    { symbol: 'MSFT', enabled: true, createdAt: '', weeklyZoneWindow: 'long', monthlyZoneWindow: 'neutral' },
+    { symbol: 'TSLA', enabled: true, createdAt: '', weeklyZoneWindow: 'short' },
+    { symbol: 'NVDA', enabled: true, createdAt: '' },
+  ];
+
+  it('symbolLists carries zw:* memberships derived from profile fields', async () => {
+    const { listStore } = setup([], profiles);
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0, symbols: ['AAPL'] })]);
+    await new Promise<void>((r) => setTimeout(r, 0)); // let loadProfiles resolve
+
+    const lists = listStore.symbolLists();
+    expect(lists['zw:w-long']).toEqual(['AAPL', 'MSFT']);
+    expect(lists['zw:w-short']).toEqual(['TSLA']);
+    // Monthly + neutral statuses are persisted on profiles but unsurfaced —
+    // no zw:m-* or *-neutral keys exist.
+    expect(lists['zw:w-neutral']).toBeUndefined();
+    expect(lists['zw:m-short']).toBeUndefined();
+  });
+
+  it('loadSymbolLists kicks the profiles fetch (zw lists populate without a separate call)', async () => {
+    const { listStore } = setup([], profiles);
+    const svc = TestBed.inject(SignalService);
+    listStore.loadSymbolLists();
+    expect(svc.getAllSymbols).toHaveBeenCalled();
+    await new Promise<void>((r) => setTimeout(r, 0));
+    expect(listStore.profilesLoaded()).toBe(true);
+  });
+
+  it('zw keys stay out of exclusiveListKeys — memberships never count toward triage', async () => {
+    const { listStore } = setup(['AAPL'], profiles);
+    listStore.loadSymbolLists();
+    await listStore.loadTrackedSymbols();
+    await emit([def('PRIMARY', { order: 0 })]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    // AAPL is in zero exclusive lists — a zw:* membership can't save it.
+    expect(listStore.untriagedSymbols()).toEqual(['AAPL']);
+    expect(listStore.exclusiveListKeys().some((k) => k.startsWith('zw:'))).toBe(false);
+  });
+
+  it('a zw activeListFilter survives a live emission (derived keys are always live)', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0 })]);
+    listStore.setActiveListFilter('zw:w-long');
+
+    await emit([def('PRIMARY', { order: 0 })]);
+
+    expect(listStore.activeListFilter()).toBe('zw:w-long');
   });
 });
 

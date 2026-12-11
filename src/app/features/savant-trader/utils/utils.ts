@@ -3,7 +3,7 @@
  *
  * Small, pure helpers used across the Savant Trader feature components.
  */
-import { MarketCapTier, StSignalItem, StSymbolProfile, ST_SCHEDULE_CRON, StSymbolSource } from '../services/types';
+import { MarketCapTier, StSignalItem, StSymbolProfile, ST_SCHEDULE_CRON, StSymbolSource, ZoneWindowStatus } from '../services/types';
 import type { SymbolRow, SymbolGroup } from '../stores/group.store';
 import type { PriceBar } from '../../shared/components/flex-chart/flex-chart.types';
 import type { OhlcBar } from '../../../core/models/market-data.types';
@@ -65,6 +65,11 @@ function getOptionalMarketCapTier(raw: Record<string, unknown>): MarketCapTier |
   return undefined;
 }
 
+function getOptionalZoneWindow(raw: Record<string, unknown>, key: string): ZoneWindowStatus | undefined {
+  const value = raw[key];
+  return value === 'long' || value === 'short' || value === 'neutral' ? value : undefined;
+}
+
 function getOptionalSource(raw: Record<string, unknown>): StSymbolSource | undefined {
   const value = raw['source'];
   if (value === StSymbolSource.MANUAL_ADD || value === StSymbolSource.PARTNER_UNIVERSE) {
@@ -88,6 +93,10 @@ export function mapSymbolProfile(raw: Record<string, unknown>): StSymbolProfile 
     lastWeeklySignalDate: getOptionalString(raw, 'lastWeeklySignalDate'),
     lastDailySignalDirection: getOptionalString(raw, 'lastDailySignalDirection'),
     lastWeeklySignalDirection: getOptionalString(raw, 'lastWeeklySignalDirection'),
+    weeklyZoneWindow: getOptionalZoneWindow(raw, 'weeklyZoneWindow'),
+    monthlyZoneWindow: getOptionalZoneWindow(raw, 'monthlyZoneWindow'),
+    weeklyZoneWindowBarDate: getOptionalString(raw, 'weeklyZoneWindowBarDate'),
+    monthlyZoneWindowBarDate: getOptionalString(raw, 'monthlyZoneWindowBarDate'),
     name: getOptionalString(raw, 'name'),
     sector: getOptionalString(raw, 'sector'),
     industry: getOptionalString(raw, 'industry'),

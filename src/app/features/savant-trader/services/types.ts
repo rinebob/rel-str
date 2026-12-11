@@ -52,6 +52,11 @@ export function isCompletedRun(run: Pick<StRun, 'status' | 'completedAt'> | null
 /** Market cap tiers derived from SA overview data. */
 export type MarketCapTier = 'mega' | 'large' | 'mid' | 'small' | 'micro';
 
+/** HTF zone-window status — sign of the latest HTF zone V2 (the value the
+ *  "Zone Window (W/M)" chart indicators render as ±6 dots). Written nightly
+ *  to st-symbols/{symbol} by the ST worker. */
+export type ZoneWindowStatus = 'long' | 'short' | 'neutral';
+
 export { SignalDirection } from '../common/constants';
 
 /** Known source values for how a symbol entered the Savant Trader tracked universe. */
@@ -75,6 +80,12 @@ export interface StSymbolProfile {
   lastWeeklySignalDate?: string;
   lastDailySignalDirection?: string;
   lastWeeklySignalDirection?: string;
+  // Zone-window statuses — worker-stamped each run; the "Zone window" list
+  // options in the list-picker derive their membership from these fields.
+  weeklyZoneWindow?: ZoneWindowStatus;
+  monthlyZoneWindow?: ZoneWindowStatus;
+  weeklyZoneWindowBarDate?: string;
+  monthlyZoneWindowBarDate?: string;
   // Company overview (populated by Phase 1 SA sync)
   name?: string;
   sector?: string;

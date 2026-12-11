@@ -6,6 +6,7 @@
  */
 
 import { SignalDirection } from '../../shared/constants/signal-direction';
+import type { ZoneWindowStatus } from '../services/types';
 export { SignalDirection };
 
 // #1017 — the PACR review-decision vocabulary (ReviewDecision,
@@ -32,22 +33,24 @@ export const OPTIONS_ENABLED = 'OPTIONS_ENABLED';
 
 /**
  * True when a list-filter value resolves against the live catalog — 'ALL',
- * NO_MEMBERSHIP, and OPTIONS_ENABLED are always valid; any other value
- * must be a current list key. Surfaces use this to fall back to their
- * show-everything anchor when a stored filter references a deleted list.
+ * NO_MEMBERSHIP, OPTIONS_ENABLED, and derived zone-window keys are always
+ * valid; any other value must be a current list key. Surfaces use this to
+ * fall back to their show-everything anchor when a stored filter references
+ * a deleted list.
  */
 export function isLiveListFilter(
   filter: string,
   hasListKey: (key: string) => boolean,
 ): boolean {
-  return filter === 'ALL' || filter === NO_MEMBERSHIP || filter === OPTIONS_ENABLED || hasListKey(filter);
+  return filter === 'ALL' || filter === NO_MEMBERSHIP || filter === OPTIONS_ENABLED || isZoneWindowFilter(filter) || hasListKey(filter);
 }
 
 /**
  * Union of every value a list-filter dropdown can emit — system list keys,
  * the 'ALL' sentinel, NO_MEMBERSHIP, and arbitrary user-list keys
  * (`string & {}` widens the union without losing literal autocomplete).
- * Scan latest-run sources join as 'scan:{recipeId}' keys (#1232/#1256).
+ * Scan latest-run sources join as 'scan:{recipeId}' keys (#1232/#1256);
+ * derived zone-window lists join as 'zw:{tf}-{status}' keys.
  */
 export type SymbolListFilter = 'ALL' | typeof NO_MEMBERSHIP | (string & {});
 
@@ -65,6 +68,50 @@ export function isScanSource(key: string): boolean {
 /** Parse 'scan:{recipeId}' back to the recipe id; null for non-scan keys. */
 export function scanSourceRecipeId(key: string): string | null {
   return isScanSource(key) ? key.slice(SCAN_SOURCE_PREFIX.length) : null;
+}
+
+/** Prefix marking a derived zone-window list key. */
+export const ZONE_WINDOW_PREFIX = 'zw:';
+
+/**
+ * One derived zone-window list option. Membership is computed from the
+ * worker-stamped zone-window fields on st-symbols profiles — these are
+ * non-exclusive by construction (they never touch the triage registry or
+ * a st-symbol-lists doc).
+ */
+export interface ZoneWindowFilterSpec {
+  /** Filter key, 'zw:{w|m}-{status}'. */
+  key: string;
+  /** StSymbolProfile field the membership check reads. */
+  profileField: 'weeklyZoneWindow' | 'monthlyZoneWindow';
+  status: ZoneWindowStatus;
+  label: string;
+  /** Dropdown group this option renders under. */
+  groupLabel: string;
+}
+
+/**
+ * Derived zone-window lists in dropdown order. Scope is weekly long/short
+ * only (#1896) — monthly and 'neutral' statuses are still persisted on
+ * st-symbols for a future surface, but no list options exist for them yet.
+ */
+export const ZONE_WINDOW_FILTERS: readonly ZoneWindowFilterSpec[] = [
+  { key: 'zw:w-long',  profileField: 'weeklyZoneWindow', status: 'long',  label: 'Long window open',  groupLabel: 'Zone window (W)' },
+  { key: 'zw:w-short', profileField: 'weeklyZoneWindow', status: 'short', label: 'Short window open', groupLabel: 'Zone window (W)' },
+];
+
+/**
+ * True when a filter key names a derived zone-window list — never a real
+ * list key (user keys can't contain ':'). Zone-window keys are always
+ * "live": they derive from profiles, so they can't be deleted like a list.
+ */
+export function isZoneWindowFilter(key: string): boolean {
+  return key.startsWith(ZONE_WINDOW_PREFIX);
+}
+
+/** Resolve a zw key back to its spec; undefined for non-zw keys. */
+export function zoneWindowFilterSpec(key: string): ZoneWindowFilterSpec | undefined {
+  return ZONE_WINDOW_FILTERS.find((f) => f.key === key);
 }
 
 /** Dimensions available for grouping the symbol list in the grouped review.

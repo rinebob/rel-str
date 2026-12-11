@@ -65,9 +65,11 @@ export class ChartViewViewportService {
     }
 
     if (source === 'ALL') {
+      // Union of real list members only — derived zw:* lists live in
+      // symbolLists for keyed lookups but aren't "the user's lists".
       const all = new Set<string>();
-      for (const members of Object.values(this.symbolListStore.symbolLists())) {
-        for (const s of members) all.add(s);
+      for (const def of this.symbolListStore.catalog()) {
+        for (const s of def.symbols) all.add(s);
       }
       return [...all];
     }

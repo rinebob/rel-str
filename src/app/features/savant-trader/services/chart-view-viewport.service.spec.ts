@@ -34,13 +34,16 @@ describe('ChartViewViewportService', () => {
     untriaged: string[] = [],
     tracked: string[] = [],
     latestRuns: Map<string, ScanLatestRun> = new Map(),
+    zwLists: Record<string, string[]> = {},
   ) {
     const listCatalog = signal(catalog);
     const symbolListStore = {
+      catalog: computed(() => listCatalog()),
       byKey: computed(() => new Map(listCatalog().map((d) => [d.key, d]))),
-      symbolLists: computed(() =>
-        Object.fromEntries(listCatalog().map((d) => [d.key, d.symbols])),
-      ),
+      symbolLists: computed(() => ({
+        ...Object.fromEntries(listCatalog().map((d) => [d.key, d.symbols])),
+        ...zwLists,
+      })),
       untriagedSymbols: signal(untriaged),
       trackedSymbols: signal(tracked),
       loadTrackedSymbols: jest.fn(),
@@ -79,6 +82,30 @@ describe('ChartViewViewportService', () => {
   it('a list source returns that list’s members', () => {
     const { service } = setup([listDef('primary', ['AAPL'])]);
     service.setActiveSource('primary');
+    expect(service.viewportSymbols()).toEqual(['AAPL']);
+  });
+
+  it('a zw:* source resolves the derived list — and is never masked to ALL', () => {
+    const { service } = setup(
+      [listDef('primary', ['AAPL'])],
+      [],
+      [],
+      new Map(),
+      { 'zw:w-long': ['AAPL', 'MSFT'] },
+    );
+    service.setActiveSource('zw:w-long');
+    expect(service.activeList()).toBe('zw:w-long');
+    expect(service.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+  });
+
+  it('the ALL union excludes derived zw:* lists — only real list members', () => {
+    const { service } = setup(
+      [listDef('primary', ['AAPL'])],
+      [],
+      [],
+      new Map(),
+      { 'zw:w-long': ['MSFT', 'TSLA'] },
+    );
     expect(service.viewportSymbols()).toEqual(['AAPL']);
   });
 
