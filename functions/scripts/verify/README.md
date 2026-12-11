@@ -109,6 +109,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1919 | `backtest-signal-histogram-1919-aggregate.ts` | SHARED histogram artifact contract + `aggregateSignalRows` — constants, JSON round-trip, every filter dimension AND/OR, attr-miss→UNCLASSIFIED (no env, no ADC) | [backtest-signal-histogram-1919.md](backtest-signal-histogram-1919.md) |
 | #1920 | `backtest-signal-histogram-1920-universe.ts` | BE histogram universe — live `st-symbol-lists`/`st-config` resolution counts + lists[] invariants, `st-symbols` attr join (planted miss→UNCLASSIFIED), dedupe invariant (needs ADC, read-only) | [backtest-signal-histogram-1920.md](backtest-signal-histogram-1920.md) |
 | #1887 | `multi-leg-spread-1887-callable.ts` | `getSpreadTimeSeriesBatch` callable + `partnerSpreadTimeSeriesBatch` proxy — fetch-stubbed transport seam (URL/verb/headers/body), 200/201 ceiling + member-shape validation, run-infra deletion greps; then a live 2-definition SA batch + nonsense-symbol per-item failure (needs ADC + SA env, read-only POSTs) | [multi-leg-spread-1887-callable.md](multi-leg-spread-1887-callable.md) |
+| #1890 | `multi-leg-spread-1890-emit-qa.ts` | FE emit seam on real prod lists — `convertOptionsContractListDoc` (v2/v1-shim) → `rowsToMixedEntries`: v2 multi→spreads + `unsupported-spread` rejects, v1→contracts, stock-leg→`stock-legs` rejects (needs ADC, read-only) | [multi-leg-spread-1890-emit-qa.md](multi-leg-spread-1890-emit-qa.md) |
 
 ## Order across tasks
 
@@ -186,6 +187,7 @@ npx tsx scripts/verify/{script-name}.ts
 79. **#1909** — `zone-window-status-1909.ts` (st-symbols zw status writer: seam self-test then real SPY bars → real zone math → in-vocabulary statuses; `st-symbols` coverage probe — zero stamped docs WARNs until the post-deploy worker run; needs ADC, read-only)
 80. **#1919** — `backtest-signal-histogram-1919-aggregate.ts` (SHARED contract + aggregate: artifact shape round-trip + all filter paths + attr-miss bucketing; no env, no ADC — pure shared-module run)
 81. **#1920** — `backtest-signal-histogram-1920-universe.ts` (BE universe: live PRIMARY/SECONDARY/optionsEnabled counts + lists[] invariants + attr join + dedupe; needs ADC, read-only)
+82. **#1890** — `multi-leg-spread-1890-emit-qa.ts` (FE emit seam on real prod docs: v2 multi-leg → spread entries + named rejects, v1 shim → contract entries, stock-leg list → all-rejected; needs ADC, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,
