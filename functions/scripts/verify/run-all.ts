@@ -100,6 +100,7 @@ const scripts = [
   'backtest-signal-histogram-1920-universe.ts',
   'multi-leg-spread-1887-callable.ts',
   'multi-leg-spread-1890-emit-qa.ts',
+  'backtest-signal-histogram-1921-generate.ts',
 ];
 
 let passed = 0;
