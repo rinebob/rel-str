@@ -17,9 +17,15 @@ import { signalStore, withState, withComputed, withMethods, patchState } from '@
 import { firstValueFrom } from 'rxjs';
 
 import type { OptionsContractListUi } from '../backtest/common/options-replay.types';
+import type { PlottedEntry } from '@options-contract/contracts';
 import { ContractListService } from '../services/contract-list.service';
 import { daysBetween } from '../../shared/utils/date.util';
-import { pickRowsOf, toPairLines } from '../utils/contract-list-emit.util';
+import {
+  positionRowsOf,
+  rowEmitKey,
+  rowsToMixedEntries,
+  type RowsToEntriesResult,
+} from '../utils/contract-list-emit.util';
 import {
   DEFAULT_CHUNK_SIZE,
   LIST_SESSION_VERSION,
@@ -30,6 +36,23 @@ import {
 } from '../utils/contract-list-session-settings';
 
 export type ListSessionStatus = 'idle' | 'loading' | 'ready' | 'error';
+
+/** Serialize a send's entries as `date,token` preview lines — contractId
+ *  for contracts, the `{openDate} {templateId}` label for spreads. */
+const entriesToLines = (entries: PlottedEntry[]): string[] =>
+  entries.flatMap((e) => {
+    const token = 'spread' in e ? e.label : e.contractId;
+    const dates = e.markerDates?.length ? e.markerDates : e.openDate ? [e.openDate] : [];
+    return dates.map((d) => `${d},${token}`);
+  });
+
+/** Emit context for `rowsToMixedEntries` — the doc's symbol + templateId
+ *  (the spread label's name part). Empty strings when no list is loaded —
+ *  no-list calls produce no entries anyway. */
+const emitContext = (list: OptionsContractListUi | null) => ({
+  symbol: list?.symbol ?? '',
+  templateId: list?.templateId ?? '',
+});
 
 export interface ContractListSessionState {
   /** Normalized uppercase symbol this session is scoped to. */
@@ -47,9 +70,10 @@ export interface ContractListSessionState {
   chunkCursor: number;
   status: ListSessionStatus;
   error: string | null;
-  /** Last send's `date,id` lines — observability only. Records the
-   *  attempted handoff, not a committed plot: the page can still drop
-   *  the load (cancelled >50 confirm, pending-confirm bail). */
+  /** Last send's serialized entries — observability only (`date,id`
+   *  lines for contract entries, `date,{label}` for spreads). Records
+   *  the attempted handoff, not a committed plot: the page can still
+   *  drop the load (cancelled >50 confirm, pending-confirm bail). */
   lastEmitted: string[];
   /** Checked weekdays for the DOW preset — getUTCDay values 1–5 (#1402). */
   dowDays: number[];
@@ -123,8 +147,8 @@ export const contractListDocError = (
   if (doc.status !== 'success') {
     return `Contract list "${docId}" has status "${doc.status}"${doc.error ? `: ${doc.error}` : ''}`;
   }
-  if (!doc.pickDocMeta) return `Contract list "${docId}" has no pick metadata`;
-  if (pickRowsOf(doc.rows).length === 0) {
+  if (!doc.legMetas?.length) return `Contract list "${docId}" has no pick metadata`;
+  if (positionRowsOf(doc.rows).length === 0) {
     return `Contract list "${docId}" contains no pick rows`;
   }
   return null;
@@ -134,20 +158,28 @@ export const ContractListSessionStore = signalStore(
   withState(initialState),
 
   withComputed(({ activeList, selection, chunkSize }) => ({
-    pickRows: computed(() => pickRowsOf(activeList()?.rows)),
+    pickRows: computed(() => positionRowsOf(activeList()?.rows)),
     selectedRows: computed(() =>
-      pickRowsOf(activeList()?.rows).filter((r) => selection().has(r.entryDate)),
+      positionRowsOf(activeList()?.rows).filter((r) => selection().has(r.entryDate)),
     ),
-    chunks: computed(() => partition(pickRowsOf(activeList()?.rows), chunkSize())),
+    chunks: computed(() => partition(positionRowsOf(activeList()?.rows), chunkSize())),
   })),
 
   // Second block so these read the first block's `selectedRows`/`chunks`
   // signals instead of re-running the same filters/partitions.
-  withComputed(({ selectedRows, chunks, chunkCursor }) => ({
-    /** Distinct contractIds across the selection — duplicates count once. */
-    uniqueCount: computed(() => new Set(selectedRows().map((r) => r.contractId)).size),
-    /** The lines `sendSelected` would emit right now — preview seam. */
-    emittedLines: computed(() => toPairLines(selectedRows())),
+  withComputed(({ selectedRows, chunks, chunkCursor, activeList }) => ({
+    /** Distinct plotted entities across the selection — contractId for
+     *  1-leg rows, leg-set signature for spreads (#1890). */
+    uniqueCount: computed(() => new Set(selectedRows().map(rowEmitKey)).size),
+    /** The send payload previewed as `date,token` lines — contractId
+     *  for contract entries, `{openDate} {templateId}` label for
+     *  spreads (labels don't re-parse as contracts; the Lines tab is a
+     *  preview, not the send channel). */
+    emittedLines: computed(() =>
+      entriesToLines(
+        rowsToMixedEntries(selectedRows(), emitContext(activeList())).entries,
+      ),
+    ),
     currentChunk: computed(
       () => chunks()[clamp(chunkCursor(), chunks().length)] ?? [],
     ),
@@ -158,7 +190,7 @@ export const ContractListSessionStore = signalStore(
         index: clamp(chunkCursor(), list.length),
         total: list.length,
         days: new Set(cur.map((r) => r.entryDate)).size,
-        unique: new Set(cur.map((r) => r.contractId)).size,
+        unique: new Set(cur.map(rowEmitKey)).size,
         startDate: cur[0]?.entryDate ?? null,
         endDate: cur[cur.length - 1]?.entryDate ?? null,
       };
@@ -226,11 +258,14 @@ export const ContractListSessionStore = signalStore(
       persist();
     };
 
-    /** Single emit primitive — lines + lastEmitted in one patch. */
-    const emitSelected = (): string[] => {
-      const lines = toPairLines(store.selectedRows());
-      patchState(store, { lastEmitted: lines });
-      return lines;
+    /** Single emit primitive — mixed entries + lastEmitted in one patch. */
+    const emitSelected = (): RowsToEntriesResult => {
+      const result = rowsToMixedEntries(
+        store.selectedRows(),
+        emitContext(store.activeList()),
+      );
+      patchState(store, { lastEmitted: entriesToLines(result.entries) });
+      return result;
     };
 
     /** `wipePersisted` is only set on restore-initiated loads — it
@@ -284,7 +319,7 @@ export const ContractListSessionStore = signalStore(
       restore: ListSessionSettings | undefined,
       symbol: string,
     ): void => {
-      const dates = pickRowsOf(doc.rows).map((r) => r.entryDate);
+      const dates = positionRowsOf(doc.rows).map((r) => r.entryDate);
       const dateSet = new Set(dates);
       const size = restore?.chunkSize ?? store.chunkSize();
       const chunkCount = Math.ceil(dates.length / size);
@@ -464,12 +499,17 @@ export const ContractListSessionStore = signalStore(
         );
       },
 
-      /** Contract-id substring filter (case-insensitive; empty = all). */
+      /** Contract-id substring filter (case-insensitive; empty = all) —
+       *  matches ANY option leg's contractId on a position row (#1890). */
       selectContains(text: string): void {
         const needle = String(text || '').trim().toLowerCase();
         setSelection(
           store.pickRows()
-            .filter((r) => r.contractId.toLowerCase().includes(needle))
+            .filter((r) =>
+              r.legs.some(
+                (l) => l.kind === 'option' && l.contractId.toLowerCase().includes(needle),
+              ),
+            )
             .map((r) => r.entryDate),
         );
       },
@@ -551,12 +591,14 @@ export const ContractListSessionStore = signalStore(
         setSelection(next);
       },
 
-      /** `date,id` lines for the checked rows — the page writes these
-       *  into the pairs textarea and calls the existing load path.
+      /** `{entries, rejected}` for the checked rows — the page routes
+       *  entries straight into `emitEntriesToChart` (contract entries
+       *  ride the same retarget/confirm/rewrite tail as before;
+       *  spread entries bypass the textarea channel entirely, #1890).
        *  #1419: the ONLY emit path is an explicit send — `selection` is
        *  the single source, so what's plotted always equals what's
        *  checked; cursor moves below never emit. */
-      sendSelected(): string[] {
+      sendSelectedEntries(): RowsToEntriesResult {
         return emitSelected();
       },
 

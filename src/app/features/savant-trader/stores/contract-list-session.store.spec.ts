@@ -11,9 +11,16 @@ import { from, of, throwError } from 'rxjs';
 
 import { TradeSide } from '@common';
 import { OptionType } from '@options/common';
-import type { ContractListPickRowV1, ContractListRowV1 } from '@options-replay/contracts';
+import type {
+  ContractListNoSelectionRow,
+  ContractListPositionRow,
+  ContractListRow,
+  PickDocCoordinate,
+  PositionLeg,
+} from '@options-replay/contracts';
 import type { OptionsContractListUi } from '../backtest/common/options-replay.types';
 import { ContractListService } from '../services/contract-list.service';
+import { SpreadType } from '@spread/contracts';
 import { ContractListSessionStore } from './contract-list-session.store';
 import {
   LIST_SESSION_PREFIX,
@@ -22,12 +29,21 @@ import {
   saveListSession,
 } from '../utils/contract-list-session-settings';
 
-const pick = (entryDate: string, contractId = 'QQQ260619C00500000'): ContractListPickRowV1 => ({
-  kind: 'pick',
-  entryDate,
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+const leg = (
+  contractId: string,
+  side = TradeSide.LONG,
+  over: Partial<PositionLeg> = {},
+): PositionLeg => ({
+  kind: 'option',
+  side,
+  coordinate: COORDINATE,
   contractId,
-  side: TradeSide.LONG,
-  repeatsPrevious: false,
   underlyingClose: 500,
   expiration: '2026-06-19',
   dte: 9,
@@ -39,38 +55,50 @@ const pick = (entryDate: string, contractId = 'QQQ260619C00500000'): ContractLis
   ask: 5.1,
   volume: 100,
   openInterest: 1000,
+  ...over,
 });
 
-const miss = (entryDate: string): ContractListRowV1 => ({
+/** 1-option-leg position row — what every v1 pick narrows to. */
+const pick = (entryDate: string, contractId = 'QQQ260619C00500000'): ContractListPositionRow => ({
+  kind: 'position',
+  entryDate,
+  legs: [leg(contractId)],
+  repeatsPrevious: false,
+});
+
+const miss = (entryDate: string): ContractListNoSelectionRow => ({
   kind: 'no-selection',
   entryDate,
   reason: 'miss',
+  legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'miss' }],
 });
 
-const listDoc = (rows: ContractListRowV1[], over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
+const listDoc = (rows: ContractListRow[], over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
   listId: 'run-1_QQQ',
   runId: 'run-1',
   symbol: 'QQQ',
   templateId: 'csp-45-20',
   status: 'success',
   rows,
-  pickDocMeta: {
-    coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
-    gridVersion: 1,
-    pickCount: rows.filter((r) => r.kind === 'pick').length,
-    missCount: rows.filter((r) => r.kind === 'no-selection').length,
-    firstDate: rows[0]?.entryDate ?? '',
-    lastDate: rows[rows.length - 1]?.entryDate ?? '',
-  },
+  legMetas: [
+    {
+      coordinate: COORDINATE,
+      gridVersion: 1,
+      pickCount: rows.filter((r) => r.kind === 'position').length,
+      missCount: rows.filter((r) => r.kind === 'no-selection').length,
+      firstDate: rows[0]?.entryDate ?? '',
+      lastDate: rows[rows.length - 1]?.entryDate ?? '',
+    },
+  ],
   generatedAtIso: '2026-06-30T15:00:00Z',
   ...over,
 });
 
 /** 15 pick days d01..d15 plus misses on distinct dates (d16..d18);
  *  contract ids cycle so unique-count differs from row-count. */
-const fifteenRows = (): ContractListRowV1[] => {
+const fifteenRows = (): ContractListRow[] => {
   const ids = ['AAA', 'AAA', 'AAA', 'BBB', 'BBB', 'CCC', 'DDD', 'DDD', 'EEE', 'FFF', 'FFF', 'GGG', 'HHH', 'III', 'JJJ'];
-  const rows: ContractListRowV1[] = [];
+  const rows: ContractListRow[] = [];
   for (let i = 1; i <= 15; i++) {
     const d = `2026-06-${String(i).padStart(2, '0')}`;
     rows.push(pick(d, `${ids[i - 1]}260619C00500000`));
@@ -147,7 +175,7 @@ describe('ContractListSessionStore', () => {
     });
 
     it('names the error for a doc with no pick metadata', async () => {
-      getList$.mockReturnValue(of(listDoc(fifteenRows(), { pickDocMeta: undefined })));
+      getList$.mockReturnValue(of(listDoc(fifteenRows(), { legMetas: [] })));
       store.setSymbol('QQQ');
       await store.loadList('run-1_QQQ');
 
@@ -449,13 +477,92 @@ describe('ContractListSessionStore', () => {
       await store.loadList('run-1_QQQ');
     });
 
-    it('sendSelected emits entryDate,id lines in order, duplicates preserved', () => {
+    it('sendSelectedEntries emits contract entries — one per contract, markerDates unioned', () => {
       store.selectAll();
-      const lines = store.sendSelected();
-      expect(lines).toHaveLength(15);
-      expect(lines[0]).toBe('2026-06-01,AAA260619C00500000');
-      expect(lines[2]).toBe('2026-06-03,AAA260619C00500000');
-      expect(store.lastEmitted()).toEqual(lines);
+      const { entries, rejected } = store.sendSelectedEntries();
+      expect(rejected).toEqual([]);
+      // 10 unique contracts across 15 pick days, earliest-openDate order.
+      expect(entries).toHaveLength(10);
+      expect(entries[0]).toEqual({
+        contractId: 'AAA260619C00500000',
+        openDate: '2026-06-01',
+        markerDates: ['2026-06-01', '2026-06-02', '2026-06-03'],
+      });
+      expect(store.lastEmitted().length).toBeGreaterThan(0);
+      expect(store.lastEmitted()[0]).toBe('2026-06-01,AAA260619C00500000');
+    });
+
+    it('a vertical position row emits a PlottedSpreadEntry — leg-set key, unioned markers, {openDate} {templateId} label (#1890)', async () => {
+      const vertical = (entryDate: string): ContractListPositionRow => ({
+        kind: 'position',
+        entryDate,
+        legs: [
+          leg('QQQ261016C00710000', TradeSide.LONG, { strike: 710 }),
+          leg('QQQ261016C00720000', TradeSide.SHORT, { strike: 720 }),
+        ],
+        repeatsPrevious: false,
+      });
+      getList$.mockReturnValue(
+        of(
+          listDoc([
+            vertical('2026-06-01'),
+            vertical('2026-06-02'),
+            pick('2026-06-03', 'AAA260619C00500000'),
+          ]),
+        ),
+      );
+      await store.loadList('run-1_QQQ');
+      store.selectAll();
+
+      const { entries, rejected } = store.sendSelectedEntries();
+
+      expect(rejected).toEqual([]);
+      expect(entries).toHaveLength(2);
+      expect(entries.find((e) => 'spread' in e)).toEqual({
+        spread: {
+          symbol: 'QQQ',
+          spreadType: SpreadType.VERTICAL,
+          legs: [
+            { optionType: OptionType.CALL, strike: 710, expiration: '2026-06-19', direction: 'long' },
+            { optionType: OptionType.CALL, strike: 720, expiration: '2026-06-19', direction: 'short' },
+          ],
+        },
+        openDate: '2026-06-01',
+        markerDates: ['2026-06-01', '2026-06-02'],
+        label: '2026-06-01 csp-45-20',
+      });
+      // Entities, not contracts: 1 spread + 1 contract.
+      expect(store.uniqueCount()).toBe(2);
+    });
+
+    it('a stock-leg position row lands on rejected — the send still carries chartable entries (#1890)', async () => {
+      const stockRow = (entryDate: string): ContractListPositionRow => ({
+        kind: 'position',
+        entryDate,
+        legs: [
+          leg('QQQ261016C00710000'),
+          { kind: 'stock', side: TradeSide.LONG, underlyingClose: 500 },
+        ],
+        repeatsPrevious: false,
+      });
+      getList$.mockReturnValue(
+        of(listDoc([stockRow('2026-06-01'), pick('2026-06-02', 'AAA260619C00500000')])),
+      );
+      await store.loadList('run-1_QQQ');
+      store.selectAll();
+
+      const { entries, rejected } = store.sendSelectedEntries();
+
+      expect(entries).toHaveLength(1);
+      expect(entries[0]).toEqual({
+        contractId: 'AAA260619C00500000',
+        openDate: '2026-06-02',
+        markerDates: ['2026-06-02'],
+      });
+      expect(rejected).toEqual([
+        { raw: '2026-06-01 (1 day, 2 legs)', reason: 'stock-legs' },
+      ]);
+      expect(store.uniqueCount()).toBe(2); // spread-shaped leg set + contract
     });
 
     it('emittedLines previews the selection payload', () => {
@@ -467,7 +574,7 @@ describe('ContractListSessionStore', () => {
 
     it('a fresh list apply clears lastEmitted — no stale emit leaks across docs', async () => {
       store.selectAll();
-      store.sendSelected();
+      store.sendSelectedEntries();
       expect(store.lastEmitted().length).toBeGreaterThan(0);
       getList$.mockReturnValue(of(listDoc(fifteenRows())));
       await store.loadList('run-1_QQQ');
@@ -479,7 +586,7 @@ describe('ContractListSessionStore', () => {
     // Two-month pick fixture — 2026-06-01 is a Monday; July Mondays are
     // 07-06/07-13. Weeks-of-month are ceil(day/7) blocks anchored on the
     // first pick row.
-    const twoMonthRows = (): ContractListRowV1[] =>
+    const twoMonthRows = (): ContractListRow[] =>
       ['2026-06-01', '2026-06-03', '2026-06-08', '2026-06-15', '2026-07-01', '2026-07-06', '2026-07-13']
         .map((d) => pick(d, `AAA${d.replace(/-/g, '')}C00500000`));
 
