@@ -149,21 +149,33 @@ export class OptionChartLoadService {
    *  PlottedEntry[] (markers already folded per contract) and skip
    *  parsing straight into the shared confirm+load tail. On a
    *  successful load the textarea is rewritten to one `date,id` line
-   *  per marker date — `parsePlottedEntries` unions repeated lines
-   *  back into `markerDates`, so a re-paste/re-load of the field
-   *  round-trips the full plotted set, dots included (the same
-   *  field/plotted-set invariant `onLoad` maintains).
+   *  per marker date per CONTRACT entry — `parsePlottedEntries` unions
+   *  repeated lines back into `markerDates`, so a re-paste/re-load of
+   *  the field round-trips the contract set. Spread entries drop out
+   *  of the rewrite: they have no `date,id` serialization (accepted
+   *  v1 gap, #1890).
    *
    *  `skipLargeConfirm`: set when the entries already survived a
    *  narrowing choice (the `?results=` pick dialog, #1471) — asking
    *  "load all N?" again after the user just chose them is a
-   *  dead-end second dialog. */
-  emitEntriesToChart(entries: PlottedEntry[], opts?: { skipLargeConfirm?: boolean }): void {
-    if (this.loadConfirmOpen || entries.length === 0) return;
+   *  dead-end second dialog.
+   *
+   *  `carryRejections`: rows the emitter already classified as
+   *  unchartable (unsupported leg sets, stock legs, #1890) — merged
+   *  into the same notice channel as parse/underlying rejects. */
+  emitEntriesToChart(
+    entries: PlottedEntry[],
+    opts?: { skipLargeConfirm?: boolean; carryRejections?: RejectedEntry[] },
+  ): void {
+    if (this.loadConfirmOpen) return;
     // The send's own underlying picks the page symbol too — a
     // foreign-symbol results set auto-swaps rather than plotting under
     // the wrong underlying.
-    const rejected: RejectedEntry[] = [];
+    const rejected: RejectedEntry[] = [...(opts?.carryRejections ?? [])];
+    if (entries.length === 0) {
+      if (rejected.length) this.rejectedEntries.set(rejected);
+      return;
+    }
     const keep = this.retargetUnderlying(entries, rejected);
     // Sends never parse tokens — a stale notice from a previous paste
     // shouldn't ride above the fresh send's chips.
@@ -173,12 +185,10 @@ export class OptionChartLoadService {
       if (!loaded) return;
       this.page.occIdInput = keep
         .flatMap((e) => {
-          // Spread entries have no contract token — the label stands in
-          // until the spread textarea round-trip lands (PRD: deferred).
-          const id = isSpreadEntry(e) ? e.label : e.contractId;
+          if (isSpreadEntry(e)) return [];
           return e.markerDates?.length
-            ? e.markerDates.map((d) => `${d},${id}`)
-            : [e.openDate ? `${e.openDate},${id}` : id];
+            ? e.markerDates.map((d) => `${d},${e.contractId}`)
+            : [e.openDate ? `${e.openDate},${e.contractId}` : e.contractId];
         })
         .join('\n');
     });
@@ -192,6 +202,10 @@ export class OptionChartLoadService {
         return 'invalid date (use YYYY-MM-DD)';
       case 'wrong-underlying':
         return `not a ${(this.page.symbol() || '').trim().toUpperCase()} contract`;
+      case 'unsupported-spread':
+        return 'option legs do not form a supported spread';
+      case 'stock-legs':
+        return 'position contains a stock leg';
     }
   }
 }

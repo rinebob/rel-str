@@ -25,7 +25,11 @@ import { OptionsReplayRunsService } from '../../backtest/services/options-replay
 import { LocalBarReadService } from '../../../../core/services/local-bar-read.service';
 import { TradeSide } from '@common';
 import { OptionType } from '@options/common';
-import type { ContractListPickRowV1, ContractListRowV1 } from '@options-replay/contracts';
+import type {
+  ContractListPositionRow,
+  ContractListRow,
+  PickDocCoordinate,
+} from '@options-replay/contracts';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import { OPTION_CHART_PAGE_PROVIDERS } from './option-chart-page.providers';
 import { OptionChartPageService } from './option-chart-page.service';
@@ -35,24 +39,40 @@ import { OptionChartListService } from './option-chart-list.service';
 import { OptionChartReplayService } from './option-chart-replay.service';
 import { OptionChartGeneratorService } from './option-chart-generator.service';
 import { ContractListPickerComponent } from '../../components/contract-list-picker/contract-list-picker.component';
+import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
+import type { PlottedSpreadEntry } from '@options-contract/contracts';
+import { SpreadType } from '@spread/contracts';
 
-const pickRow = (entryDate: string, contractId: string): ContractListPickRowV1 => ({
-  kind: 'pick',
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+/** 1-option-leg position row — what every v1 pick narrows to (#1890). */
+const pickRow = (entryDate: string, contractId: string): ContractListPositionRow => ({
+  kind: 'position',
   entryDate,
-  contractId,
-  side: TradeSide.LONG,
+  legs: [
+    {
+      kind: 'option',
+      side: TradeSide.LONG,
+      coordinate: COORDINATE,
+      contractId,
+      underlyingClose: 500,
+      expiration: '2026-06-19',
+      dte: 9,
+      strike: 500,
+      delta: 0.5,
+      iv: 0.2,
+      mark: 5,
+      bid: 4.9,
+      ask: 5.1,
+      volume: 100,
+      openInterest: 1000,
+    },
+  ],
   repeatsPrevious: false,
-  underlyingClose: 500,
-  expiration: '2026-06-19',
-  dte: 9,
-  strike: 500,
-  delta: 0.5,
-  iv: 0.2,
-  mark: 5,
-  bid: 4.9,
-  ask: 5.1,
-  volume: 100,
-  openInterest: 1000,
 });
 
 const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
@@ -61,15 +81,17 @@ const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractList
   symbol: 'QQQ',
   templateId: 'csp-45-20',
   status: 'success',
-  rows: [pickRow('2026-06-10', 'QQQ260619P00470000')] as ContractListRowV1[],
-  pickDocMeta: {
-    coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
-    gridVersion: 1,
-    pickCount: 1,
-    missCount: 0,
-    firstDate: '2026-06-10',
-    lastDate: '2026-06-10',
-  },
+  rows: [pickRow('2026-06-10', 'QQQ260619P00470000')] as ContractListRow[],
+  legMetas: [
+    {
+      coordinate: COORDINATE,
+      gridVersion: 1,
+      pickCount: 1,
+      missCount: 0,
+      firstDate: '2026-06-10',
+      lastDate: '2026-06-10',
+    },
+  ],
   generatedAtIso: '2026-06-16T10:00:00Z',
   ...over,
 });
@@ -408,6 +430,14 @@ describe('OptionChartLoadService — emit seam', () => {
     expect(load.rejectionReasonLabel('wrong-underlying')).toBe('not a SPY contract');
   });
 
+  it('rejectionReasonLabel names the new emit rejections (#1890)', () => {
+    const { load } = setup();
+    expect(load.rejectionReasonLabel('unsupported-spread')).toBe(
+      'option legs do not form a supported spread',
+    );
+    expect(load.rejectionReasonLabel('stock-legs')).toBe('position contains a stock leg');
+  });
+
   it('a send while the >50 confirm is pending drops — no stacked dialog, no queued load', async () => {
     const { load, store } = setup();
     const dialog = TestBed.inject(DsDialogService) as unknown as { open: jest.Mock };
@@ -430,6 +460,92 @@ describe('OptionChartLoadService — emit seam', () => {
 
     expect(loadPlotted).toHaveBeenCalledTimes(1);
     expect(loadPlotted.mock.calls[0][0]).toHaveLength(51);
+  });
+
+  /** Spread entry fixture — a QQQ vertical per the TEST-FE fixtures. */
+  const spreadEntry = (symbol = 'QQQ'): PlottedSpreadEntry => ({
+    spread: {
+      symbol,
+      legs: [
+        { optionType: OptionType.CALL, strike: 710, expiration: '2026-10-16', direction: 'long' },
+        { optionType: OptionType.CALL, strike: 720, expiration: '2026-10-16', direction: 'short' },
+      ],
+      spreadType: SpreadType.VERTICAL,
+    },
+    openDate: '2026-06-10',
+    markerDates: ['2026-06-10', '2026-06-11'],
+    label: '2026-06-10 csp-45-20',
+  });
+
+  it('spread entries retarget on e.spread.symbol — foreign symbol rejects, domestic loads', async () => {
+    const { page, load, store } = setup();
+    const loadPlotted = jest.spyOn(store, 'loadPlotted').mockResolvedValue(undefined);
+
+    load.emitEntriesToChart([spreadEntry('SPY'), spreadEntry('QQQ')]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    // Majority target is a tie → first-seen SPY wins the swap; the QQQ
+    // spread rejects against it naming its label.
+    expect(page.symbol()).toBe('SPY');
+    expect(load.rejectedEntries()).toEqual([
+      { raw: '2026-06-10 csp-45-20', reason: 'wrong-underlying' },
+    ]);
+    expect(loadPlotted).toHaveBeenCalledWith([spreadEntry('SPY')]);
+  });
+
+  it('the textarea rewrite after a mixed send emits contract lines only — spreads drop', async () => {
+    const { page, load, store } = setup();
+    const loadPlotted = jest.spyOn(store, 'loadPlotted').mockResolvedValue(undefined);
+
+    load.emitEntriesToChart([
+      { contractId: 'QQQ260619P00470000', openDate: '2026-06-10', markerDates: ['2026-06-10', '2026-06-12'] },
+      spreadEntry('QQQ'),
+    ]);
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(loadPlotted).toHaveBeenCalled();
+    // Contract markers serialize; the spread has no date,id form — the
+    // rewrite skips it (accepted v1 gap, #1890).
+    expect(page.occIdInput).toBe(
+      '2026-06-10,QQQ260619P00470000\n2026-06-12,QQQ260619P00470000',
+    );
+  });
+
+  it('carryRejections merge into the notice — emitter-classified rows surface with the send', async () => {
+    const { load, store } = setup();
+    const loadPlotted = jest.spyOn(store, 'loadPlotted').mockResolvedValue(undefined);
+
+    load.emitEntriesToChart(
+      [{ contractId: 'QQQ260619P00470000', openDate: '2026-06-10', markerDates: ['2026-06-10'] }],
+      {
+        carryRejections: [
+          { raw: '2026-06-11 (1 day, 3 legs)', reason: 'unsupported-spread' },
+          { raw: '2026-06-12 (1 day, 2 legs)', reason: 'stock-legs' },
+        ],
+      },
+    );
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(loadPlotted).toHaveBeenCalled();
+    expect(load.rejectedEntries()).toEqual([
+      { raw: '2026-06-11 (1 day, 3 legs)', reason: 'unsupported-spread' },
+      { raw: '2026-06-12 (1 day, 2 legs)', reason: 'stock-legs' },
+    ]);
+  });
+
+  it('a rejection-only send loads nothing but still surfaces the notice', async () => {
+    const { load, store } = setup();
+    const loadPlotted = jest.spyOn(store, 'loadPlotted').mockResolvedValue(undefined);
+
+    load.emitEntriesToChart([], {
+      carryRejections: [{ raw: '2026-06-11 (2 days, 2 legs)', reason: 'stock-legs' }],
+    });
+    await new Promise<void>((r) => setTimeout(r, 0));
+
+    expect(loadPlotted).not.toHaveBeenCalled();
+    expect(load.rejectedEntries()).toEqual([
+      { raw: '2026-06-11 (2 days, 2 legs)', reason: 'stock-legs' },
+    ]);
   });
 });
 
@@ -528,7 +644,7 @@ describe('OptionChartReplayService — runs dropdown', () => {
     // Monday pick — the slice is the first 10 Wednesdays only.
     const wed = (i: number) =>
       new Date(Date.UTC(2026, 5, 10 + i * 7)).toISOString().slice(0, 10);
-    const rows: ContractListRowV1[] = [
+    const rows: ContractListRow[] = [
       pickRow('2026-06-08', 'QQQ260619P00400000'),
       ...Array.from({ length: 12 }, (_, i) =>
         pickRow(wed(i), `QQQ260619P004${String(70 + i)}000`),
@@ -546,8 +662,11 @@ describe('OptionChartReplayService — runs dropdown', () => {
     for (const r of listStore.selectedRows()) {
       expect(new Date(`${r.entryDate}T00:00:00Z`).getUTCDay()).toBe(3);
     }
-    expect(listStore.selectedRows().map((r) => r.contractId)).toContain('QQQ260619P00470000');
-    expect(listStore.selectedRows().map((r) => r.contractId)).not.toContain('QQQ260619P00400000');
+    const selectedIds = listStore.selectedRows().flatMap((r) =>
+      r.legs.filter((l) => l.kind === 'option').map((l) => l.contractId),
+    );
+    expect(selectedIds).toContain('QQQ260619P00470000');
+    expect(selectedIds).not.toContain('QQQ260619P00400000');
     // The textarea still carries the same 10 plotted lines.
     expect(page.occIdInput.trim().split('\n')).toHaveLength(10);
   });
@@ -751,15 +870,24 @@ describe('OptionChartListService — analysis-results deep link', () => {
 
     await list.onResultsDocId('run-1_SPY_target-90');
 
-    const onSend = dialog.open.mock.calls[0][1].data.onSend as (lines: string[]) => void;
-    onSend(['2026-06-10,QQQ260619P0040000', '2026-06-10,QQQ260619P0040010']);
+    const onSend = dialog.open.mock.calls[0][1].data.onSend as (result: RowsToEntriesResult) => void;
+    onSend({
+      entries: [
+        { contractId: 'QQQ260619P0040000', openDate: '2026-06-10', markerDates: ['2026-06-10'] },
+        { contractId: 'QQQ260619P0040010', openDate: '2026-06-10', markerDates: ['2026-06-10'] },
+      ],
+      rejected: [],
+    });
 
     expect(emit).toHaveBeenCalledTimes(1);
     expect(emit.mock.calls[0][0]).toEqual([
       { contractId: 'QQQ260619P0040000', openDate: '2026-06-10', markerDates: ['2026-06-10', '2026-06-19'] },
       { contractId: 'QQQ260619P0040010', openDate: '2026-06-10', markerDates: ['2026-06-10', '2026-06-19'] },
     ]);
-    expect(emit).toHaveBeenCalledWith(expect.anything(), { skipLargeConfirm: true });
+    expect(emit).toHaveBeenCalledWith(expect.anything(), {
+      skipLargeConfirm: true,
+      carryRejections: [],
+    });
   });
 
   it('a missing backing list doc degrades to the plain emit — the result doc stands alone', async () => {

@@ -25,7 +25,12 @@ import type { PartnerHistoricalOptionsContractV2Response } from '../../../../cor
 import type { OhlcBar } from '../../../../core/models/market-data.types';
 import { OptionsReplayRunsService } from '../../backtest/services/options-replay-runs.service';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
-import type { ContractListRowV1 } from '@options-replay/contracts';
+import type {
+  ContractListRow,
+  ContractListPositionRow,
+  PickDocCoordinate,
+} from '@options-replay/contracts';
+import { OptionType } from '@options/common';
 import type { PlottedContractEntry } from '@options-contract/contracts';
 import { TradeSide } from '@common';
 
@@ -854,34 +859,57 @@ describe('OptionChartComponent — chart projection', () => {
 });
 
 describe('OptionChartComponent — selection replay dropdown', () => {
-  const pickRow = (entryDate: string, contractId: string): ContractListRowV1 => ({
-    kind: 'pick',
+  const REPLAY_COORDINATE: PickDocCoordinate = {
+    type: OptionType.PUT,
+    targetDelta: -0.2,
+    expiry: { mode: 'nearestDte', dte: 18 },
+  };
+
+  /** 1-option-leg position row — what every v1 pick narrows to (#1890). */
+  const pickRow = (entryDate: string, contractId: string): ContractListPositionRow => ({
+    kind: 'position',
     entryDate,
-    contractId,
-    expiration: '2026-06-19',
-    dte: 18,
-    strike: 470,
-    delta: -0.2,
-    iv: 0.25,
-    mark: 1.5,
-    bid: 1.4,
-    ask: 1.6,
-    volume: 10,
-    openInterest: 100,
-    underlyingClose: 500,
-    side: TradeSide.SHORT,
+    legs: [
+      {
+        kind: 'option',
+        side: TradeSide.SHORT,
+        coordinate: REPLAY_COORDINATE,
+        contractId,
+        expiration: '2026-06-19',
+        dte: 18,
+        strike: 470,
+        delta: -0.2,
+        iv: 0.25,
+        mark: 1.5,
+        bid: 1.4,
+        ask: 1.6,
+        volume: 10,
+        openInterest: 100,
+        underlyingClose: 500,
+      },
+    ],
     repeatsPrevious: false,
   });
 
   // Under single-symbol runs (#1430) listId IS the runId and the id ends
   // with `_{SYMBOL}` — fixtures model the real keying.
-  const listFor = (symbol: string, rows: ContractListRowV1[]): OptionsContractListUi => ({
+  const listFor = (symbol: string, rows: ContractListRow[]): OptionsContractListUi => ({
     listId: `run1_${symbol}`,
     runId: `run1_${symbol}`,
     symbol,
     templateId: 'csp-45-20',
     status: 'success',
     rows,
+    legMetas: [
+      {
+        coordinate: REPLAY_COORDINATE,
+        gridVersion: 1,
+        pickCount: rows.filter((r) => r.kind === 'position').length,
+        missCount: rows.filter((r) => r.kind === 'no-selection').length,
+        firstDate: rows[0]?.entryDate ?? '',
+        lastDate: rows[rows.length - 1]?.entryDate ?? '',
+      },
+    ],
   });
 
   const WEDNESDAYS = [
@@ -891,11 +919,16 @@ describe('OptionChartComponent — selection replay dropdown', () => {
   ];
 
   it('plots the first 10 Wednesday pick rows on replay selection', async () => {
-    const rows: ContractListRowV1[] = [
+    const rows: ContractListRow[] = [
       pickRow('2026-06-01', 'QQQ260619P00470000'), // Monday — excluded
       pickRow('2026-06-02', 'QQQ260619P00470000'), // Tuesday — excluded
       ...WEDNESDAYS.map((d, i) => pickRow(d, `QQQ260619P00${470 + i}000`)),
-      { kind: 'no-selection', entryDate: '2026-08-26', reason: 'miss' },
+      {
+        kind: 'no-selection',
+        entryDate: '2026-08-26',
+        reason: 'miss',
+        legMisses: [{ legIndex: 0, coordinate: REPLAY_COORDINATE, reason: 'miss' }],
+      },
     ];
     const { store, component } = setup(undefined, true, [], [listFor('QQQ', rows)]);
 

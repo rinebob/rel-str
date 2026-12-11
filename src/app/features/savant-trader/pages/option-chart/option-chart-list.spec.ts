@@ -15,7 +15,11 @@ import { BehaviorSubject, from, of, Subject, type Observable } from 'rxjs';
 
 import { TradeSide } from '@common';
 import { OptionType } from '@options/common';
-import type { ContractListPickRowV1, ContractListRowV1 } from '@options-replay/contracts';
+import type {
+  ContractListPositionRow,
+  ContractListRow,
+  PickDocCoordinate,
+} from '@options-replay/contracts';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import { OptionChartComponent } from './option-chart.component';
 import { OptionsContractViewerStore } from '../../stores/options-contract-viewer.store';
@@ -31,28 +35,42 @@ import { OptionsReplayRunsService } from '../../backtest/services/options-replay
 import { OptionsAnalysisRunsService } from '../../backtest/services/options-analysis-runs.service';
 import { EXIT_REGISTRY_VERSION } from '@options-analysis/registry';
 import { LIST_SESSION_VERSION, saveListSession } from '../../utils/contract-list-session-settings';
+import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
 import { LocalBarReadService } from '../../../../core/services/local-bar-read.service';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../../core/models/partner.types';
 
 const QQQ_PUT = 'QQQ260619P00470000';
 
-const pickRow = (entryDate: string, contractId: string): ContractListPickRowV1 => ({
-  kind: 'pick',
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+/** 1-option-leg position row — what every v1 pick narrows to (#1890). */
+const pickRow = (entryDate: string, contractId: string): ContractListPositionRow => ({
+  kind: 'position',
   entryDate,
-  contractId,
-  side: TradeSide.LONG,
+  legs: [
+    {
+      kind: 'option',
+      side: TradeSide.LONG,
+      coordinate: COORDINATE,
+      contractId,
+      underlyingClose: 500,
+      expiration: '2026-06-19',
+      dte: 9,
+      strike: 500,
+      delta: 0.5,
+      iv: 0.2,
+      mark: 5,
+      bid: 4.9,
+      ask: 5.1,
+      volume: 100,
+      openInterest: 1000,
+    },
+  ],
   repeatsPrevious: false,
-  underlyingClose: 500,
-  expiration: '2026-06-19',
-  dte: 9,
-  strike: 500,
-  delta: 0.5,
-  iv: 0.2,
-  mark: 5,
-  bid: 4.9,
-  ask: 5.1,
-  volume: 100,
-  openInterest: 1000,
 });
 
 const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
@@ -61,15 +79,17 @@ const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractList
   symbol: 'QQQ',
   templateId: 'csp-45-20',
   status: 'success',
-  rows: [pickRow('2026-06-10', QQQ_PUT)] as ContractListRowV1[],
-  pickDocMeta: {
-    coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
-    gridVersion: 1,
-    pickCount: 1,
-    missCount: 0,
-    firstDate: '2026-06-10',
-    lastDate: '2026-06-10',
-  },
+  rows: [pickRow('2026-06-10', QQQ_PUT)] as ContractListRow[],
+  legMetas: [
+    {
+      coordinate: COORDINATE,
+      gridVersion: 1,
+      pickCount: 1,
+      missCount: 0,
+      firstDate: '2026-06-10',
+      lastDate: '2026-06-10',
+    },
+  ],
   generatedAtIso: '2026-06-16T10:00:00Z',
   ...over,
 });
@@ -533,11 +553,14 @@ describe('OptionChartComponent — contract-list session wiring', () => {
     );
   });
 
-  it('picker send lines land in the textarea through the loadPlotted path', async () => {
+  it('picker send entries land in the textarea through the loadPlotted path', async () => {
     const { component, store } = setup();
     component.ngOnInit();
 
-    component.onListSend([`2026-06-10,${QQQ_PUT}`]);
+    component.onListSend({
+      entries: [{ contractId: QQQ_PUT, openDate: '2026-06-10', markerDates: ['2026-06-10'] }],
+      rejected: [],
+    });
     await flush();
 
     expect(component.occIdInput).toBe(`2026-06-10,${QQQ_PUT}`);
@@ -548,11 +571,17 @@ describe('OptionChartComponent — contract-list session wiring', () => {
     const { component, store } = setup();
     component.ngOnInit();
 
-    component.onListSend([`2026-06-10,${QQQ_PUT}`]);
+    component.onListSend({
+      entries: [{ contractId: QQQ_PUT, openDate: '2026-06-10', markerDates: ['2026-06-10'] }],
+      rejected: [],
+    });
     await flush();
     expect(store.plottedContracts()[QQQ_PUT]).toBeTruthy();
 
-    component.onListSend(['2026-06-11,QQQ260619P00480000']);
+    component.onListSend({
+      entries: [{ contractId: 'QQQ260619P00480000', openDate: '2026-06-11', markerDates: ['2026-06-11'] }],
+      rejected: [],
+    });
     await flush();
     expect(store.plottedContracts()[QQQ_PUT]).toBeUndefined();
     expect(store.plottedContracts()['QQQ260619P00480000']?.entry.openDate).toBe('2026-06-11');
@@ -566,18 +595,19 @@ describe('OptionChartComponent — contract-list session wiring', () => {
 
     component.openListPicker();
     const config = dialog.open.mock.calls.at(-1)![1] as {
-      data?: { onSend?: (lines: string[]) => void };
+      data?: { onSend?: (result: RowsToEntriesResult) => void };
     };
     expect(config.data?.onSend).toBeInstanceOf(Function);
     // The picker is still open — openDialogs must not block the load
     // (the >50-confirm guard is scoped to the confirm, not any dialog).
     expect(dialog.openDialogs.length).toBe(1);
 
-    // The dialog calls sendSelected() → close() → onSend(lines) — the
-    // emit the store produced is what the page writes into the textarea.
-    // (Empty default: select first so the send carries a line.)
+    // The dialog calls sendSelectedEntries() → close() → onSend(result)
+    // — the emit the store produced is what the page writes into the
+    // textarea as contract lines. (Empty default: select first so the
+    // send carries an entry.)
     listStore.selectAll();
-    config.data!.onSend!(listStore.sendSelected());
+    config.data!.onSend!(listStore.sendSelectedEntries());
     await flush();
 
     expect(component.occIdInput).toBe(`2026-06-10,${QQQ_PUT}`);
@@ -659,7 +689,7 @@ describe('OptionChartComponent — session emit seam', () => {
   beforeEach(() => localStorage.clear());
 
   /** 25 picks → 3 chunks at the default size 10 (10/10/5). */
-  const manyRows = (): ContractListRowV1[] =>
+  const manyRows = (): ContractListRow[] =>
     Array.from({ length: 25 }, (_, i) =>
       pickRow(
         `2026-06-${String(i + 1).padStart(2, '0')}`,
@@ -667,21 +697,25 @@ describe('OptionChartComponent — session emit seam', () => {
       ),
     );
 
-  const loadMany = (listStore: InstanceType<typeof ContractListSessionStore>): ContractListRowV1[] => {
+  const loadMany = (listStore: InstanceType<typeof ContractListSessionStore>): ContractListRow[] => {
     const rows = manyRows();
     listStore.setSymbol('QQQ');
     listStore.loadListDoc(listDoc({ rows }));
     return rows;
   };
 
-  /** emitSessionLines is the picker's onSend seam (#1363 strip removed
-   *  in #1402 — the seam survives; only the strip is gone): sent lines
-   *  land in the textarea through the same loadPlotted path. */
-  it('send lines land in the textarea through the loadPlotted path', async () => {
+  /** emitSessionEntries is the picker's onSend seam (#1363 strip removed
+   *  in #1402 — the seam survives; only the strip is gone): sent entries
+   *  land in the textarea as contract lines through the loadPlotted
+   *  path (#1890 entries channel). */
+  it('send entries land in the textarea through the loadPlotted path', async () => {
     const { component, store } = setup();
     component.ngOnInit();
 
-    component.emitSessionLines([`2026-06-10,${QQQ_PUT}`]);
+    component.emitSessionEntries({
+      entries: [{ contractId: QQQ_PUT, openDate: '2026-06-10', markerDates: ['2026-06-10'] }],
+      rejected: [],
+    });
     await flush();
 
     expect(component.occIdInput).toBe(`2026-06-10,${QQQ_PUT}`);
@@ -696,13 +730,17 @@ describe('OptionChartComponent — session emit seam', () => {
     component.ngOnInit();
     component.occIdInput = `2026-06-01,${QQQ_PUT}`;
     const loadSpy = jest.spyOn(store, 'loadPlotted');
-    const lines = Array.from(
+    const entries = Array.from(
       { length: 60 },
-      (_, i) => `2026-06-01,QQQ260619P${String(48000 + i).padStart(8, '0')}`,
+      (_, i) => ({
+        contractId: `QQQ260619P${String(48000 + i).padStart(8, '0')}`,
+        openDate: '2026-06-01',
+        markerDates: ['2026-06-01'],
+      }),
     );
     dialog.open.mockReturnValueOnce({ afterClosed: () => of(false) });
 
-    component.emitSessionLines(lines);
+    component.emitSessionEntries({ entries, rejected: [] });
     await flush();
     await flush();
 
@@ -715,17 +753,23 @@ describe('OptionChartComponent — session emit seam', () => {
     const { component, store, dialog } = setup();
     component.ngOnInit();
     const loadSpy = jest.spyOn(store, 'loadPlotted').mockResolvedValue(undefined);
-    const lines = Array.from(
+    const entries = Array.from(
       { length: 60 },
-      (_, i) => `2026-06-01,QQQ260619P${String(48000 + i).padStart(8, '0')}`,
+      (_, i) => ({
+        contractId: `QQQ260619P${String(48000 + i).padStart(8, '0')}`,
+        openDate: '2026-06-01',
+        markerDates: ['2026-06-01'],
+      }),
     );
     dialog.open.mockReturnValueOnce({ afterClosed: () => of(true) });
 
-    component.emitSessionLines(lines);
+    component.emitSessionEntries({ entries, rejected: [] });
     await flush();
     await flush();
 
-    expect(component.occIdInput).toBe(lines.join('\n'));
+    expect(component.occIdInput).toBe(
+      entries.map((e) => `${e.openDate},${e.contractId}`).join('\n'),
+    );
     expect(loadSpy).toHaveBeenCalledTimes(1);
   });
 

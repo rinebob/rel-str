@@ -37,6 +37,7 @@ import { openDateWithinBound, type StudyRange } from '../../utils/option-group-g
 import type { ContractCatalogEntry } from '@options-contract/contracts';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
+import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
 import type { OptionsReplayRunUi } from '../../backtest/common/options-replay.types';
 import { OptionChartPageService } from './option-chart-page.service';
 import { OptionChartCatalogService, type SortField } from './option-chart-catalog.service';
@@ -183,13 +184,17 @@ export class OptionChartComponent implements OnInit, OnDestroy {
   // ── Contract-list wiring (option-chart-list.service.ts) ─────────────
 
   readonly listErrorText = this.list.listErrorText;
-  readonly emitSessionLines = this.list.emitSessionLines;
+  readonly emitSessionEntries = this.list.emitSessionEntries;
   readonly onContractListDocId = (docId: string): Promise<void> => this.list.onContractListDocId(docId);
   readonly onContractListDoc = (doc: OptionsContractListUi): void => this.list.onContractListDoc(doc);
   readonly openListChooser = (): void => this.list.openListChooser();
   readonly openListPicker = (): void => this.list.openListPicker();
-  /** Picker handoff — same emit path as the generator send. */
-  readonly onListSend = (lines: string[]): void => this.load.emitLinesToChart(lines);
+  /** Picker handoff — entries channel (#1890): spreads can't serialize
+   *  to `date,id` lines, so the session send rides the structured
+   *  `emitEntriesToChart` path (the textarea stays the generator/paste
+   *  channel). Spec seam — the picker calls `onSend` in dialog data. */
+  readonly onListSend = (result: RowsToEntriesResult): void =>
+    this.list.emitSessionEntries(result);
 
   // ── Replay selector (option-chart-replay.service.ts) ────────────────
 

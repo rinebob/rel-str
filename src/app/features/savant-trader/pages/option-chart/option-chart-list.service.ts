@@ -20,6 +20,7 @@ import { OptionsAnalysisRunsService } from '../../backtest/services/options-anal
 import { EXIT_REGISTRY_VERSION } from '@options-analysis/registry';
 import type { AnalysisResultDoc } from '@options-analysis/contracts';
 import { resultDocToPlottedEntries } from '../../utils/analysis-results-emit.util';
+import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import { ContractListChooserComponent } from '../../components/contract-list-chooser/contract-list-chooser.component';
 import {
@@ -29,6 +30,7 @@ import {
 import { OptionChartPageService } from './option-chart-page.service';
 import { LARGE_LIST_WARN_THRESHOLD, OptionChartLoadService } from './option-chart-load.service';
 import type { PlottedContractEntry } from '@options-contract/contracts';
+import { isSpreadEntry } from '@options-contract/contracts';
 
 @Injectable()
 export class OptionChartListService {
@@ -61,9 +63,13 @@ export class OptionChartListService {
    *  root `effect` on `lastEmitted` was the planned seam but deadlocks
    *  the zoneless scheduler while Zone.js is still loaded (NG0914
    *  state), so the callback is explicit: emitters call store.send*
-   *  then this. */
-  readonly emitSessionLines = (lines: string[]): void => {
-    if (lines.length) this.load.emitLinesToChart(lines);
+   *  then this. The send is entries-shaped (#1890): spreads ride the
+   *  structured channel the textarea can't carry, and emitter-side
+   *  rejections surface through the load path's notice. */
+  readonly emitSessionEntries = (result: RowsToEntriesResult): void => {
+    if (result.entries.length || result.rejected.length) {
+      this.load.emitEntriesToChart(result.entries, { carryRejections: result.rejected });
+    }
   };
 
   /** Ordering guard for `onContractListDocId` — two sequential `?list=`
@@ -78,11 +84,12 @@ export class OptionChartListService {
   private pickerRef: DsDialogRef<ContractListPickerComponent> | null = null;
 
   /** The Send installed on the open picker — the results-narrow flow
-   *  substitutes a mapping callback for the default lines path, so an
+   *  substitutes a mapping callback for the default entries path, so an
    *  open picker whose Send doesn't match the request can't serve it:
-   *  reusing it would emit through the wrong mapping (plain lines lose
-   *  markers; the results map over a list session emits nothing). */
-  private pickerOnSend: ((lines: string[]) => void) | null = null;
+   *  reusing it would emit through the wrong mapping (plain entries
+   *  lose result markers; the results map over a list session emits
+   *  nothing). */
+  private pickerOnSend: ((result: RowsToEntriesResult) => void) | null = null;
 
   /** `?list={docId}` deep-link — contract-list picker send. Called once
    *  from the page's ngOnInit. */
@@ -179,13 +186,16 @@ export class OptionChartListService {
   /** Result send over the threshold → the picker over the backing list
    *  doc. The doc loads into the session with the result trades' pick
    *  days pre-checked, then the picker opens with a results-aware Send:
-   *  its `entryDate,contractId` lines map back to the original entries,
-   *  so every marker date survives the narrowing and the large-list
-   *  confirm is skipped — the user already made the call inside the
-   *  picker (#1471). The mapping is contract-granular: a contract picked
-   *  on multiple days is one entry, and selecting any of its rows plots
-   *  the full marker set. A missing/invalid list doc degrades to the
-   *  plain emit (generic confirm) — the result doc stands alone. */
+   *  its emitted contract entries map back to the original result
+   *  entries, so every marker date survives the narrowing and the
+   *  large-list confirm is skipped — the user already made the call
+   *  inside the picker (#1471). The mapping is contract-granular: a
+   *  contract picked on multiple days is one entry, and selecting any
+   *  of its rows plots the full marker set; emitted entries naming no
+   *  result trade drop out (this Send plots result records only) while
+   *  emitter-side rejections still surface (#1890). A missing/invalid
+   *  list doc degrades to the plain emit (generic confirm) — the
+   *  result doc stands alone. */
   private openResultsNarrow(seq: number, doc: AnalysisResultDoc, entries: PlottedContractEntry[]): void {
     const fallback = () => this.load.emitEntriesToChart(entries);
     this.listService
@@ -213,16 +223,20 @@ export class OptionChartListService {
           }
           this.listStore.selectDates(new Set(doc.trades.map((t) => t.pickDate)));
           const byContract = new Map(entries.map((e) => [e.contractId, e]));
-          const seen = new Set<string>();
-          this.openListPicker((lines) => {
-            const subset = lines
-              .map((line) => byContract.get(line.split(',')[1]?.trim() ?? ''))
-              .filter((e): e is PlottedContractEntry => {
-                if (!e || seen.has(e.contractId)) return false;
-                seen.add(e.contractId);
-                return true;
-              });
-            this.load.emitEntriesToChart(subset, { skipLargeConfirm: true });
+          this.openListPicker(({ entries: emitted, rejected }) => {
+            // Contract-granular (#1471): an emitted entry whose
+            // contractId names a result trade is replaced by the result
+            // entry — its pick + terminal markers survive the narrowing.
+            // Entries that name no result trade (extra rows the user
+            // checked, spread positions) are scoped out: this Send plots
+            // result records only.
+            const subset = emitted
+              .map((e) => (isSpreadEntry(e) ? undefined : byContract.get(e.contractId)))
+              .filter((e): e is PlottedContractEntry => e != null);
+            this.load.emitEntriesToChart(subset, {
+              skipLargeConfirm: true,
+              carryRejections: rejected,
+            });
           });
         },
         error: (err: unknown) => {
@@ -318,10 +332,10 @@ export class OptionChartListService {
   /** Session → picker dialog. Send emits through the `onSend` data
    *  callback then closes (#1419); reopening uses the same session
    *  store, so selection/cursor are preserved. `onSend` defaults to the
-   *  plain lines path; the results narrow flow (#1471) substitutes a
-   *  callback that maps emitted lines back to result entries so exit
-   *  markers survive. */
-  openListPicker(onSend: (lines: string[]) => void = this.emitSessionLines): void {
+   *  plain entries path (#1890); the results narrow flow (#1471)
+   *  substitutes a callback that maps emitted contract entries back to
+   *  result entries so exit markers survive. */
+  openListPicker(onSend: (result: RowsToEntriesResult) => void = this.emitSessionEntries): void {
     // Same-send: the open picker already tracks the store — the fresh
     // session state shows through, no second dialog. Different-send:
     // close and reopen so the right Send installs instead of silently
