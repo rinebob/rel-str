@@ -8,7 +8,7 @@ import { firstValueFrom, take } from 'rxjs';
 
 import { OptionsReplayRunsService } from '../../backtest/services/options-replay-runs.service';
 import type { OptionsReplayRunUi } from '../../backtest/common/options-replay.types';
-import type { ContractListPickRowV1 } from '@options-replay/contracts';
+import { positionRowsOf, singleOptionLeg, toPairLines } from '../../utils/contract-list-emit.util';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
 import { OptionChartPageService } from './option-chart-page.service';
 import { OptionChartLoadService } from './option-chart-load.service';
@@ -52,8 +52,11 @@ export class OptionChartReplayService {
         this.replayError.set('No successful contract list in this run');
         return;
       }
-      const picks = list.rows
-        .filter((r): r is ContractListPickRowV1 => r.kind === 'pick')
+      // Contract-only slice (#1890): multi-leg positions can't
+      // serialize to `date,id` lines — the replay plot path predates
+      // spreads and stays contract-only.
+      const picks = positionRowsOf(list.rows)
+        .filter((r) => singleOptionLeg(r) != null)
         .filter((r) => new Date(`${r.entryDate}T00:00:00Z`).getUTCDay() === 3)
         .slice(0, 10);
       if (picks.length === 0) {
@@ -69,7 +72,7 @@ export class OptionChartReplayService {
       if (sym && sym !== this.page.symbol().trim().toUpperCase()) {
         this.page.onSymbolChange(sym);
       }
-      this.page.occIdInput = picks.map((r) => `${r.entryDate},${r.contractId}`).join('\n');
+      this.page.occIdInput = toPairLines(picks).join('\n');
       // Picker sync (#1423): the plotted slice becomes the session — the
       // list section lights up and the picker opens with those rows
       // already checked. loadListDoc bumps loadSeq, so a still-in-flight

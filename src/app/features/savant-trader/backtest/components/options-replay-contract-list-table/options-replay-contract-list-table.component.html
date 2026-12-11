@@ -27,35 +27,54 @@
         </thead>
         <tbody>
           @for (row of tableRows(); track row.entryDate) {
-            @if (row.kind === 'pick' && row.pick) {
-              <tr class="pick-row">
-                <td class="entry-date">{{ row.entryDate }}</td>
-                <td class="contract-id" [title]="row.pick.contractId">
-                  {{ row.pick.contractId }}
-                  @if (row.pick.repeatsPrevious) {
-                    <span class="repeat-badge" title="Same contract as the prior trading day — still a distinct position entry">↻ repeat</span>
+            @if (row.kind === 'position' && row.position) {
+              @for (leg of row.position.legs; track $index; let first = $first) {
+                <tr class="pick-row">
+                  <td class="entry-date">{{ first ? row.entryDate : '' }}</td>
+                  @if (leg.kind === 'option') {
+                    <td class="contract-id" [title]="leg.contractId">
+                      {{ leg.contractId }}
+                      @if (first && row.position.repeatsPrevious) {
+                        <span class="repeat-badge" title="Same position as the prior trading day — still a distinct position entry">↻ repeat</span>
+                      }
+                      @if (first && row.position.legs.length > 1) {
+                        <span class="legs-badge">{{ row.position.legs.length }} legs</span>
+                      }
+                    </td>
+                    <td>{{ sideLabel(leg.side) }}</td>
+                    <td>{{ leg.expiration }} ({{ leg.dte }})</td>
+                    <td class="num">{{ leg.strike | number:'1.2-2' }}</td>
+                    <td class="num">{{ leg.delta | number:'1.2-2' }}</td>
+                    <td class="num">{{ leg.iv | percent:'1.0-1' }}</td>
+                    <td class="num">{{ leg.mark | number:'1.2-2' }}</td>
+                    <td class="num">{{ leg.bid | number:'1.2-2' }} / {{ leg.ask | number:'1.2-2' }}</td>
+                    <td class="num">{{ leg.volume }}</td>
+                    <td class="num">{{ leg.openInterest }}</td>
+                    <td class="num">{{ leg.underlyingClose | number:'1.2-2' }}</td>
+                    <td class="action-cell">
+                      <button
+                        type="button"
+                        class="inspect-button icon-btn" title="Inspect contract mark series"
+                        (click)="inspect.emit({ contractId: leg.contractId, entryDate: row.entryDate })">
+                        <span class="dse-icon">show_chart</span>
+                      </button>
+                    </td>
+                  } @else {
+                    <td class="contract-id" title="Stock leg">STOCK</td>
+                    <td>{{ sideLabel(leg.side) }}</td>
+                    <td>—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td>—</td>
+                    <td class="num">—</td>
+                    <td class="num">—</td>
+                    <td class="num">{{ leg.underlyingClose | number:'1.2-2' }}</td>
+                    <td></td>
                   }
-                </td>
-                <td>{{ sideLabel(row.pick.side) }}</td>
-                <td>{{ row.pick.expiration }} ({{ row.pick.dte }})</td>
-                <td class="num">{{ row.pick.strike | number:'1.2-2' }}</td>
-                <td class="num">{{ row.pick.delta | number:'1.2-2' }}</td>
-                <td class="num">{{ row.pick.iv | percent:'1.0-1' }}</td>
-                <td class="num">{{ row.pick.mark | number:'1.2-2' }}</td>
-                <td class="num">{{ row.pick.bid | number:'1.2-2' }} / {{ row.pick.ask | number:'1.2-2' }}</td>
-                <td class="num">{{ row.pick.volume }}</td>
-                <td class="num">{{ row.pick.openInterest }}</td>
-                <td class="num">{{ row.pick.underlyingClose | number:'1.2-2' }}</td>
-                <td class="action-cell">
-                  <button
- 
- type="button"
- class="inspect-button icon-btn" title="Inspect contract mark series"
- (click)="inspect.emit(row.pick)">
-                    <span class="dse-icon">show_chart</span>
-                  </button>
-                </td>
-              </tr>
+                </tr>
+              }
             } @else {
               <tr class="marker-row">
                 <td class="entry-date">{{ row.entryDate }}</td>

@@ -31,6 +31,7 @@ function makeList(overrides: Partial<OptionsContractListUi> = {}): OptionsContra
     templateId: 'csp-45-20',
     status: 'success',
     rows: [],
+    legMetas: [],
     ...overrides,
   };
 }

@@ -10,27 +10,46 @@ import {
 import { OptionsReplayContractSeriesDialogComponent } from '../options-replay-contract-series-dialog/options-replay-contract-series-dialog.component';
 import { TradeSide } from '@common';
 import type { OptionsContractListUi } from '../../common/options-replay.types';
-import type { ContractListPickRowV1 } from '@options-replay/contracts';
+import type { ContractInspectTarget } from '../options-replay-contract-list-table/options-replay-contract-list-table.component';
+import type {
+  ContractListPositionRow,
+  PickDocCoordinate,
+  PositionOptionLeg,
+} from '@options-replay/contracts';
+import { OptionType } from '@options/common';
 
-function makePick(overrides: Partial<ContractListPickRowV1> = {}): ContractListPickRowV1 {
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+/** 1-option-leg position row — what every v1 pick narrows to (#1890). */
+function makePick(overrides: Partial<PositionOptionLeg> = {}): ContractListPositionRow {
   return {
-    kind: 'pick',
+    kind: 'position',
     entryDate: '2026-01-05',
-    contractId: 'SPY260220P00550000',
-    side: TradeSide.SHORT,
-    expiration: '2026-02-20',
-    dte: 46,
-    strike: 550,
-    delta: -0.21,
-    iv: 0.19,
-    mark: 4.85,
-    bid: 4.8,
-    ask: 4.9,
-    volume: 1200,
-    openInterest: 5400,
-    underlyingClose: 598.12,
+    legs: [
+      {
+        kind: 'option',
+        side: TradeSide.SHORT,
+        coordinate: COORDINATE,
+        contractId: 'SPY260220P00550000',
+        expiration: '2026-02-20',
+        dte: 46,
+        strike: 550,
+        delta: -0.21,
+        iv: 0.19,
+        mark: 4.85,
+        bid: 4.8,
+        ask: 4.9,
+        volume: 1200,
+        openInterest: 5400,
+        underlyingClose: 598.12,
+        ...overrides,
+      },
+    ],
     repeatsPrevious: false,
-    ...overrides,
   };
 }
 
@@ -42,6 +61,7 @@ function makeList(overrides: Partial<OptionsContractListUi> = {}): OptionsContra
     templateId: 'csp-45-20',
     status: 'success',
     rows: [makePick()],
+    legMetas: [],
     ...overrides,
   };
 }
@@ -82,7 +102,8 @@ describe('OptionsReplayContractListDialogComponent', () => {
   it('forwards a row inspect to the contract-series dialog with the list symbol', async () => {
     const { fixture, dialog } = await setup();
 
-    fixture.componentInstance.openSeriesDialog(makePick());
+    const target: ContractInspectTarget = { contractId: 'SPY260220P00550000', entryDate: '2026-01-05' };
+    fixture.componentInstance.openSeriesDialog(target);
 
     expect(dialog.open).toHaveBeenCalledWith(
       OptionsReplayContractSeriesDialogComponent,

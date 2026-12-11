@@ -2,33 +2,67 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 
-import { OptionsReplayContractListTableComponent } from './options-replay-contract-list-table.component';
+import {
+  OptionsReplayContractListTableComponent,
+  type ContractInspectTarget,
+} from './options-replay-contract-list-table.component';
 import { TradeSide } from '@common';
 import { OptionType } from '@options/common';
-import type { ContractListPickRowV1 } from '@options-replay/contracts';
-import type { ContractListRowV1, PickDocMeta } from '../../common/options-replay.types';
+import type {
+  ContractListRow,
+  ContractListPositionRow,
+  PickDocCoordinate,
+  PositionOptionLeg,
+} from '@options-replay/contracts';
+import type { PickDocMeta } from '../../common/options-replay.types';
 
-function makePick(overrides: Partial<ContractListPickRowV1> = {}): ContractListPickRowV1 {
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.PUT,
+  targetDelta: -0.2,
+  expiry: { mode: 'nearestDte', dte: 45 },
+};
+
+/** 1-option-leg position row — what every v1 pick narrows to (#1890).
+ *  `over` applies to the ROW (entryDate, repeatsPrevious); `legOver` to
+ *  the option leg (side, contractId, day fields). */
+function makeRow(
+  over: Partial<ContractListPositionRow> = {},
+  legOver: Partial<PositionOptionLeg> = {},
+): ContractListPositionRow {
   return {
-    kind: 'pick',
+    kind: 'position',
     entryDate: '2026-01-05',
-    contractId: 'SPY260220P00550000',
-    side: TradeSide.SHORT,
-    expiration: '2026-02-20',
-    dte: 46,
-    strike: 550,
-    delta: -0.21,
-    iv: 0.19,
-    mark: 4.85,
-    bid: 4.8,
-    ask: 4.9,
-    volume: 1200,
-    openInterest: 5400,
-    underlyingClose: 598.12,
+    legs: [
+      {
+        kind: 'option',
+        side: TradeSide.SHORT,
+        coordinate: COORDINATE,
+        contractId: 'SPY260220P00550000',
+        expiration: '2026-02-20',
+        dte: 46,
+        strike: 550,
+        delta: -0.21,
+        iv: 0.19,
+        mark: 4.85,
+        bid: 4.8,
+        ask: 4.9,
+        volume: 1200,
+        openInterest: 5400,
+        underlyingClose: 598.12,
+        ...legOver,
+      },
+    ],
     repeatsPrevious: false,
-    ...overrides,
+    ...over,
   };
 }
+
+const noSel = (entryDate: string): ContractListRow => ({
+  kind: 'no-selection',
+  entryDate,
+  reason: 'miss',
+  legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'miss' }],
+});
 
 function makeMeta(overrides: Partial<PickDocMeta> = {}): PickDocMeta {
   return {
@@ -47,7 +81,7 @@ function makeMeta(overrides: Partial<PickDocMeta> = {}): PickDocMeta {
 }
 
 describe('OptionsReplayContractListTableComponent', () => {
-  async function setup(rows: ContractListRowV1[] = [makePick()], meta: PickDocMeta | undefined = undefined) {
+  async function setup(rows: ContractListRow[] = [makeRow()], meta: PickDocMeta | undefined = undefined) {
     await TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideNoopAnimations()],
     }).compileComponents();
@@ -74,8 +108,8 @@ describe('OptionsReplayContractListTableComponent', () => {
 
   it('renders a no-selection marker row in place', async () => {
     const fixture = await setup([
-      makePick({ entryDate: '2026-01-02' }),
-      { kind: 'no-selection', entryDate: '2026-01-03', reason: 'gap' },
+      makeRow({ entryDate: '2026-01-02' }),
+      ({ kind: 'no-selection', entryDate: '2026-01-03', reason: 'gap', legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'gap' }] }),
     ]);
     const marker = fixture.nativeElement.querySelector('.marker-row .marker-cell');
     expect(marker.textContent).toContain('no selection');
@@ -84,8 +118,8 @@ describe('OptionsReplayContractListTableComponent', () => {
 
   it('labels repeatsPrevious rows with a repeat badge — each stays its own row', async () => {
     const fixture = await setup([
-      makePick({ entryDate: '2026-01-02' }),
-      makePick({ entryDate: '2026-01-05', repeatsPrevious: true }),
+      makeRow({ entryDate: '2026-01-02' }),
+      makeRow({ entryDate: '2026-01-05', repeatsPrevious: true }),
     ]);
     const rows = fixture.nativeElement.querySelectorAll('.pick-row');
     expect(rows.length).toBe(2);
@@ -95,8 +129,8 @@ describe('OptionsReplayContractListTableComponent', () => {
 
   it('sorts rows by entryDate regardless of input order', async () => {
     const fixture = await setup([
-      makePick({ entryDate: '2026-01-07' }),
-      makePick({ entryDate: '2026-01-02' }),
+      makeRow({ entryDate: '2026-01-07' }),
+      makeRow({ entryDate: '2026-01-02' }),
     ]);
     const dates = [...fixture.nativeElement.querySelectorAll('.entry-date')].map(
       (el: Element) => el.textContent.trim()
@@ -105,7 +139,7 @@ describe('OptionsReplayContractListTableComponent', () => {
   });
 
   it('renders the coverage header from pickDocMeta', async () => {
-    const fixture = await setup([makePick()], makeMeta());
+    const fixture = await setup([makeRow()], makeMeta());
     const header = fixture.nativeElement.querySelector('.coverage-header');
     expect(header.textContent).toContain('8 picks');
     expect(header.textContent).toContain('2 misses');
@@ -115,17 +149,17 @@ describe('OptionsReplayContractListTableComponent', () => {
   });
 
   it('omits the coverage header when pickDocMeta is absent', async () => {
-    const fixture = await setup([makePick()], undefined);
+    const fixture = await setup([makeRow()], undefined);
     expect(fixture.nativeElement.querySelector('.coverage-header')).toBeNull();
   });
 
   it('emits the pick row on inspect; marker rows have no action', async () => {
     const fixture = await setup([
-      makePick({ entryDate: '2026-01-02' }),
-      { kind: 'no-selection', entryDate: '2026-01-03', reason: 'miss' },
+      makeRow({ entryDate: '2026-01-02' }),
+      ({ kind: 'no-selection', entryDate: '2026-01-03', reason: 'miss', legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'miss' }] }),
     ]);
-    const emitted: ContractListPickRowV1[] = [];
-    fixture.componentInstance.inspect.subscribe((r: ContractListPickRowV1) => emitted.push(r));
+    const emitted: ContractInspectTarget[] = [];
+    fixture.componentInstance.inspect.subscribe((r: ContractInspectTarget) => emitted.push(r));
 
     const buttons = fixture.nativeElement.querySelectorAll('.inspect-button');
     expect(buttons.length).toBe(1);
@@ -136,8 +170,8 @@ describe('OptionsReplayContractListTableComponent', () => {
 
   it('maps side to STO for short and BTO for long', async () => {
     const fixture = await setup([
-      makePick({ entryDate: '2026-01-02', side: TradeSide.SHORT }),
-      makePick({ entryDate: '2026-01-03', side: TradeSide.LONG }),
+      makeRow({ entryDate: '2026-01-02' }, { side: TradeSide.SHORT }),
+      makeRow({ entryDate: '2026-01-03' }, { side: TradeSide.LONG }),
     ]);
     const text: string = fixture.nativeElement.textContent;
     expect(text).toContain('STO');

@@ -79,6 +79,20 @@
   vertical-align: middle;
 }
 
+// Multi-leg marker (#1890) — one table row per leg; the badge lands on
+// the first leg's contract cell.
+.legs-badge {
+  margin-left: 6px;
+  font-family: inherit;
+  font-size: 9px;
+  font-weight: 600;
+  padding: 0 5px;
+  border-radius: 8px;
+  border: 1px solid var(--mat-sys-outline-variant);
+  color: var(--mat-sys-on-surface);
+  vertical-align: middle;
+}
+
 .marker-row {
   .marker-cell {
     color: var(--mat-sys-on-surface-variant);

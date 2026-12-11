@@ -23,6 +23,7 @@ const doc = (over: Partial<OptionsContractListUi> = {}): OptionsContractListUi =
   templateId: 'csp-45-20',
   status: 'success',
   rows: [],
+  legMetas: [],
   pickDocMeta: {
     coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
     gridVersion: 1,

@@ -1,11 +1,13 @@
 /**
  * Options Replay Contract-List Table
  *
- * Renders one contract-list doc's rows — pick rows in entry-date order
- * with all pick-doc columns, explicit marker rows for `no-selection`
+ * Renders one contract-list doc's rows — position rows in entry-date
+ * order, one table row per leg (#1890: a position can hold several
+ * option legs plus stock legs; stock legs show their side with the
+ * option-only columns dashed), explicit marker rows for `no-selection`
  * days (never omitted), and a ↻ repeat badge where `repeatsPrevious`
- * flags the same contractId as the prior day (each repeat stays its own
- * row). The coverage header derives from `pickDocMeta` — pick/miss
+ * flags an identical leg set as the prior day (each repeat stays its
+ * own row). The coverage header derives from `pickDocMeta` — pick/miss
  * counts, date range, gridVersion. Pure presentational — the inspect
  * action is an output; the parent owns the dialog.
  */
@@ -13,15 +15,26 @@ import { Component, input, output, computed, ChangeDetectionStrategy } from '@an
 import { CommonModule } from '@angular/common';
 
 import { TradeSide } from '@common';
-import type { ContractListPickRowV1, NoSelectionReason } from '@options-replay/contracts';
-import type { ContractListRowV1, PickDocMeta } from '../../common/options-replay.types';
+import type {
+  ContractListPositionRow,
+  ContractListRow,
+  NoSelectionReason,
+} from '@options-replay/contracts';
+import type { PickDocMeta } from '../../common/options-replay.types';
 
-/** View row — a pick row verbatim, or a marker row with a resolved label. */
+/** View row — a position row verbatim, or a marker row with a resolved label. */
 interface TableRow {
-  kind: 'pick' | 'no-selection';
+  kind: 'position' | 'no-selection';
   entryDate: string;
-  pick?: ContractListPickRowV1;
+  position?: ContractListPositionRow;
   markerLabel?: string;
+}
+
+/** Inspect handoff — one option leg of a position row; the series
+ *  dialog only needs the contract + its entry day. */
+export interface ContractInspectTarget {
+  contractId: string;
+  entryDate: string;
 }
 
 const REASON_LABELS: Record<NoSelectionReason, string> = {
@@ -42,11 +55,11 @@ function sideLabel(side: TradeSide): string {
   styleUrl: './options-replay-contract-list-table.component.scss',
 })
 export class OptionsReplayContractListTableComponent {
-  readonly rows = input.required<ContractListRowV1[]>();
+  readonly rows = input.required<ContractListRow[]>();
   readonly pickDocMeta = input<PickDocMeta | undefined>(undefined);
 
   /** Row inspect action — the parent opens the contract-series dialog. */
-  readonly inspect = output<ContractListPickRowV1>();
+  readonly inspect = output<ContractInspectTarget>();
 
   readonly sideLabel = sideLabel;
 
@@ -62,8 +75,8 @@ export class OptionsReplayContractListTableComponent {
     [...this.rows()]
       .sort((a, b) => a.entryDate.localeCompare(b.entryDate))
       .map((row) =>
-        row.kind === 'pick'
-          ? { kind: 'pick', entryDate: row.entryDate, pick: row }
+        row.kind === 'position'
+          ? { kind: 'position', entryDate: row.entryDate, position: row }
           : {
               kind: 'no-selection',
               entryDate: row.entryDate,

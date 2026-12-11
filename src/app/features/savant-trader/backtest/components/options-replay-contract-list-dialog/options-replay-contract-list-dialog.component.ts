@@ -12,10 +12,12 @@ import { CommonModule } from '@angular/common';
 
 import { DS_DIALOG_DATA, DsDialogRef, DsDialogService } from '../../../../../shared/ds/ds-dialog';
 
-import type { ContractListPickRowV1 } from '@options-replay/contracts';
 import type { OptionsContractListUi } from '../../common/options-replay.types';
 import { getBacktestStatusVisuals } from '../../utils/backtest.utils';
-import { OptionsReplayContractListTableComponent } from '../options-replay-contract-list-table/options-replay-contract-list-table.component';
+import {
+  OptionsReplayContractListTableComponent,
+  type ContractInspectTarget,
+} from '../options-replay-contract-list-table/options-replay-contract-list-table.component';
 import {
   OptionsReplayContractSeriesDialogComponent,
   ContractSeriesDialogData,
@@ -41,13 +43,13 @@ export class OptionsReplayContractListDialogComponent {
   readonly statusIconName = computed(() => getBacktestStatusVisuals(this.data.list.status).icon);
 
   /** Row inspect action → lazily-fetched contract-series dialog. */
-  openSeriesDialog(row: ContractListPickRowV1): void {
+  openSeriesDialog(target: ContractInspectTarget): void {
     this.dialog.open<OptionsReplayContractSeriesDialogComponent, ContractSeriesDialogData>(
       OptionsReplayContractSeriesDialogComponent,
       {
         width: '640px',
         maxWidth: '95vw',
-        data: { symbol: this.data.list.symbol, contractId: row.contractId, entryDate: row.entryDate },
+        data: { symbol: this.data.list.symbol, contractId: target.contractId, entryDate: target.entryDate },
       }
     );
   }
