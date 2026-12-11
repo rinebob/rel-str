@@ -9,9 +9,10 @@
  * join with UNCLASSIFIED fallbacks (missing field AND missing doc), and
  * (symbol, date, direction) signal dedupe across the merged V1+V2 family.
  */
-import { UNCLASSIFIED } from '@st/histogram-artifact';
+import { UNCLASSIFIED, SIGNAL_HISTOGRAM_ARTIFACT_VERSION } from '@st/histogram-artifact';
 import type { SignalHistogramRow } from '@st/histogram-artifact';
 import {
+  assembleArtifact,
   dedupeSignals,
   joinSymbolAttrs,
   resolveUniverse,
@@ -126,5 +127,45 @@ describe('dedupeSignals', () => {
 
   it('returns [] for empty input', () => {
     expect(dedupeSignals([])).toEqual([]);
+  });
+});
+
+describe('assembleArtifact', () => {
+  const COUNTS = { primary: 2, secondary: 2, optionsEnabled: 2, resolved: 3 };
+
+  it('sorts rows by (d, s) and fills the contract envelope', async () => {
+    const u = await resolveUniverse(DB);
+    const attrs = await joinSymbolAttrs(DB, u.symbolLists);
+    const rows: SignalHistogramRow[] = [
+      { s: 'BBB', d: '2026-08-18', dir: 'long' },
+      { s: 'AAA', d: '2026-08-18', dir: 'long' },
+      { s: 'AAA', d: '2026-08-17', dir: 'short' },
+    ];
+    const a = assembleArtifact(rows, attrs, COUNTS, '2026-12-10T00:00:00Z');
+    expect(a.version).toBe(SIGNAL_HISTOGRAM_ARTIFACT_VERSION);
+    expect(a.generatedAt).toBe('2026-12-10T00:00:00Z');
+    expect(a.universe).toEqual(COUNTS);
+    expect(a.signals.map((r) => [r.s, r.d])).toEqual([
+      ['AAA', '2026-08-17'],
+      ['AAA', '2026-08-18'],
+      ['BBB', '2026-08-18'],
+    ]);
+    for (const r of a.signals) expect(a.symbols[r.s]).toBeDefined();
+  });
+
+  it('does not mutate the input rows', () => {
+    const rows: SignalHistogramRow[] = [
+      { s: 'B', d: '2026-01-02', dir: 'long' },
+      { s: 'A', d: '2026-01-01', dir: 'long' },
+    ];
+    const copy = rows.map((r) => ({ ...r }));
+    assembleArtifact(rows, {}, COUNTS);
+    expect(rows).toEqual(copy);
+  });
+
+  it('defaults generatedAt to now', () => {
+    const a = assembleArtifact([], {}, COUNTS);
+    expect(() => Date.parse(a.generatedAt)).not.toThrow();
+    expect(Number.isNaN(Date.parse(a.generatedAt))).toBe(false);
   });
 });

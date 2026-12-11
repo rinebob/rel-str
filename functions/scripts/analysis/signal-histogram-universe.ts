@@ -11,8 +11,9 @@
  * sector/industry/marketCapTier with UNCLASSIFIED fallbacks.
  * `dedupeSignals` collapses V1+V2 hits on the same (symbol,date,dir).
  */
-import { UNCLASSIFIED } from '@st/histogram-artifact';
+import { UNCLASSIFIED, SIGNAL_HISTOGRAM_ARTIFACT_VERSION } from '@st/histogram-artifact';
 import type {
+  SignalHistogramArtifact,
   SignalHistogramRow,
   SignalHistogramSymbolAttrs,
 } from '@st/histogram-artifact';
@@ -119,4 +120,22 @@ export function dedupeSignals(rows: SignalHistogramRow[]): SignalHistogramRow[] 
     seen.add(key);
     return true;
   });
+}
+
+/** Final artifact assembly — contract envelope + rows sorted by (d, s).
+ *  `symbols` is the full attr table the caller joined (universe-wide or
+ *  slice); every signaled symbol must already be a key in it. */
+export function assembleArtifact(
+  rows: SignalHistogramRow[],
+  symbols: Record<string, SignalHistogramSymbolAttrs>,
+  universe: { primary: number; secondary: number; optionsEnabled: number; resolved: number },
+  generatedAt = new Date().toISOString(),
+): SignalHistogramArtifact {
+  return {
+    version: SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
+    generatedAt,
+    universe,
+    symbols,
+    signals: [...rows].sort((a, b) => a.d.localeCompare(b.d) || a.s.localeCompare(b.s)),
+  };
 }
