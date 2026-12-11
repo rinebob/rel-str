@@ -7,7 +7,7 @@
 **Topic Parent:** #1900  
 **Domain:** BACKTEST  
 **Type:** TEST  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-09  
 **Last Updated:** 2026-12-10  
 
@@ -21,7 +21,7 @@ BE area — the generator script and its universe-resolution/attr-join/dedupe he
 
 - **Slice run** — `SYMBOLS=SPY,QQQ npx tsx scripts/analysis/signal-histogram-generate.ts` (from `functions/`) → valid artifact written to `OUT` path, `satisfies SignalHistogramArtifact`, console summary sane. Manual; the real verify.
 - **Full run** — no `SYMBOLS` → ~330 symbols processed, `universe.resolved` ≈ union size minus skipped, asset ~1 MB, committed.
-- **Ground-truth spot-check** — for 2 symbols, compare generated dates (Aug 2026+ range) against real `st-signals` docs same symbol+direction: emission dates should match where coverage overlaps. Manual, in the verify script output or an ad-hoc query.
+- **Ground-truth spot-check** — for 2 symbols, compare generated dates (Aug 2026+ range) against real `st-signals` docs same symbol+direction: **coverage within ±5d of CONFIRMED docs** (≥40% per symbol / ≥50% overall), not exact equality — prod emits on partial run-day bars (uptick detector only) and bars get revised. Executed in `scripts/verify/backtest-signal-histogram-1921-generate.ts` leg 2; semantics documented in its `.md` ("Why coverage, not equality").
 
 ## Integration Tests
 

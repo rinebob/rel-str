@@ -7,7 +7,7 @@
 **Topic Parent:** #1900  
 **Domain:** BACKTEST  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-09  
 **Last Updated:** 2026-12-10  
 
@@ -105,7 +105,7 @@ cd functions
 npx tsx scripts/analysis/signal-histogram-generate.ts   # SYMBOLS=SPY,QQQ,AAPL first
 ```
 
-Spot-check: pick 2 symbols, compare a generated date against `st-signals` INTERIM/EMITTED docs for the same symbol+direction — dates should match the real emission record where coverage overlaps (Aug 2026+).
+Spot-check: pick 2 symbols, compare generated dates against `st-signals` docs for the same symbol+direction — **coverage, not equality**: prod records last-bar evaluations on the run-day *partial* bar (`detectLastBarSignals`, uptick candidates only), while the artifact is a completed-bar recompute that also emits zero-cross rows. Partial-bar evals and later bar revisions (dividend/split adjustments, repairs) shift or erase real-vs-generated dates — so `backtest-signal-histogram-1921-generate.ts` gates CONFIRMED-doc coverage at ≥40% per symbol / ≥50% overall within ±5d (observed 2026-12-10: 93% on SPY+QQQ; see `functions/scripts/verify/backtest-signal-histogram-1921.md` "Why coverage, not equality").
 
 ## Risks / open seams
 
