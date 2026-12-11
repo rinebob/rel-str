@@ -5,8 +5,9 @@
  * Contract for the committed histogram artifact (`src/assets/data/
  * signal-histogram.json`) written by the BE generator and read by the
  * FE sandbox surface. `version` guards stale assets; row keys stay short
- * (`s`/`d`) to keep ~25–30k rows near ~1 MB. `ZoneSignalDirection` is
- * reused, not redefined (canonical-type rule).
+ * (`s`/`d`) — V1 upticks fire repeatedly, so the real corpus is ~75k rows
+ * ≈ 3.2 MB (2026-12-10 generation), not the ~1 MB originally estimated.
+ * `ZoneSignalDirection` is reused, not redefined (canonical-type rule).
  */
 import type { ZoneSignalDirection } from './st-signal-detect';
 
