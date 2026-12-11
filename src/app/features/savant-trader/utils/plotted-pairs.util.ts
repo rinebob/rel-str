@@ -2,7 +2,15 @@ import { parseOccContractId } from '@options-contract/contracts';
 import type { PlottedContractEntry, PlottedEntry } from '@options-contract/contracts';
 import { isSpreadEntry } from '@options-contract/contracts';
 
-export type RejectedReason = 'invalid-contract' | 'invalid-date' | 'wrong-underlying';
+export type RejectedReason =
+  | 'invalid-contract'
+  | 'invalid-date'
+  | 'wrong-underlying'
+  /** Contract-list emit (#1890): position rows that can't become a
+   *  spread entry — an option-leg set no named SA shape classifies, or a
+   *  set containing a stock leg. */
+  | 'unsupported-spread'
+  | 'stock-legs';
 
 export interface RejectedEntry {
   raw: string;

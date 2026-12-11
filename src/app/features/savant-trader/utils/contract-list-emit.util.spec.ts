@@ -1,28 +1,46 @@
 /**
- * Contract-list emit util specs (#1361).
+ * Contract-list emit util specs (#1361, #1890).
  *
- * Pure seam: ContractListRowV1[] → `entryDate,id` lines / PlottedEntry[].
- * The lines land in the pairs textarea (duplicates preserved — each pick
- * day is a marker); the entries feed loadPlotted (per-contract marker
- * union, same result the pair parser would produce).
+ * Pure seam: ContractListRow[] (v2 position rows) → `entryDate,id` lines /
+ * {entries, rejected}. Rows map by leg count: a 1-option-leg position
+ * emits a contract entry; ≥2 legs go through `positionLegsToSpread` —
+ * classifiable leg sets emit one spread entry per distinct signature
+ * (markerDates unioned across pick days), stock-leg and non-classifiable
+ * sets land on named rejections. Pair lines carry contract rows only —
+ * spreads drop out of the text channel entirely (v1 gap).
  */
 import { TradeSide } from '@common';
+import { OptionType } from '@options-contract/contracts';
 import type {
-  ContractListNoSelectionRowV1,
-  ContractListPickRowV1,
+  ContractListNoSelectionRow,
+  ContractListPositionRow,
+  PickDocCoordinate,
+  PositionLeg,
+  PositionOptionLeg,
+  PositionStockLeg,
 } from '@options-replay/contracts';
-import { rowsToPlottedEntries, toPairLines } from './contract-list-emit.util';
+import {
+  positionRowsOf,
+  rowEmitKey,
+  rowsToMixedEntries,
+  toPairLines,
+} from './contract-list-emit.util';
 
-const pick = (over: Partial<ContractListPickRowV1> = {}): ContractListPickRowV1 => ({
-  kind: 'pick',
-  entryDate: '2026-06-10',
-  contractId: 'QQQ260619C00500000',
+const COORDINATE: PickDocCoordinate = {
+  type: OptionType.CALL,
+  targetDelta: 0.5,
+  expiry: { mode: 'nearestDte', dte: 30 },
+};
+
+const optLeg = (over: Partial<PositionOptionLeg> = {}): PositionOptionLeg => ({
+  kind: 'option',
   side: TradeSide.LONG,
-  repeatsPrevious: false,
+  coordinate: COORDINATE,
+  contractId: 'QQQ261016C00710000',
   underlyingClose: 500,
-  expiration: '2026-06-19',
-  dte: 9,
-  strike: 500,
+  expiration: '2026-10-16',
+  dte: 128,
+  strike: 710,
   delta: 0.5,
   iv: 0.2,
   mark: 5,
@@ -33,40 +51,71 @@ const pick = (over: Partial<ContractListPickRowV1> = {}): ContractListPickRowV1 
   ...over,
 });
 
-const miss = (entryDate: string): ContractListNoSelectionRowV1 => ({
+const stockLeg = (over: Partial<PositionStockLeg> = {}): PositionStockLeg => ({
+  kind: 'stock',
+  side: TradeSide.LONG,
+  underlyingClose: 500,
+  ...over,
+});
+
+const posRow = (
+  entryDate: string,
+  legs: readonly [PositionLeg, ...PositionLeg[]],
+  repeatsPrevious = false,
+): ContractListPositionRow => ({
+  kind: 'position',
+  entryDate,
+  legs,
+  repeatsPrevious,
+});
+
+/** 1-option-leg row — the shape every legacy pick row narrows to. */
+const single = (entryDate: string, contractId = 'QQQ261016C00710000', side = TradeSide.LONG): ContractListPositionRow =>
+  posRow(entryDate, [
+    optLeg({ contractId, side, strike: +contractId.slice(10, 18) / 1000 }),
+  ]);
+
+const miss = (entryDate: string): ContractListNoSelectionRow => ({
   kind: 'no-selection',
   entryDate,
   reason: 'miss',
+  legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'miss' }],
+});
+
+const EMIT = { symbol: 'QQQ', templateId: 'pcs-30' };
+
+describe('positionRowsOf', () => {
+  it('keeps position rows, drops no-selection markers', () => {
+    expect(positionRowsOf([single('2026-06-10'), miss('2026-06-11')])).toEqual([
+      single('2026-06-10'),
+    ]);
+    expect(positionRowsOf(undefined)).toEqual([]);
+  });
 });
 
 describe('toPairLines', () => {
-  it('emits one entryDate,id line per pick row ordered by entryDate then contractId', () => {
+  it('emits one entryDate,id line per 1-leg row ordered by entryDate then contractId', () => {
     const lines = toPairLines([
-      pick({ entryDate: '2026-06-12', contractId: 'QQZ260619C00500000' }),
-      pick({ entryDate: '2026-06-10', contractId: 'QQQ260619C00510000' }),
-      pick({ entryDate: '2026-06-10' }),
+      single('2026-06-12', 'QQZ261016C00500000'),
+      single('2026-06-10', 'QQQ261016C00720000'),
+      single('2026-06-10'),
     ]);
     expect(lines).toEqual([
-      '2026-06-10,QQQ260619C00500000',
-      '2026-06-10,QQQ260619C00510000',
-      '2026-06-12,QQZ260619C00500000',
+      '2026-06-10,QQQ261016C00710000',
+      '2026-06-10,QQQ261016C00720000',
+      '2026-06-12,QQZ261016C00500000',
     ]);
   });
 
-  it('preserves duplicate contract picks on different days verbatim', () => {
+  it('drops multi-leg rows — spreads have no text-line serialization', () => {
     const lines = toPairLines([
-      pick({ entryDate: '2026-06-10' }),
-      pick({ entryDate: '2026-06-11', repeatsPrevious: true }),
+      posRow('2026-06-10', [
+        optLeg({ contractId: 'QQQ261016C00710000' }),
+        optLeg({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+      ]),
+      single('2026-06-11'),
     ]);
-    expect(lines).toEqual([
-      '2026-06-10,QQQ260619C00500000',
-      '2026-06-11,QQQ260619C00500000',
-    ]);
-  });
-
-  it('excludes no-selection rows', () => {
-    const lines = toPairLines([pick(), miss('2026-06-11')]);
-    expect(lines).toEqual(['2026-06-10,QQQ260619C00500000']);
+    expect(lines).toEqual(['2026-06-11,QQQ261016C00710000']);
   });
 
   it('returns an empty list for empty input', () => {
@@ -75,45 +124,145 @@ describe('toPairLines', () => {
   });
 });
 
-describe('rowsToPlottedEntries', () => {
-  it('groups repeated picks into one entry with markerDates unioned', () => {
-    const entries = rowsToPlottedEntries([
-      pick({ entryDate: '2026-06-11' }),
-      pick({ entryDate: '2026-06-10' }),
-      pick({ entryDate: '2026-06-10' }),
-    ]);
+describe('rowsToMixedEntries — contract arm', () => {
+  it('groups repeated 1-leg picks into one entry with markerDates unioned', () => {
+    const { entries, rejected } = rowsToMixedEntries(
+      [single('2026-06-11'), single('2026-06-10'), single('2026-06-10')],
+      EMIT,
+    );
+    expect(rejected).toEqual([]);
     expect(entries).toEqual([
       {
-        contractId: 'QQQ260619C00500000',
+        contractId: 'QQQ261016C00710000',
         openDate: '2026-06-10',
         markerDates: ['2026-06-10', '2026-06-11'],
       },
     ]);
   });
+});
 
-  it('excludes no-selection rows and sorts entries by earliest date then id', () => {
-    const entries = rowsToPlottedEntries([
-      miss('2026-06-09'),
-      pick({ entryDate: '2026-06-12', contractId: 'QQZ260619C00500000' }),
-      pick({ entryDate: '2026-06-10', contractId: 'QQQ260619C00510000' }),
-      pick({ entryDate: '2026-06-10' }),
+describe('rowsToMixedEntries — spread arm', () => {
+  const vertical = (entryDate: string): ContractListPositionRow =>
+    posRow(entryDate, [
+      optLeg({ contractId: 'QQQ261016C00710000' }),
+      optLeg({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
     ]);
+
+  it('≥2 classifiable option legs → one spread entry with spreadLabel', () => {
+    const { entries, rejected } = rowsToMixedEntries([vertical('2026-06-01')], EMIT);
+    expect(rejected).toEqual([]);
     expect(entries).toEqual([
       {
-        contractId: 'QQQ260619C00500000',
-        openDate: '2026-06-10',
-        markerDates: ['2026-06-10'],
-      },
-      {
-        contractId: 'QQQ260619C00510000',
-        openDate: '2026-06-10',
-        markerDates: ['2026-06-10'],
-      },
-      {
-        contractId: 'QQZ260619C00500000',
-        openDate: '2026-06-12',
-        markerDates: ['2026-06-12'],
+        spread: {
+          symbol: 'QQQ',
+          spreadType: 'vertical',
+          legs: [
+            { optionType: 'call', strike: 710, expiration: '2026-10-16', direction: 'long' },
+            { optionType: 'call', strike: 720, expiration: '2026-10-16', direction: 'short' },
+          ],
+        },
+        openDate: '2026-06-01',
+        markerDates: ['2026-06-01'],
+        label: '2026-06-01 pcs-30',
       },
     ]);
+  });
+
+  it('unions markerDates across repeats of the same leg set; a rolled set is a second entry', () => {
+    const { entries } = rowsToMixedEntries(
+      [
+        vertical('2026-06-02'),
+        vertical('2026-06-01'),
+        // Rolled — different strikes, same spreadType → distinct record.
+        posRow('2026-06-03', [
+          optLeg({ contractId: 'QQQ261016C00730000', strike: 730 }),
+          optLeg({ contractId: 'QQQ261016C00740000', side: TradeSide.SHORT, strike: 740 }),
+        ]),
+      ],
+      EMIT,
+    );
+    expect(entries).toHaveLength(2);
+    expect(entries[0]).toMatchObject({
+      openDate: '2026-06-01',
+      markerDates: ['2026-06-01', '2026-06-02'],
+      label: '2026-06-01 pcs-30',
+    });
+    expect(entries[1]).toMatchObject({ openDate: '2026-06-03', label: '2026-06-03 pcs-30' });
+  });
+
+  it('mixed 1-leg + spread rows interleave by openDate', () => {
+    const { entries } = rowsToMixedEntries(
+      [vertical('2026-06-02'), single('2026-06-01')],
+      EMIT,
+    );
+    expect(entries[0]).toMatchObject({ contractId: 'QQQ261016C00710000' });
+    expect(entries[1]).toMatchObject({ spread: { spreadType: 'vertical' } });
+  });
+});
+
+describe('rowsToMixedEntries — rejections', () => {
+  it('a stock leg in the set → stock-legs rejection', () => {
+    const { entries, rejected } = rowsToMixedEntries(
+      [posRow('2026-06-01', [optLeg(), stockLeg()])],
+      EMIT,
+    );
+    expect(entries).toEqual([]);
+    expect(rejected).toEqual([
+      expect.objectContaining({ reason: 'stock-legs' }),
+    ]);
+    expect(rejected[0].raw).toContain('2026-06-01');
+  });
+
+  it('an all-stock position → stock-legs rejection', () => {
+    const { rejected } = rowsToMixedEntries(
+      [posRow('2026-06-01', [stockLeg(), stockLeg({ side: TradeSide.SHORT })])],
+      EMIT,
+    );
+    expect(rejected).toEqual([expect.objectContaining({ reason: 'stock-legs' })]);
+  });
+
+  it('option legs no named shape classifies → unsupported-spread rejection', () => {
+    const { rejected } = rowsToMixedEntries(
+      [
+        posRow('2026-06-01', [
+          optLeg(),
+          optLeg({ contractId: 'QQQ261016C00720000', strike: 720 }),
+          optLeg({ contractId: 'QQQ261016C00730000', strike: 730 }),
+        ]),
+      ],
+      EMIT,
+    );
+    expect(rejected).toEqual([expect.objectContaining({ reason: 'unsupported-spread' })]);
+  });
+
+  it('repeated offending rows collapse into one rejection naming the day span', () => {
+    const row = (d: string) => posRow(d, [optLeg(), stockLeg()]);
+    const { rejected } = rowsToMixedEntries(
+      [row('2026-06-01'), row('2026-06-02'), row('2026-06-03')],
+      EMIT,
+    );
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].raw).toContain('2026-06-01');
+    expect(rejected[0].raw).toContain('3');
+  });
+});
+
+describe('rowEmitKey', () => {
+  it('1-leg row → its contractId; identical spread leg sets share one key', () => {
+    expect(rowEmitKey(single('2026-06-10'))).toBe('QQQ261016C00710000');
+    const v = (d: string) =>
+      posRow(d, [
+        optLeg({ contractId: 'QQQ261016C00710000' }),
+        optLeg({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+      ]);
+    expect(rowEmitKey(v('2026-06-01'))).toBe(rowEmitKey(v('2026-06-02')));
+    expect(rowEmitKey(v('2026-06-01'))).not.toBe(
+      rowEmitKey(
+        posRow('2026-06-01', [
+          optLeg({ contractId: 'QQQ261016C00730000', strike: 730 }),
+          optLeg({ contractId: 'QQQ261016C00740000', side: TradeSide.SHORT, strike: 740 }),
+        ]),
+      ),
+    );
   });
 });
