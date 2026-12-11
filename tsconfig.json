@@ -50,6 +50,8 @@
       "@st/primitives": ["./shared/st-primitives.ts"],
       "@st/signal-detect": ["./shared/st-signal-detect.ts"],
       "@st/signal-filter": ["./shared/st-signal-filter.ts"],
+      "@st/signal-histogram": ["./shared/signal-histogram-artifact.ts"],
+      "@st/signal-histogram-aggregate": ["./shared/signal-histogram-aggregate.ts"],
       "@st/trend-bands": ["./shared/st-trend-bands.ts"],
       "@st/two-day-bars": ["./shared/st-two-day-bars.ts"],
       "@st/zone": ["./shared/st-zone.ts"],

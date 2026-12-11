@@ -54,6 +54,8 @@ module.exports = {
     '^@st/primitives$': '<rootDir>/shared/st-primitives.ts',
     '^@st/signal-detect$': '<rootDir>/shared/st-signal-detect.ts',
     '^@st/signal-filter$': '<rootDir>/shared/st-signal-filter.ts',
+    '^@st/signal-histogram$': '<rootDir>/shared/signal-histogram-artifact.ts',
+    '^@st/signal-histogram-aggregate$': '<rootDir>/shared/signal-histogram-aggregate.ts',
     '^@st/trend-bands$': '<rootDir>/shared/st-trend-bands.ts',
     '^@st/two-day-bars$': '<rootDir>/shared/st-two-day-bars.ts',
     '^@st/zone$': '<rootDir>/shared/st-zone.ts',
