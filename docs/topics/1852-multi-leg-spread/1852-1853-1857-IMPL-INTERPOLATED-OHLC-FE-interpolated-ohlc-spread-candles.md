@@ -9,7 +9,7 @@
 **Type:** IMPL  
 **Status:** Draft  
 **Created:** 2026-12-08  
-**Last Updated:** 2026-12-08  
+**Last Updated:** 2026-12-09  
 
 # Implementation Plan — FE: Spread items through the plotted-contract pipeline
 
@@ -146,3 +146,11 @@ Only consumer of SHARED contracts: `PlottedEntry` union, `SpreadTimeSeriesBatch*
 - **Pane row compaction** — `LOWER_PANE_AXES` rowIndexes are static constants; dynamic gating must compact rows or blank rows appear.
 - **Picker send shape change** — `sendSelected` consumers (specs, the results-narrow override) expect `string[]`; introducing an entries channel touches the picker's `onSend` contract — keep the lines channel for contract-only sends or migrate cleanly (impl decides, keep one path).
 - **Mixed-set `allDates`/`contextAnchor`** — spread `parsed.expiration`/`symbol` must behave for axis endpoints and underlying anchoring; a spread on a different symbol than the page is rejected at retarget (same as contracts).
+
+## Implementation notes (#1890 — recorded at impl)
+
+- **Send shape: one entries channel** — per the "migrate cleanly" option in Risks: `sendSelected` became `sendSelectedEntries(): {entries, rejected}`; the picker's `onSend` contract is `(result: RowsToEntriesResult) => void`. The `string[]` channel stays only as the textarea/paste path (`emitLinesToChart` — generator + manual sends); nothing list-scoped produces lines anymore. `emittedLines`/`lastEmitted` remain line-shaped previews (observability only — spreads preview as `date,{label}`).
+- **`RowsToEntriesResult.rejected` rides `carryRejections`** — `emitEntriesToChart(entries, {carryRejections})` merges emitter-classified rejections (`unsupported-spread`, `stock-legs`) into the same `rejectedEntries` notice as parse/underlying rejects; a rejection-only send surfaces the notice without loading.
+- **`OptionsContractListUi` widened to v2 rows** — `rows: ContractListRow[]` (position rows), plus `legMetas: PickDocMeta[]`; `pickDocMeta` kept as a derived aggregate (Σ picks/misses, unioned window, first leg's coordinate/grid) so every coverage/provenance readout works unchanged. The Firestore converter normalizes legacy v1 docs through `v1RowsToPositionRows` — readers see one row shape.
+- **Ripple migrations the boundary list didn't name:** `option-chart-replay.service` (Wednesday slice now filters to 1-option-leg rows — multi-leg can't serialize to `date,id`); backtest `options-replay-contract-list-table`/`dialog` (per-leg row render; inspect emits `{contractId, entryDate}`); picker rows tab renders one `<tr>` per leg with a `{N} legs` badge; readout "unique contracts" → "unique entries".
+- **Results-narrow Send stays result-scoped** — emitted entries whose contractId names a result trade map back to the result entry (markers survive); unmatched entries (extra checked rows, spread rows) drop, same as the lines contract's semantics.
