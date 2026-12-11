@@ -8,6 +8,7 @@
  */
 
 import type {
+  ContractListRow,
   ContractListRowV1,
   OptionsContractListStatus,
   OptionsReplayRunStatus,
@@ -15,7 +16,7 @@ import type {
 } from '@options-replay/contracts';
 import type { BacktestSortDirection } from './backtest.types';
 
-export type { ContractListRowV1, OptionsContractListStatus, OptionsReplayRunStatus, PickDocMeta };
+export type { ContractListRow, ContractListRowV1, OptionsContractListStatus, OptionsReplayRunStatus, PickDocMeta };
 
 /** Run header — UI view of `st-options-replay-runs/{runId}`. A run is ONE
  *  (template, symbol, startDate) selection (#1430) — its status IS its
@@ -33,15 +34,23 @@ export interface OptionsReplayRunUi {
 }
 
 /** Per-run contract list — UI view of `st-options-contract-lists/{runId}`
- *  (listId IS the runId under single-symbol runs). */
+ *  (listId IS the runId under single-symbol runs). `rows` are always the
+ *  v2 position-row schema: the converter narrows legacy v1 docs through
+ *  `v1RowsToPositionRows` so readers see one row shape (#1890). */
 export interface OptionsContractListUi {
   listId: string;
   runId: string;
   symbol: string;
   templateId: string;
   status: OptionsContractListStatus;
-  rows: ContractListRowV1[];
-  /** Present on `success` docs only — the worker stamps it with the rows. */
+  rows: ContractListRow[];
+  /** Pick-doc provenance per option leg, `legs[i]` order — `[pickDocMeta]`
+   *  on v1-narrowed docs. */
+  legMetas: readonly PickDocMeta[];
+  /** Derived aggregate over `legMetas` — summed pick/miss counts, unioned
+   *  date window, first leg's coordinate/gridVersion. Kept for the
+   *  coverage/provenance readouts that predate per-leg metas; present iff
+   *  `legMetas` is non-empty. */
   pickDocMeta?: PickDocMeta;
   generatedAtIso?: string;
   error?: string;
