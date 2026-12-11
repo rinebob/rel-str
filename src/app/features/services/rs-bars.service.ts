@@ -13,7 +13,6 @@ type GetDailyBarsParams = {
   to?: string;   // YYYY-MM-DD
 };
 import type { OHLCDatum } from '../shared/types/rs.interfaces';
-import { environment } from '../../../environments/environment';
 
 /**
  * RsBarsService
@@ -32,9 +31,6 @@ import { environment } from '../../../environments/environment';
  *   2. Wire savant-trader (signal-detail) to use it first.
  *   3. Migrate heatmap-chart to use it, then remove the wrapper from `HeatmapChartDataService`.
  */
-const EMULATOR_YEARS_BACK = 2;
-const PROD_YEARS_BACK = 7;
-
 /**
  * Default lower bound for OHLC history requested by RsBarsService.
  *

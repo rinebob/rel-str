@@ -4,18 +4,11 @@ import { firstValueFrom } from 'rxjs';
 import { Firestore, collection, deleteDoc, doc, getDoc, getDocs } from '@angular/fire/firestore';
 import { Storage, getDownloadURL, ref } from '@angular/fire/storage';
 import { NewTradeDialogResult } from './new-trade.dialog';
-import { environment } from '../../../environments/environment';
 import { Collection, Subcollection, TradeDirection, TradeStatus } from '../../core/common/constants';
 import { AuthService } from '../../core/auth/auth.service';
 import { TradeJournalListItem, TradeUpsertDto } from './trade-journal.types';
 
-function getTradeManagerUrl(): string {
-  if (environment.useEmulators) {
-    return 'http://127.0.0.1:5002/rel-str/us-central1/tradeJournalManager';
-  }
-
-  return 'https://us-central1-rel-str.cloudfunctions.net/tradeJournalManager';
-}
+const TRADE_MANAGER_URL = 'https://us-central1-rel-str.cloudfunctions.net/tradeJournalManager';
 
 @Injectable({ providedIn: 'root' })
 export class TradeJournalService {
@@ -204,7 +197,7 @@ export class TradeJournalService {
     }
 
     const token = await this.authService.getIdToken(user);
-    const url = getTradeManagerUrl();
+    const url = TRADE_MANAGER_URL;
 
     const response = await firstValueFrom(
       this.http.post<{ tradeId: string }>(url, dto, {
@@ -230,7 +223,7 @@ export class TradeJournalService {
     }
 
     const token = await this.authService.getIdToken(user);
-    const url = getTradeManagerUrl();
+    const url = TRADE_MANAGER_URL;
 
     const response = await firstValueFrom(
       this.http.post<{ tradeId: string }>(url, dto, {

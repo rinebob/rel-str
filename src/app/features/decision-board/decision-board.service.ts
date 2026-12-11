@@ -147,7 +147,7 @@ export class DecisionBoardService {
     try {
       const proj = (this.firestore as any)?.app?.options?.projectId;
       // eslint-disable-next-line no-console
-      console.log('[DecisionBoard] Firestore project', { projectId: proj, emulators: (window as any)?.__EMULATORS__ });
+      console.log('[DecisionBoard] Firestore project', { projectId: proj });
     } catch {}
 
     return await runInInjectionContext(this.envInjector, async () => {

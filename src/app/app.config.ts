@@ -6,11 +6,11 @@ import { httpTimeoutInterceptor } from './core/common/http-timeout.interceptor';
 
 import { APP_ROUTES } from './app.routes';
 import { initializeApp, provideFirebaseApp } from '@angular/fire/app';
-import { getAuth, provideAuth, connectAuthEmulator } from '@angular/fire/auth';
-import { connectFirestoreEmulator, getFirestore, provideFirestore } from '@angular/fire/firestore';
-import { connectFunctionsEmulator, getFunctions, provideFunctions } from '@angular/fire/functions';
+import { getAuth, provideAuth } from '@angular/fire/auth';
+import { getFirestore, provideFirestore } from '@angular/fire/firestore';
+import { getFunctions, provideFunctions } from '@angular/fire/functions';
 import { getPerformance, providePerformance } from '@angular/fire/performance';
-import { connectStorageEmulator, getStorage, provideStorage } from '@angular/fire/storage';
+import { getStorage, provideStorage } from '@angular/fire/storage';
 
 import { environment } from '../environments/environment';
 
@@ -29,45 +29,14 @@ export const appConfig: ApplicationConfig = {
         provideFirebaseApp(() => initializeApp(environment.firebase)),
 
         provideAuth(() => {
-            const auth = getAuth();
-            const useEmu = (environment as any)?.useEmulators === true;
-            if (useEmu) {
-                // Auth emulator default port is 9100 per emulator config
-                connectAuthEmulator(auth, 'http://127.0.0.1:9100', { disableWarnings: true });
-                (window as any).__EMULATORS__ = { ...(window as any).__EMULATORS__, auth: true };
-            }
             // Persistence defaults to indexedDB-local — no explicit
             // setPersistence: calling it on a restored/ signing-in Auth
             // can wipe the stored firebase:authUser session on reload.
-            return auth;
+            return getAuth();
         }),
-        provideFirestore(() => {
-            const firestore = getFirestore();
-            const useEmu = (environment as any)?.useEmulators === true;
-            if (useEmu) {
-                connectFirestoreEmulator(firestore, '127.0.0.1', 8088);
-                (window as any).__EMULATORS__ = { ...(window as any).__EMULATORS__, firestore: true };
-            }
-            return firestore;
-        }),
-        provideFunctions(() => {
-            const functions = getFunctions(undefined as any, 'us-central1');
-            const useEmu = (environment as any)?.useEmulators === true;
-            if (useEmu) {
-                connectFunctionsEmulator(functions, 'localhost', 5002);
-                (window as any).__EMULATORS__ = { ...(window as any).__EMULATORS__, functions: true };
-            }
-            return functions;
-        }),
+        provideFirestore(() => getFirestore()),
+        provideFunctions(() => getFunctions(undefined as any, 'us-central1')),
         providePerformance(() => getPerformance()),
-        provideStorage(() => {
-            const storage = getStorage();
-            const useEmu = (environment as any)?.useEmulators === true;
-            if (useEmu) {
-                connectStorageEmulator(storage, '127.0.0.1', 9200);
-                (window as any).__EMULATORS__ = { ...(window as any).__EMULATORS__, storage: true };
-            }
-            return storage;
-        }),
+        provideStorage(() => getStorage()),
     ],
 };
