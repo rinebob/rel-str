@@ -22,6 +22,14 @@
  * trade holds delivered shares, so an option-mark exit would miscompute —
  * governing triggers there are logged as errors (assigned-share exits are
  * a dedicated seam, deferred to the exit-policy config task).
+ *
+ * Cohort exit (#1847): a real ledger close on a trade carrying
+ * `positionGroupId` sweeps the group's OPEN option members at their own
+ * marks on the exit day — signal cohort members carry no variantRuns, so
+ * the governing member's exit IS their exit. A CLOSED trade whose members
+ * were minted after its exit (backdated accept) settles stragglers at the
+ * exit fill's date on the next pass; members missing that day's mark are
+ * skipped loudly and retried.
  */
 
 import { OptionQuoteSource } from '@options/common';
@@ -74,12 +82,19 @@ export interface ExitEvalDeps {
     runs: VariantRun[],
     governingVariant: string,
   ): Promise<void>;
+  /** Cohort members (#1847): OPEN option trades in a position group —
+   *  the filter that keeps the governing member itself (share legs) and
+   *  settled/expired members out. Absent → grouped trades exit alone
+   *  (pre-#1847 behavior, regression-safe). */
+  listOpenOptionTradesByGroup?(groupId: string): Promise<PaperTrade[]>;
 }
 
 export interface ExitEvalSummary {
   evaluated: number;
   skipsNoMark: number;
   governingCloses: number;
+  /** OPEN option members closed by the cohort sweep (#1847). */
+  cohortCloses: number;
   shadowExits: number;
   stateUpdates: number;
   errors: string[];
@@ -117,6 +132,7 @@ export async function runExitEvalPass(
     evaluated: 0,
     skipsNoMark: 0,
     governingCloses: 0,
+    cohortCloses: 0,
     shadowExits: 0,
     stateUpdates: 0,
     errors: [],
@@ -132,6 +148,67 @@ export async function runExitEvalPass(
     const bars = deps.getBars ? await deps.getBars(symbol, date) : [];
     barsCache.set(symbol, bars);
     return bars;
+  };
+
+  /** Cohort sweep (#1847): close every OPEN option member of the trade's
+   *  position group at its own mark on `exitDate`. Members carry no
+   *  variantRuns — the governing member's exit IS theirs. Idempotent:
+   *  the dep lists OPEN only, so a rerun finds nothing to close; a member
+   *  without a usable mark skips loudly (the mark backfill may not have
+   *  covered the date yet) and retries next pass. */
+  const closeCohort = async (
+    trade: PaperTrade,
+    exitDate: string,
+  ): Promise<void> => {
+    if (!trade.positionGroupId || !deps.listOpenOptionTradesByGroup) return;
+    let members: PaperTrade[];
+    try {
+      members = await deps.listOpenOptionTradesByGroup(trade.positionGroupId);
+    } catch (err) {
+      summary.errors.push(
+        `${trade.id}: cohort member lookup failed (group ${trade.positionGroupId}) — ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return;
+    }
+    for (const m of members) {
+      // Belt on the dep contract — a raced status flip is also caught by
+      // applyExitFill's 'not open' throw below.
+      if (m.id === trade.id || m.status !== PaperTradeStatus.OPEN) continue;
+      const memberMark = m.marks[exitDate]?.mark;
+      try {
+        if (memberMark === undefined || !Number.isFinite(memberMark)) {
+          throw new Error(`no usable mark on ${exitDate}`);
+        }
+        const userId = await deps.resolveUserId(m);
+        if (!userId) {
+          throw new Error('no userId resolved for the account leg');
+        }
+        await deps.applyExit({
+          userId,
+          tradeId: m.id,
+          fill: {
+            fillId: `exit-${m.id}-cohort-${exitDate}`,
+            role: 'exit',
+            date: exitDate,
+            price: memberMark,
+            quantity: m.order.quantity,
+            // Mark provenance is unattributed on PaperMark: same-day marks
+            // come from mark-pass (RH MCP); historical marks (straggler
+            // heal) were necessarily written by the AV backfill.
+            quoteSource:
+              exitDate === date
+                ? OptionQuoteSource.RH_MCP
+                : OptionQuoteSource.AV_EOD,
+          },
+          now: new Date().toISOString(),
+        });
+        summary.cohortCloses++;
+      } catch (err) {
+        const msg = `${m.id}: cohort exit skipped — ${err instanceof Error ? err.message : String(err)}`;
+        summary.errors.push(msg);
+        logger.warn(msg);
+      }
+    }
   };
 
   for (const trade of await deps.listTrades()) {
@@ -323,6 +400,10 @@ export async function runExitEvalPass(
               }
             }
             summary.governingCloses++;
+            // Cohort (#1847): any real close on a grouped trade — the
+            // pick's governing fire OR a policy independent closer —
+            // sweeps the group's OPEN option members at today's marks.
+            await closeCohort(trade, date);
           }
           if (!(policyClose && closeWanted)) {
             await deps.updateRun(trade.id, {
@@ -350,11 +431,15 @@ export async function runExitEvalPass(
     };
 
     if (!isOpenish(trade)) {
+      const exitFill = trade.fills.find((f) => f.role === 'exit');
+      // Cohort heal (#1847): a stock that closed before its members
+      // existed (backdated accept mints them OPEN) still owes them the
+      // exit — settle stragglers at the stock's exit date's marks.
+      if (exitFill) await closeCohort(trade, exitFill.date);
       // Backfill: close out a governing run left ACTIVE by a partial
       // failure (ledger committed, run update missed).
       const governing = activeRuns.find((r) => r.governing);
       if (governing) {
-        const exitFill = trade.fills.find((f) => f.role === 'exit');
         if (!exitFill && !governing.exitEvent) {
           // CLOSED with no exit fill — no honest exitEvent exists; leave the
           // run ACTIVE and report rather than fabricate a price.

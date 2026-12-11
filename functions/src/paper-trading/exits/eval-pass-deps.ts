@@ -24,6 +24,7 @@ import {
   listTrades,
   updateVariantRun,
 } from '../repository';
+import { listOpenOptionTradesByGroup } from '../engine/position-repository';
 import { ledgerDepsWithCapture } from '../screenshot-lifecycle';
 import { getCachedBarsFromSymbolData } from '../../st-cloud-function/data-loader';
 import { parseVariantKey } from './registry';
@@ -80,5 +81,7 @@ export function defaultEvalDeps(db: Firestore = adminDb): ExitEvalDeps {
       (await getCachedBarsFromSymbolData(symbol, date)).dailyBars,
     applyGoverningPick: (tradeId, runs, governingVariant) =>
       applyGoverningPick(db, tradeId, runs, governingVariant, new Date().toISOString()),
+    listOpenOptionTradesByGroup: (groupId) =>
+      listOpenOptionTradesByGroup(groupId),
   };
 }

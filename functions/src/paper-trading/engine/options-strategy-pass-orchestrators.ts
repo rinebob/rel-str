@@ -288,7 +288,8 @@ export async function runNightlySettlementChain(
     const evalSummary = await evalPass(marketDate);
     log.info(
       `Exit eval pass for ${marketDate}: evaluated=${evalSummary.evaluated} ` +
-        `closes=${evalSummary.governingCloses} shadowExits=${evalSummary.shadowExits} ` +
+        `closes=${evalSummary.governingCloses} cohort=${evalSummary.cohortCloses} ` +
+        `shadowExits=${evalSummary.shadowExits} ` +
         `stateUpdates=${evalSummary.stateUpdates} noMark=${evalSummary.skipsNoMark} ` +
         `errors=${evalSummary.errors.length}`,
     );

@@ -158,6 +158,22 @@ export async function listOpenOptionTrades(): Promise<PaperTrade[]> {
 }
 
 /**
+ * Cohort members (#1847): OPEN option trades in one position group —
+ * the exit eval pass closes these when the group's governing trade
+ * exits. The status filter excludes settled/EXPIRED members; the legs
+ * filter excludes the governing member itself (share legs).
+ */
+export async function listOpenOptionTradesByGroup(
+  groupId: string,
+): Promise<PaperTrade[]> {
+  const trades = await queryTrades([
+    { field: 'positionGroupId', value: groupId },
+    { field: 'status', value: PaperTradeStatus.OPEN },
+  ]);
+  return trades.filter(isOpenOptionPosition);
+}
+
+/**
  * The held-shares pass's selection (#1714): every ASSIGNED trade except
  * signal-owned ones — signal positions' marks stay with the signal
  * machinery, disjoint by source the same way settlement is. Era-agnostic:
