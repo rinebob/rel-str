@@ -101,6 +101,7 @@ const scripts = [
   'multi-leg-spread-1887-callable.ts',
   'multi-leg-spread-1890-emit-qa.ts',
   'backtest-signal-histogram-1921-generate.ts',
+  'data-pipeline-1941-weekly-dedup.ts',
 ];
 
 let passed = 0;
