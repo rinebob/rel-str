@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026-12-12]
+
+### Added
+- [Two-Day Bars] 261-1821_SHARED-CHORE-INDICATOR-LIB: verify script `indicator-lib-1821-fold-conformance` — pins the "fold the FULL series from its first bar" contract on live prod symbol-data: FE `fetchSymbolBars` replica (year shards → concat → sort by d) vs BE `getCachedBarsFromSymbolData` full history → identical first bar, length, and folded pair end-date set on SPY/QQQ/MSFT; per-invocation self-test legs prove offset/truncated inputs FAIL loud (AC3); ADC, read-only. Plus `diffFoldedSeries` node:test pin (4 legs: identical/offset/truncated/prefix-agree), task guide, README index row + order entry 74, run-all registration
+- [Two-Day Bars] 261-1821_CONFIG-CHORE-INDICATOR-LIB: `<rootDir>/.agents/` added to jest `testPathIgnorePatterns` — the installed .agents/ skill pack ships vitest example specs that `testMatch: ['**/*.spec.ts']` was discovering (9 foreign suite failures); fixed in-gate during #1821 review, same treatment as the `.devin/` exclusion
+- [Two-Day Bars] 261-1089_DOCS-INDICATOR-LIB: Two-Day Bars promotion blueprint docs (Thread #1086, blueprints #1817/#1818/#1819) — IMPL-SHARED (2D contracts + fold conformance + Pine mirror), IMPL-BE (2D computation + emission + ingest), IMPL-FE (2D production interval surfaces), TEST×3
+- [Two-Day Bars] 261-1821_DOCS-INDICATOR-LIB: Task #1821 docs — CODE-REVIEW (PASS — 0 critical/major, 1 minor fixed in-gate: `.agents` jest discovery; Spec 3/3 ACs MET + 1 justified deviation; Thermo 0H/0M/2L), UAT (Complete, QA #1836 — S1–S3 green: 14/0 live audit, 4/4 node:test pin, 11/11 fold spec) + changelog
+
 ## [2026-12-11]
 
 ### Added
