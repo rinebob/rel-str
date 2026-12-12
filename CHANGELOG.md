@@ -12,6 +12,12 @@
 - [Options-Enabled Symbols] 1831-1868_FE-IMPL-OPTIONS: OPTIONS_ENABLED membership branch in shouldShowInListFilter + call-site threading (Thread #1832, Blueprint #1860) — required trailing `optionsEnabledSymbols: ReadonlySet<string>` param; `OPTIONS_ENABLED` → uppercase-normalized Set membership against the live ~130-symbol mirror; threaded through BuildFilteredCandidatesInput/BuildSymbolGroupsInput → GalleryListContext/PositionListContext → gallery + portfolio-gallery facades (Set built once per computed) → group.store builders; interim empty set ends on every shared-seam surface (signal-review, gallery, portfolio-v2); chart-view/symbol-nav branches still empty until #1869/#1870
 - [Options-Enabled Symbols] 1831-1868_DOCS-OPTIONS: Task #1868 docs — CODE-REVIEW (PASS — 0 findings; full suite 23,765 green; foreign-hunk note mooted by 1dc47825), UAT (Complete, QA #1934 — S1–S5 green incl. live mirror universe on /signals/review) + changelog
 
+- [Data Pipeline Maintenance] 1937-1941_BE-CHORE-DATA-PIPELINE: verify script `data-pipeline-1941-weekly-dedup` — merge→`dedupByPeriod` seam self-test (FAIL-loud) + prod audit + in-memory replay of the new write sequence on real `weekly`/`monthly/all` docs (needs ADC, read-only) + task guide + README/run-all registration
+- [Data Pipeline Maintenance] 1937-1941_DOCS-DATA-PIPELINE: Task #1941 docs — CODE-REVIEW (PASS — 3 axes; 1 cosmetic defect fixed in-review: dead `dups` example filter), UAT (Complete, QA #1942 — S1–S5 green; live dup accumulation observed mid-UAT on unfixed prod writer) + changelog
+
+### Fixed
+- [Data Pipeline Maintenance] 1937-1941_BE-BUG-DATA-PIPELINE: SDS weekly/monthly dedup — `writeMergedFlatDoc` now runs `dedupByPeriod(mergeBars(existing, incoming), periodKey)` (`isoWeekKey` WEEKLY / `monthKey` MONTHLY), mirroring `writeWeeklyMonthlyBars`; SA re-dates incomplete weekly bars each trading day so merge-by-date appended same-period dups (~915/928 weekly docs at triage); daily path unchanged; new `period dedup (#1941)` describe in sds-worker-core.test.ts
+
 ## [2026-12-10]
 
 ### Added
