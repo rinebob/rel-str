@@ -8,7 +8,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import type { OhlcBar } from '../common/market-data-types';
-import { mergeBars } from './symbol-data-bar-helpers';
+import { mergeBars, dedupByPeriod, isoWeekKey, monthKey } from './symbol-data-bar-helpers';
 import {
   SYMBOL_DATA_COLLECTION,
   SYMBOL_BARS_DAILY_SUBCOL,
@@ -75,14 +75,14 @@ export async function processSymbolInterval(
       );
     } else if (interval === 'WEEKLY') {
       const weeklyRef = rootRef.collection(SYMBOL_BARS_WEEKLY_SUBCOL).doc(SYMBOL_BARS_FLAT_DOC_ID);
-      const { lastBarDate } = await writeMergedFlatDoc(weeklyRef, bars, 'weekly');
+      const { lastBarDate } = await writeMergedFlatDoc(weeklyRef, bars, 'weekly', isoWeekKey);
       await rootRef.set(
         { lastWeeklyBarDate: lastBarDate, lastBarSyncedAt: FieldValue.serverTimestamp() },
         { merge: true },
       );
     } else if (interval === 'MONTHLY') {
       const monthlyRef = rootRef.collection(SYMBOL_BARS_MONTHLY_SUBCOL).doc(SYMBOL_BARS_FLAT_DOC_ID);
-      const { lastBarDate } = await writeMergedFlatDoc(monthlyRef, bars, 'monthly');
+      const { lastBarDate } = await writeMergedFlatDoc(monthlyRef, bars, 'monthly', monthKey);
       await rootRef.set(
         { lastMonthlyBarDate: lastBarDate, lastBarSyncedAt: FieldValue.serverTimestamp() },
         { merge: true },
@@ -132,10 +132,11 @@ async function writeMergedFlatDoc(
   docRef: FirebaseFirestore.DocumentReference,
   bars: OhlcBar[],
   interval: string,
+  periodKey: (d: string) => string,
 ): Promise<{ lastBarDate: string }> {
   const existing = await docRef.get();
   const existingBars: OhlcBar[] = existing.exists ? ((existing.data() as SymbolBarsDoc)?.bars ?? []) : [];
-  const merged = mergeBars(existingBars, bars);
+  const merged = dedupByPeriod(mergeBars(existingBars, bars), periodKey);
   await docRef.set({
     interval,
     bars: merged,

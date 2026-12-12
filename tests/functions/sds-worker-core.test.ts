@@ -68,6 +68,25 @@ const SAMPLE_BARS: OhlcBar[] = [
   { d: '2026-01-24', o: 111, h: 115, l: 110, c: 114, v: 800 },
 ];
 
+// One bar per ISO week — weekly docs dedup by period, so same-week
+// fixtures would collapse to a single bar.
+const WEEKLY_BARS: OhlcBar[] = [
+  { d: '2025-12-26', o: 90, h: 95, l: 89, c: 94, v: 900 },
+  { d: '2026-01-02', o: 94, h: 99, l: 93, c: 98, v: 950 },
+  { d: '2026-01-09', o: 98, h: 103, l: 97, c: 102, v: 1000 },
+  { d: '2026-01-16', o: 102, h: 107, l: 101, c: 106, v: 1050 },
+  { d: '2026-01-24', o: 111, h: 115, l: 110, c: 114, v: 800 },
+];
+
+// One bar per calendar month — same period-dedup reasoning as weekly.
+const MONTHLY_BARS: OhlcBar[] = [
+  { d: '2025-09-30', o: 80, h: 85, l: 79, c: 84, v: 900 },
+  { d: '2025-10-31', o: 84, h: 89, l: 83, c: 88, v: 950 },
+  { d: '2025-11-28', o: 88, h: 93, l: 87, c: 92, v: 1000 },
+  { d: '2025-12-31', o: 92, h: 97, l: 91, c: 96, v: 1050 },
+  { d: '2026-01-24', o: 111, h: 115, l: 110, c: 114, v: 800 },
+];
+
 function createWorkerDeps(db: MockDb, barsByInterval: Record<string, OhlcBar[]>): SdsWorkerDeps {
   return {
     db: db as any,
@@ -139,7 +158,7 @@ describe('processSymbolInterval — POST DAILY', () => {
 describe('processSymbolInterval — POST WEEKLY', () => {
   it('writes weekly doc only, no currentPrice', async () => {
     const db = createMockDb();
-    const deps = createWorkerDeps(db, { WEEKLY: SAMPLE_BARS });
+    const deps = createWorkerDeps(db, { WEEKLY: WEEKLY_BARS });
 
     const result = await processSymbolInterval({
       symbol: 'AAPL',
@@ -175,7 +194,7 @@ describe('processSymbolInterval — POST WEEKLY', () => {
 describe('processSymbolInterval — POST MONTHLY', () => {
   it('writes monthly doc only, no currentPrice', async () => {
     const db = createMockDb();
-    const deps = createWorkerDeps(db, { MONTHLY: SAMPLE_BARS });
+    const deps = createWorkerDeps(db, { MONTHLY: MONTHLY_BARS });
 
     const result = await processSymbolInterval({
       symbol: 'AAPL',
@@ -201,6 +220,70 @@ describe('processSymbolInterval — POST MONTHLY', () => {
     assert.ok(!root?.currentPrice);
     assert.equal(root?.lastMonthlyBarDate, '2026-01-24');
     assert.ok(root?.lastBarSyncedAt);
+  });
+});
+
+describe('processSymbolInterval — period dedup (#1941)', () => {
+  it('WEEKLY collapses same-ISO-week bars, keeping the latest-dated bar', async () => {
+    const db = createMockDb();
+    // Stale accumulation from the bug: two bars in the same ISO week (Jan 19–25),
+    // plus an older bar in the prior week that must be preserved.
+    db.docs.set('symbol-data/AAPL/weekly/all', {
+      interval: 'weekly',
+      bars: [
+        { d: '2026-01-16', o: 95, h: 99, l: 94, c: 98 },
+        { d: '2026-01-20', o: 100, h: 105, l: 99, c: 103 },
+        { d: '2026-01-22', o: 107, h: 110, l: 106, c: 109 },
+      ],
+    });
+    const deps = createWorkerDeps(db, {
+      WEEKLY: [{ d: '2026-01-23', o: 109, h: 112, l: 108, c: 111, v: 1100 }],
+    });
+
+    const result = await processSymbolInterval({
+      symbol: 'AAPL',
+      interval: 'WEEKLY',
+      runId: '2026-01-23-FRI-A-WEEKLY-LIVE-POST-1335',
+      sequenceRunId: '2026-01-23-POST-A',
+      sequence: 'A',
+      marketDate: '2026-01-23',
+    }, deps);
+
+    assert.equal(result.status, 'ok');
+    const weekly = db.docs.get('symbol-data/AAPL/weekly/all') as { bars: OhlcBar[] };
+    assert.deepEqual(weekly.bars.map((b) => b.d), ['2026-01-16', '2026-01-23']);
+    // The surviving same-week bar carries the incoming bar's values
+    assert.equal(weekly.bars[1].c, 111);
+  });
+
+  it('MONTHLY collapses same-month bars, keeping the latest-dated bar', async () => {
+    const db = createMockDb();
+    db.docs.set('symbol-data/AAPL/monthly/all', {
+      interval: 'monthly',
+      bars: [
+        { d: '2025-12-31', o: 90, h: 95, l: 89, c: 94 },
+        { d: '2026-01-15', o: 100, h: 105, l: 99, c: 103 },
+        { d: '2026-01-22', o: 107, h: 110, l: 106, c: 109 },
+      ],
+    });
+    const deps = createWorkerDeps(db, {
+      MONTHLY: [{ d: '2026-01-30', o: 109, h: 112, l: 108, c: 111, v: 1100 }],
+    });
+
+    const result = await processSymbolInterval({
+      symbol: 'AAPL',
+      interval: 'MONTHLY',
+      runId: '2026-01-30-FRI-A-MONTHLY-LIVE-POST-1335',
+      sequenceRunId: '2026-01-30-POST-A',
+      sequence: 'A',
+      marketDate: '2026-01-30',
+    }, deps);
+
+    assert.equal(result.status, 'ok');
+    const monthly = db.docs.get('symbol-data/AAPL/monthly/all') as { bars: OhlcBar[] };
+    assert.deepEqual(monthly.bars.map((b) => b.d), ['2025-12-31', '2026-01-30']);
+    const root = db.docs.get('symbol-data/AAPL') as { lastMonthlyBarDate?: string };
+    assert.equal(root?.lastMonthlyBarDate, '2026-01-30');
   });
 });
 
