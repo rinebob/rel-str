@@ -1,0 +1,81 @@
+.histogram-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--dse-text-muted, #666);
+}
+
+.field-input {
+  font-size: 12px;
+}
+
+.generated {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--dse-text-muted, #888);
+  align-self: center;
+}
+
+.histogram-state {
+  padding: 24px;
+  font-size: 13px;
+  color: var(--dse-text-muted, #666);
+  text-align: center;
+
+  &.error {
+    color: #c62828;
+  }
+}
+
+.drilldown {
+  margin-top: 8px;
+  border-top: 1px solid var(--dse-border, #e0e0e0);
+  padding: 8px 0;
+}
+
+.drilldown-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.drilldown-clear {
+  border: 0;
+  background: none;
+  font-size: 16px;
+  cursor: pointer;
+  color: var(--dse-text-muted, #666);
+}
+
+.drilldown-cols {
+  display: flex;
+  gap: 24px;
+
+  h4 {
+    margin: 4px 0;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  ul {
+    margin: 0;
+    padding-left: 16px;
+    max-height: 140px;
+    overflow-y: auto;
+    font-size: 12px;
+    columns: 3;
+  }
+}

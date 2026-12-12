@@ -1,0 +1,122 @@
+<div class="histogram-controls">
+  <label class="field">
+    Sector
+    <select class="field-input" data-testid="filter-sectors" multiple size="4"
+            (change)="onFilterChange('sectors', $event)">
+      @for (o of store.filterOptions().sectors; track o) {
+        <option [value]="o">{{ o }}</option>
+      }
+    </select>
+  </label>
+  <label class="field">
+    Industry
+    <select class="field-input" data-testid="filter-industries" multiple size="4"
+            (change)="onFilterChange('industries', $event)">
+      @for (o of store.filterOptions().industries; track o) {
+        <option [value]="o">{{ o }}</option>
+      }
+    </select>
+  </label>
+  <label class="field">
+    Cap tier
+    <select class="field-input" data-testid="filter-captiers" multiple size="4"
+            (change)="onFilterChange('marketCapTiers', $event)">
+      @for (o of store.filterOptions().marketCapTiers; track o) {
+        <option [value]="o">{{ o }}</option>
+      }
+    </select>
+  </label>
+  <label class="field">
+    Universe
+    <select class="field-input" data-testid="filter-lists" multiple size="4"
+            (change)="onFilterChange('lists', $event)">
+      @for (o of store.filterOptions().lists; track o) {
+        <option [value]="o">{{ o }}</option>
+      }
+    </select>
+  </label>
+  <label class="field">
+    Overlay
+    <input class="field-input" type="text" data-testid="overlay-input"
+           list="overlay-choices" [value]="store.overlaySymbol()"
+           (change)="onOverlayInput($event)" />
+    <datalist id="overlay-choices">
+      <option value="none"></option>
+      <option value="SPY"></option>
+      <option value="QQQ"></option>
+      <option value="DIA"></option>
+      <option value="IWM"></option>
+    </datalist>
+  </label>
+  @if (store.generatedAt(); as generatedAt) {
+    <span class="generated" data-testid="generated-at" title="Artifact generation timestamp">
+      generated {{ generatedAt }}
+    </span>
+  }
+</div>
+
+@if (store.loadError(); as loadError) {
+  <div class="histogram-state error" data-testid="histogram-error">{{ loadError }}</div>
+} @else if (store.loading() || !store.artifact()) {
+  <div class="histogram-state" data-testid="histogram-loading">Loading signal histogram…</div>
+} @else if (!hasChartData()) {
+  <div class="histogram-state" data-testid="histogram-empty">
+    No signals match the current filters.
+  </div>
+} @else {
+  <ejs-chart data-testid="signal-histogram-chart"
+             [primaryXAxis]="primaryXAxis()"
+             [primaryYAxis]="primaryYAxis"
+             [axes]="axes()"
+             [tooltip]="tooltip"
+             [legendSettings]="legendSettings"
+             [zoomSettings]="zoomSettings"
+             (pointClick)="onPointClick($event)">
+    <e-series-collection>
+      <e-series type="Column" name="longs"
+                [dataSource]="longsData()" xName="d" yName="n"
+                [fill]="LONG_FILL">
+      </e-series>
+      <e-series type="Column" name="shorts"
+                [dataSource]="shortsData()" xName="d" yName="n"
+                [fill]="SHORT_FILL">
+      </e-series>
+      @if (overlayData().length > 0) {
+        <e-series type="Line" [name]="store.overlaySymbol()"
+                  [dataSource]="overlayData()" xName="d" yName="c"
+                  [yAxisName]="OVERLAY_AXIS"
+                  [marker]="{ visible: false }" [width]="2"
+                  [fill]="OVERLAY_FILL">
+        </e-series>
+      }
+    </e-series-collection>
+  </ejs-chart>
+}
+
+@if (store.selectedDateDetail(); as detail) {
+  <div class="drilldown" data-testid="drilldown-panel">
+    <header class="drilldown-head">
+      <span>{{ detail.date }}</span>
+      <button type="button" class="drilldown-clear" data-testid="drilldown-clear"
+              (click)="store.selectDate(null)" aria-label="Clear selection">×</button>
+    </header>
+    <div class="drilldown-cols">
+      <div class="drilldown-col" data-testid="drilldown-longs">
+        <h4>{{ detail.longSymbols.length }} long</h4>
+        <ul>
+          @for (s of detail.longSymbols; track s) {
+            <li>{{ s }}</li>
+          }
+        </ul>
+      </div>
+      <div class="drilldown-col" data-testid="drilldown-shorts">
+        <h4>{{ detail.shortSymbols.length }} short</h4>
+        <ul>
+          @for (s of detail.shortSymbols; track s) {
+            <li>{{ s }}</li>
+          }
+        </ul>
+      </div>
+    </div>
+  </div>
+}
