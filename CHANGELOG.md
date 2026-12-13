@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-13]
+
+### Added
+- [Gallery Order Ticket View] 743-1951_FE-IMPL-GALLERY-VIEW: `paperCard` rewired to the cohort mint (Thread #1935, Blueprint #1949) — SignalPick {symbol, signalType, signalBarDate} from `occurrences[0]` → `generatePaperSignalTrades$`; `liv_` stage/send path removed; session-scoped `mintedSignalIds` set fed by created/deduped (seed for #1952's Paper-disable); snackbars split backdated-fill vs same-day-staged, deduped → "already papered" adopt; guard spine preserved (run/card/rejected/busy + stale-snapshot equity recheck); `GALLERY_MANUAL_PAPER_ENABLED` → true — Paper button visible again (hidden since #762); +12 rewritten specs incl. pap_* non-sinking pin; 110/110 green
+- [Gallery Order Ticket View] 743-1951_DOCS-GALLERY-VIEW: Task #1951 docs — IMPL/TEST-FE (Complete), CODE-REVIEW (PASS — 3 axes; major fixed in-gate: mintedSignalIds comment overclaim; dead import/mock removed; F9 forwarded to #1952), UAT (Complete, QA #1956 — S1–S10 green) + changelog
+
 ## [2026-12-12]
 
 ### Added
