@@ -89,6 +89,11 @@ An order ticket whose `runId` or `marketDate` does not match the currently viewe
 The terminal verdict on a staged paper order ticket whose pinned recipe can never resolve — a static-history miss (e.g., `no_chain`/`no_match` when a signal-expression ticket's pick-doc cell doesn't exist for its `signalDate`). Distinct from `failed`, which is a retryable fault: a staged ticket with a transient error stays staged for the next fill pass, while `unfillable` settles permanently (no outgoing transitions; the FE displays it as FAILED). Signal-expression tickets are the only current producers.
 _Avoid_: rejected (that's a user decision, not a fill verdict), dead (informal), failed (reserved for retryable faults)
 
+## Stock-Only Mint
+
+A signal accept through `generatePaperSignalTrades` whose symbol is not in `st-config/optionsEnabledSymbols` — the callable emits only the Position Group and the governing stock trade, skipping the signal-expression `pap_*` tickets that would otherwise mint and settle `unfillable` (no_chain/no_match). The check lives server-side so every accept surface gets the same behavior.
+_Avoid_: partial accept (the stock leg fills normally — nothing is partial), gated accept (the accept isn't gated — only the expression emission is)
+
 ## Standing Exit Authorization
 
 Permission to perform predefined risk-reducing actions when an exit policy condition occurs, including managing a protective stop and exiting a position.
