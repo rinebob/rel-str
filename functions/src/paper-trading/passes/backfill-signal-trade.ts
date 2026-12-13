@@ -141,6 +141,11 @@ export interface BackfillSignalTradeDeps {
    *  signal date predates today. Optional — an absent dep leaves tickets
    *  staged for the noon-PT pass; the call itself is best-effort. */
   fillSignalExpressionTickets?(ticketIds: string[], marketDate: string): Promise<unknown>;
+  /** Options-enabled gate (#1950): false → Stock-Only Mint — the cohort
+   *  emits zero expression tickets (they would only go `unfillable` at
+   *  fill). Absent dep preserves legacy behavior (every symbol treated
+   *  as enabled). */
+  isOptionsEnabledSymbol?(symbol: string): Promise<boolean>;
   now(): Date;
 }
 
@@ -295,7 +300,18 @@ export async function backfillSignalTrade(
     // mean a resume/re-accept re-mints the same list — create() adopts the
     // existing doc rather than spawning a sibling grp-02. Fail-soft: a
     // create miss mints the cohort ungrouped rather than blocking it.
-    const variantIds = SIGNAL_EXPRESSION_VARIANT_LISTS[side];
+    // Options-enabled gate (#1950): a symbol outside the enabled set gets
+    // a Stock-Only Mint — no expression seeds → empty member list → zero
+    // staged tickets (they could only die `unfillable` at fill). Absent
+    // dep = legacy full emission. The check is live: a resume after the
+    // set shrank emits no expressions while the existing group keeps its
+    // earlier member claims — the member list can name tickets that were
+    // never emitted (phantom claims; informational only — nothing reads
+    // them back to mint).
+    const optionsEnabled = deps.isOptionsEnabledSymbol
+      ? await deps.isOptionsEnabledSymbol(item.symbol)
+      : true;
+    const variantIds = optionsEnabled ? SIGNAL_EXPRESSION_VARIANT_LISTS[side] : [];
     const expressionSeeds = variantIds.map((v) => `${signalId}:${v}`);
     const positionGroupId =
       existing?.positionGroupId ??

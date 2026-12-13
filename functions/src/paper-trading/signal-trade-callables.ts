@@ -16,7 +16,12 @@
 
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db as adminDb } from '../firebase-admin-init';
-import { ST_SIGNALS_ROOT } from '@st/collections';
+import {
+  ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC,
+  ST_SIGNALS_ROOT,
+  stConfigDocPath,
+  type StOptionsEnabledSymbolsDoc,
+} from '@st/collections';
 import {
   DELETE_PAPER_TRADES_MAX_ITEMS,
   GENERATE_PAPER_SIGNAL_TRADES_MAX_ITEMS,
@@ -142,6 +147,9 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
   const ledger = ledgerDeps(db);
   const tickets = new StOrderTicketWriter({ db });
   const groups = new StPositionGroupWriter({ db });
+  // Lazily-populated enabled set — one st-config read per invocation at
+  // most (see the isOptionsEnabledSymbol dep below).
+  let enabledSet: Promise<ReadonlySet<string>> | null = null;
   return {
     getBars: async (symbol) =>
       (await getCachedBarsFromSymbolData(symbol, getMarketDatePT())).dailyBars,
@@ -170,6 +178,35 @@ export function generatePaperSignalTradesProdDeps(): GeneratePaperSignalTradesDe
             marketDate,
             signalExpressionFillProdDeps(),
           ),
+        // Options-enabled gate (#1950): one memoized read of the
+        // st-config/optionsEnabledSymbols singleton per invocation — a
+        // curated batch clusters on few symbols. Missing doc → empty set
+        // → stock-only mints for every pick (fail-closed: no dead
+        // `unfillable` tickets over an absent/misconfigured allow-list).
+        isOptionsEnabledSymbol: async (symbol) => {
+          enabledSet ??= db
+            .doc(stConfigDocPath(ST_CONFIG_OPTIONS_ENABLED_SYMBOLS_DOC))
+            .get()
+            .then(
+              (snap) =>
+                new Set(
+                  (snap.data() as StOptionsEnabledSymbolsDoc | undefined)?.symbols ?? [],
+                ),
+            );
+          try {
+            // `symbols[]` is uppercase; normalize defensively — the dep's
+            // case contract is the pick's (normalized) symbol, but a
+            // direct caller passing 'amd' must not silently mint
+            // stock-only.
+            return (await enabledSet).has(symbol.toUpperCase());
+          } catch (err) {
+            // Don't cache a rejection — a transient read failure errors
+            // this pick but lets the next pick re-fetch rather than
+            // erroring the whole batch.
+            enabledSet = null;
+            throw err;
+          }
+        },
         now: () => new Date(),
       }),
   };

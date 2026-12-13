@@ -87,6 +87,8 @@ interface Store {
   fillCalls: { ticketIds: string[]; marketDate: string }[];
   entryInputs: EntryFillInput[];
   exitInputs: ExitFillInput[];
+  /** Symbols passed to isOptionsEnabledSymbol — pins the dep-arg contract. */
+  enabledChecks: string[];
 }
 
 function makeDeps(opts: {
@@ -97,6 +99,10 @@ function makeDeps(opts: {
   noGroups?: boolean;
   fillThrows?: boolean;
   noFill?: boolean;
+  /** Options-enabled gate (#1950) — undefined wires NO dep (legacy full
+   *  emission); true/false pins the check's verdict per symbol; 'throw'
+   *  makes the dep reject (transient read failure). */
+  optionsEnabled?: boolean | 'throw';
   now?: string;
 }) {
   const store: Store = {
@@ -110,6 +116,7 @@ function makeDeps(opts: {
     fillCalls: [],
     entryInputs: [],
     exitInputs: [],
+    enabledChecks: [],
   };
 
   const txn = {
@@ -170,6 +177,15 @@ function makeDeps(opts: {
           fillSignalExpressionTickets: async (ticketIds: string[], marketDate: string) => {
             store.fillCalls.push({ ticketIds, marketDate });
             if (opts.fillThrows) throw new Error('fill module down');
+          },
+        }),
+    ...(opts.optionsEnabled === undefined
+      ? {}
+      : {
+          isOptionsEnabledSymbol: async (symbol: string) => {
+            store.enabledChecks.push(symbol);
+            if (opts.optionsEnabled === 'throw') throw new Error('st-config read failed');
+            return opts.optionsEnabled as boolean;
           },
         }),
     now: () => new Date(opts.now ?? '2026-02-01T12:00:00Z'),
@@ -1021,5 +1037,84 @@ describe('generatePaperSignalTrades callable', () => {
     const p3: SignalPick = { symbol: 'OTHER', signalBarDate: '2026-01-05', signalType: SIG_TYPE };
     await handleGeneratePaperSignalTrades(REQ([PICK, p2, p3]), deps);
     assert.deepEqual(barLoads.sort(), ['OTHER', SYM]);
+  });
+});
+
+// ── Options-enabled gate (#1950) — Stock-Only Mint ───────────────────────────
+
+describe('backfillSignalTrade — options-enabled gate (#1950)', () => {
+  const BARS = [bar(BAR_DATE, 100), bar('2026-01-06', 101)];
+
+  it('non-enabled symbol mints stock-only — equity ticket + group, zero expression tickets', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, optionsEnabled: false });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+
+    // Equity pick ticket only — no instrument:'option' emits.
+    assert.equal(store.ticketsEmitted.length, 1);
+    assert.equal((store.ticketsEmitted[0].terms as { instrument?: string }).instrument, 'equity');
+
+    // Group covers only the equity member.
+    assert.equal(store.groupsCreated.length, 1);
+    assert.deepEqual(store.groupsCreated[0].memberTicketIds, [`pap_${tradeIdFor()}`]);
+    assert.deepEqual(store.groupsCreated[0].memberTradeIds, [tradeIdFor()]);
+
+    // Nothing staged → inline drain never invoked.
+    assert.equal(store.fillCalls.length, 0);
+
+    // The dep receives the pick's symbol (not the signal doc's, not the
+    // occurrence id) — the verdict keys on the normalized pick symbol.
+    assert.deepEqual(store.enabledChecks, [SYM]);
+
+    // The stock leg still mints — fractional qty at the signal-bar close.
+    const entry = store.entryInputs[0];
+    assert.equal(entry.tradeId, tradeIdFor());
+    assert.equal(entry.fill.price, 100);
+    assert.equal(entry.dims.governingVariant, 'trailing-8');
+  });
+
+  it('enabled symbol (dep true) emits the full expression fan-out — identical to legacy', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, optionsEnabled: true });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    const sigId = signalDedupeKey(SYM, SIG_TYPE, BAR_DATE);
+    const exprIds = SIGNAL_EXPRESSION_VARIANT_LISTS[TradeSide.LONG].map(
+      (v) => `pap_${sigId}:${v}`,
+    );
+    assert.equal(store.ticketsEmitted.length, 3); // pick + 2 staged expression
+    assert.deepEqual(store.groupsCreated[0].memberTicketIds, [
+      `pap_${tradeIdFor()}`,
+      ...exprIds,
+    ]);
+    assert.equal(store.fillCalls.length, 1);
+    assert.deepEqual(store.fillCalls[0].ticketIds, exprIds);
+  });
+
+  it('SHORT mirror — non-enabled gates the SHORT list too', async () => {
+    const pick: SignalPick = {
+      symbol: SYM,
+      signalBarDate: BAR_DATE,
+      signalType: 'D_ST_TREND_RIDER_V2_SHORT',
+    };
+    const { deps, store } = makeDeps({
+      signal: makeSignal({ signalType: pick.signalType, direction: TradeSide.SHORT }),
+      bars: [bar(BAR_DATE, 100), bar('2026-01-06', 99)],
+      optionsEnabled: false,
+    });
+    const res = await backfillSignalTrade(pick, deps);
+    assert.equal(res.status, 'created');
+    assert.equal(store.ticketsEmitted.length, 1);
+    assert.equal((store.ticketsEmitted[0].terms as { instrument?: string }).instrument, 'equity');
+    assert.deepEqual(store.groupsCreated[0].memberTicketIds, [`pap_${tradeIdFor(pick)}`]);
+    assert.equal(store.fillCalls.length, 0);
+  });
+
+  it('dep throw → pick errors, never mints a wrong-shaped cohort (retryable)', async () => {
+    const { deps, store } = makeDeps({ bars: BARS, optionsEnabled: 'throw' });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'error');
+    assert.equal(store.ticketsEmitted.length, 0);
+    assert.equal(store.groupsCreated.length, 0);
+    assert.equal(store.trades.size, 0);
   });
 });
