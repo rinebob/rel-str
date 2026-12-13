@@ -233,13 +233,13 @@ describe('GalleryCardComponent', () => {
     expect(text()).toContain('market $200 · Staged');
   });
 
-  it('renders the labeled decision toolbar — Trade / Reject (#755/#759)', () => {
+  it('renders the labeled decision toolbar — Trade / Paper / Reject (#755/#759/#1951)', () => {
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('.action-trade')).toBeTruthy();
+    expect(el.querySelector('.action-paper')).toBeTruthy();
     expect(el.querySelector('.action-reject')).toBeTruthy();
-    // Paper hidden while GALLERY_MANUAL_PAPER_ENABLED=false (#762 QA).
-    expect(el.querySelector('.action-paper')).toBeNull();
     expect(text()).toContain('Trade');
+    expect(text()).toContain('Paper');
     expect(text()).toContain('Reject');
   });
 
@@ -250,15 +250,17 @@ describe('GalleryCardComponent', () => {
     const click = (cls: string) =>
       (fixture.nativeElement.querySelector(`.${cls}`) as HTMLButtonElement).click();
     click('action-trade');
+    click('action-paper');
     click('action-reject');
 
-    expect(emitted.map((a) => a.type)).toEqual(['trade', 'reject']);
+    expect(emitted.map((a) => a.type)).toEqual(['trade', 'paper', 'reject']);
   });
 
-  it('hides the Paper button — manual paper is off while auto-paper covers the workflow (#762)', () => {
+  it('renders the Paper button — manual paper mints the curated cohort (#1951)', () => {
     const el = fixture.nativeElement as HTMLElement;
-    expect(el.querySelector('.action-paper')).toBeNull();
-    expect(el.textContent).not.toContain('Paper');
+    const btn = el.querySelector('.action-paper') as HTMLButtonElement;
+    expect(btn).toBeTruthy();
+    expect(btn.textContent).toContain('Paper');
   });
 
   it('shows Restore on a rejected actioned card', () => {

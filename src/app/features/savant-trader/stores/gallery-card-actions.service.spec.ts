@@ -4,15 +4,15 @@
  * Card mutations extracted from GalleryFacade: Trade stages a quantity
  * ticket (pessimistically — `stageTicketAndWait`), Reject parks the card
  * in Actioned for the session (ephemeral `rejectedCards` map — no
- * writes; #1017) and removes its staged tickets, Paper routes through
- * `sendTicketToPaper`, and `busyCardKeys`/`isActionableRun` guard
- * re-entry.
+ * writes; #1017) and removes its staged tickets, Paper mints the curated
+ * signal cohort through `generatePaperSignalTrades` (#1935), and
+ * `busyCardKeys`/`isActionableRun` guard re-entry.
  */
 import { computed, signal, Signal } from '@angular/core';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
 import { TestBed } from '@angular/core/testing';
 
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import { GalleryCardActionsService } from './gallery-card-actions.service';
 import { GroupStore } from './group.store';
@@ -33,8 +33,13 @@ import {
 } from '../services/order-ticket.types';
 import { buildStOccurrenceDecisionId } from '../services/firestore-helpers';
 import { stDocId } from '../services/order-ticket-st-mapper';
+import { SignalReviewService } from '../services/signal-review.service';
+import { signalDedupeKey } from '@paper-trading/ids';
+import type { MintResult } from '@paper-trading/contracts';
+import { todayDate } from '../utils/utils';
 
 import { GalleryCard } from '../utils/gallery-cards.util';
+import { findCardTickets } from '../utils/gallery-card-actions.util';
 
 const RUN_ID = 'run-1';
 const MARKET_DATE = '2026-08-25';
@@ -164,7 +169,6 @@ describe('GalleryCardActionsService', () => {
     sendTicketToPaper: jest.Mock;
     removeTicket: jest.Mock;
     discardIfStaged: jest.Mock;
-    updateTicket: jest.Mock;
     updateTicketAndWait: jest.Mock;
   };
   let priceServiceMock: {
@@ -175,6 +179,9 @@ describe('GalleryCardActionsService', () => {
     config: Signal<TradingConfig | null>;
     ensureConfig: jest.Mock;
     warmConfig: jest.Mock;
+  };
+  let signalReviewMock: {
+    generatePaperSignalTrades$: jest.Mock;
   };
 
   /** Write tickets into the store map — ticketsBySymbol derives from
@@ -222,7 +229,6 @@ describe('GalleryCardActionsService', () => {
           ticketStoreMock.removeTicket(key);
         }
       }),
-      updateTicket: jest.fn(),
       updateTicketAndWait: jest.fn().mockResolvedValue(true),
     };
     priceServiceMock = {
@@ -234,6 +240,9 @@ describe('GalleryCardActionsService', () => {
       ensureConfig: jest.fn(async () => ({ accountNumber: '123' }) as TradingConfig),
       warmConfig: jest.fn(),
     };
+    signalReviewMock = {
+      generatePaperSignalTrades$: jest.fn(),
+    };
 
     await TestBed.configureTestingModule({
       providers: [
@@ -241,10 +250,19 @@ describe('GalleryCardActionsService', () => {
         { provide: OrderTicketStore, useValue: ticketStoreMock },
         { provide: EquityPriceService, useValue: priceServiceMock },
         { provide: TradingConfigService, useValue: configServiceMock },
+        { provide: SignalReviewService, useValue: signalReviewMock },
         { provide: DsToastService, useValue: snackBarMock },
       ],
     });
     actions = TestBed.inject(GalleryCardActionsService);
+  });
+
+  /** A resolved MintResult envelope for the card's single pick. */
+  const mintResp = (r: MintResult) => ({ results: [r] });
+  const createdResult = (symbol = 'AAPL', signalType = 'RS_RISE', barDate = MARKET_DATE): MintResult => ({
+    signalId: signalDedupeKey(symbol, signalType, barDate),
+    tradeId: 'sig_t-1',
+    status: 'created',
   });
 
   const tslaSell = () =>
@@ -329,45 +347,165 @@ describe('GalleryCardActionsService', () => {
     expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
   });
 
-  it('paper stages the card ticket and sends it through sendTicketToPaper', async () => {
-    const card = makeCard('AAPL', 'buy', [
-      makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { closePrice: 50 }),
-    ]);
+  describe('paperCard — cohort mint (#1951)', () => {
+    beforeEach(() => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(of(mintResp(createdResult())));
+    });
 
-    await actions.paperCard(card);
+    it("mints from the card's NEWEST occurrence (occurrences[0], barDate-desc) — one callable, no liv_ staging", async () => {
+      const newest = makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { signalType: 'D_ST_TREND_RIDER_V2_LONG' });
+      const older = makeSignal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG, {
+        signalType: 'W_ST_TREND_RIDER_V2_LONG',
+        barDate: '2026-08-18',
+      });
+      const card = makeCard('AAPL', 'buy', [newest, older]);
 
-    const staged = ticketStoreMock.stageTicketAndWait.mock.calls[0][0] as EquityOrderTicket;
-    // SUBMITTING → callable → PAPER/STAGED-revert lives inside
-    // sendTicketToPaper (#755 extraction) — asserted at the store seam.
-    expect(ticketStoreMock.sendTicketToPaper).toHaveBeenCalledWith(
-      expect.objectContaining({ id: staged.id, quantity: '2' }), 2,
-    );
-  });
+      await actions.paperCard(card);
 
-  it('paper reuses the card\'s existing staged ticket', async () => {
-    const staged = makeTicket('TSLA', 'sell', OrderTicketStatus.STAGED, { quantity: '4' });
-    seedTickets(staged);
+      expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalledTimes(1);
+      expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalledWith({
+        items: [{ symbol: 'AAPL', signalType: 'D_ST_TREND_RIDER_V2_LONG', signalBarDate: MARKET_DATE }],
+      });
+      // The mint stages no liv_ ticket — the accountNumber requirement and
+      // the sizing/price path are gone with it.
+      expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
+      expect(ticketStoreMock.sendTicketToPaper).not.toHaveBeenCalled();
+      expect(configServiceMock.ensureConfig).not.toHaveBeenCalled();
+      expect(priceServiceMock.fetchPrices).not.toHaveBeenCalled();
+    });
 
-    await actions.paperCard(tslaSell());
+    it('created + backdated barDate → filled-marks snackbar; dedupe key joins mintedSignalIds', async () => {
+      await actions.paperCard(aaplBuy());
 
-    expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
-    expect(ticketStoreMock.sendTicketToPaper).toHaveBeenCalledWith(
-      expect.objectContaining({ id: staged.id }), 4,
-    );
-  });
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        `AAPL paper cohort minted — filled at ${MARKET_DATE} marks`, 'Dismiss', { duration: 3000 },
+      );
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+    });
 
-  it('paper surfaces the failure when the paper send rejects (ticket existed — kept)', async () => {
-    const staged = makeTicket('TSLA', 'sell', OrderTicketStatus.STAGED, { quantity: '4' });
-    seedTickets(staged);
-    ticketStoreMock.sendTicketToPaper.mockRejectedValue(new Error('boom'));
+    it('created + same-day barDate → noon-PT staged snackbar', async () => {
+      const card = makeCard('AAPL', 'buy', [
+        makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { barDate: todayDate() }),
+      ]);
 
-    await actions.paperCard(tslaSell());
+      await actions.paperCard(card);
 
-    expect(snackBarMock.open).toHaveBeenCalledWith(
-      expect.stringContaining('paper send failed'), 'Dismiss', { duration: 5000 },
-    );
-    // Pre-existing ticket is kept — only a ticket this click created is discarded.
-    expect(ticketStoreMock.removeTicket).not.toHaveBeenCalled();
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        'AAPL paper cohort minted — options fill at the noon-PT pass', 'Dismiss', { duration: 3000 },
+      );
+    });
+
+    it('deduped → already-papered snackbar + set insert — the adopt path, not an error', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(
+        of(mintResp({ signalId: signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE), tradeId: 'sig_t-1', status: 'deduped' })),
+      );
+
+      await actions.paperCard(aaplBuy());
+
+      expect(snackBarMock.open).toHaveBeenCalledWith('AAPL already papered', 'Dismiss', { duration: 3000 });
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+    });
+
+    it("error result → error snackbar, NO set insert — a failed mint isn't papered", async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(
+        of(mintResp({ signalId: signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE), status: 'error', error: 'no st-signals doc' })),
+      );
+
+      await actions.paperCard(aaplBuy());
+
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        expect.stringContaining('paper mint failed'), 'Dismiss', { duration: 5000 },
+      );
+      expect(actions.mintedSignalIds().size).toBe(0);
+    });
+
+    it('empty results → treated as error path, no set insert', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(of({ results: [] }));
+
+      await actions.paperCard(aaplBuy());
+
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        expect.stringContaining('paper mint failed'), 'Dismiss', { duration: 5000 },
+      );
+      expect(actions.mintedSignalIds().size).toBe(0);
+    });
+
+    it('callable throw → error snackbar, no set insert, busy key released', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockImplementation(() => {
+        throw new Error('unauthenticated');
+      });
+
+      await actions.paperCard(aaplBuy());
+
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        expect.stringContaining('paper mint failed'), 'Dismiss', { duration: 5000 },
+      );
+      expect(actions.mintedSignalIds().size).toBe(0);
+      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(false);
+    });
+
+    it('a second paperCard while the mint is in flight is busy-guarded — one callable fire (#755)', async () => {
+      const pending = new Subject<unknown>();
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(pending.asObservable());
+
+      const first = actions.paperCard(aaplBuy());
+      await new Promise<void>((r) => setTimeout(r, 0));
+      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(true);
+      await actions.paperCard(aaplBuy()); // busy-guarded
+
+      expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalledTimes(1);
+      pending.next(mintResp(createdResult()));
+      pending.complete();
+      await first;
+    });
+
+    it('zero-occurrence card no-ops — no callable fire', async () => {
+      await actions.paperCard(makeCard('AAPL', 'buy', []));
+
+      expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
+    });
+
+    it('a session-rejected card mints nothing — stale-snapshot guard inside the busy window (#1017 r1)', async () => {
+      actions.rejectCard(aaplBuy());
+      const rejected = makeCard('AAPL', 'buy', [makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)], 'rejected');
+
+      await actions.paperCard(rejected);
+
+      expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
+    });
+
+    it("pap_-shaped artifacts can't match findCardTickets — a minted cohort can't sink the card (#1951)", async () => {
+      // Mint artifacts carry AUTO_PAPER_USER_ID — loadAllTickets'
+      // where('userId','==',uid) filter already keeps them out. This pins
+      // the second layer: even if a pap_ ticket reached the store, its
+      // signalId provenance matches no occurrence decisionId.
+      const pap = makeTicket('AAPL', 'buy', OrderTicketStatus.PAPER, {
+        id: 'pap_sig_t-1',
+        signalContext: {
+          signalType: 'RS_RISE',
+          barDate: MARKET_DATE,
+          timeframe: 'D',
+          direction: 'LONG',
+          decisionId: 'sig_AAPL_RS_RISE_2026-08-25', // signalId layout, not a decisionId
+        },
+      });
+      seedTickets(pap);
+      const card = aaplBuy();
+
+      expect(findCardTickets(card, actions.actionContext())).toEqual([]);
+      // …so the card stays paperable — the mint doesn't sink it.
+      await actions.paperCard(card);
+      expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalled();
+    });
+
+    it('per-signal keying — papering one card leaves a same-symbol sibling occurrence unminted', async () => {
+      await actions.paperCard(aaplBuy());
+
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+      // A different occurrence (barDate/signalType) is a different dedupe key.
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', '2026-08-18'))).toBe(false);
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'W_ST_TREND_RIDER_V2_LONG', MARKET_DATE))).toBe(false);
+    });
   });
 
   it('delegates config warmup and the staged-discard guard to the canonical services (#1177)', () => {
@@ -401,6 +539,7 @@ describe('GalleryCardActionsService', () => {
     expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
     expect(ticketStoreMock.sendTicketToPaper).not.toHaveBeenCalled();
     expect(ticketStoreMock.updateTicketAndWait).not.toHaveBeenCalled();
+    expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
     expect(trade).toBeNull();
   });
 
@@ -464,49 +603,6 @@ describe('GalleryCardActionsService', () => {
       expect(ticketStoreMock.stageTicketAndWait).toHaveBeenCalledTimes(1);
     });
 
-    it('a second paperCard during the send cannot double-send (#755 review)', async () => {
-      const staged = makeTicket('TSLA', 'sell', OrderTicketStatus.STAGED, { quantity: '4' });
-      seedTickets(staged);
-      let release!: (v: unknown) => void;
-      ticketStoreMock.sendTicketToPaper.mockImplementationOnce(
-        () => new Promise((r) => { release = r; }),
-      );
-
-      const first = actions.paperCard(tslaSell());
-      await new Promise<void>((r) => setTimeout(r, 0)); // first reaches the send await
-      await actions.paperCard(tslaSell()); // second — busy-guarded
-
-      expect(ticketStoreMock.sendTicketToPaper).toHaveBeenCalledTimes(1);
-      release({});
-      await first;
-    });
-
-    it('paper persists the staged ticket BEFORE the paper callable runs (#755 review)', async () => {
-      const card = makeCard('AAPL', 'buy', [
-        makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { closePrice: 50 }),
-      ]);
-
-      await actions.paperCard(card);
-
-      const stageOrder = ticketStoreMock.stageTicketAndWait.mock.invocationCallOrder[0];
-      const sendOrder = ticketStoreMock.sendTicketToPaper.mock.invocationCallOrder[0];
-      expect(stageOrder).toBeLessThan(sendOrder);
-    });
-
-    it('a failed paper send discards the ticket the click itself created', async () => {
-      const card = makeCard('AAPL', 'buy', [
-        makeSignal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { closePrice: 50 }),
-      ]);
-      ticketStoreMock.sendTicketToPaper.mockRejectedValue(new Error('boom'));
-
-      await actions.paperCard(card);
-
-      const staged = ticketStoreMock.stageTicketAndWait.mock.calls[0][0] as OrderTicket;
-      expect(ticketStoreMock.removeTicket).toHaveBeenCalledWith(staged.id);
-      expect(snackBarMock.open).toHaveBeenCalledWith(
-        expect.stringContaining('paper send failed'), 'Dismiss', { duration: 5000 },
-      );
-    });
   });
 
   describe('actioned-section exits', () => {
@@ -559,6 +655,7 @@ describe('GalleryCardActionsService', () => {
       expect(await actions.tradeCard(card)).toBeNull();
       await actions.paperCard(card);
       expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
+      expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
 
       // Reject button reads Restore for this card — clears the session reject.
       actions.rejectCard(card);
@@ -638,28 +735,13 @@ describe('GalleryCardActionsService', () => {
       expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
     });
 
-    it('paper bails on the same stale-snapshot guard — no stage, no send', async () => {
+    it('paper bails on the same stale-snapshot guard — a live matching ticket means the card moved on (#755 r3)', async () => {
       const submitted = makeTicket('TSLA', 'sell', OrderTicketStatus.SUBMITTED);
       seedTickets(submitted);
 
       await actions.paperCard(tslaSell());
 
-      expect(ticketStoreMock.stageTicketAndWait).not.toHaveBeenCalled();
-      expect(ticketStoreMock.sendTicketToPaper).not.toHaveBeenCalled();
-    });
-
-    it('the store\'s eligibility guard surfaces an actionable snackbar, not internal wording', async () => {
-      const staged = makeTicket('TSLA', 'sell', OrderTicketStatus.STAGED, { quantity: '4' });
-      seedTickets(staged);
-      ticketStoreMock.sendTicketToPaper.mockRejectedValue(
-        new Error('ticket t-TSLA-sell is no longer paper-eligible'),
-      );
-
-      await actions.paperCard(tslaSell());
-
-      expect(snackBarMock.open).toHaveBeenCalledWith(
-        expect.stringContaining('ticket changed before send'), 'Dismiss', { duration: 5000 },
-      );
+      expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
     });
   });
 
@@ -677,19 +759,15 @@ describe('GalleryCardActionsService', () => {
       expect(ticketStoreMock.stageTicketAndWait).toHaveBeenCalled();
     });
 
-    it('paper ignores a STAGED OPTION ticket — it can never be paper-sent and must not masquerade as the equity ticket', async () => {
-      const card = makeCard('TSLA', 'sell', [
-        makeSignal('TSLA', SignalTimeframe.DAILY, SignalDirection.SHORT, { closePrice: 40 }),
-      ]);
+    it('paper mints even with a STAGED OPTION ticket present — the mint adopts nothing from the ticket lane (#964/#1951)', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(of(mintResp(createdResult('TSLA'))));
       seedTickets(makeOptionTicket('TSLA', OrderTicketStatus.STAGED, 'SHORT'));
 
-      await actions.paperCard(card);
+      await actions.paperCard(tslaSell());
 
-      // A fresh equity ticket staged + sent, not the option ticket adopted.
-      expect(ticketStoreMock.stageTicketAndWait).toHaveBeenCalled();
-      expect(ticketStoreMock.sendTicketToPaper).toHaveBeenCalled();
-      const sent = ticketStoreMock.sendTicketToPaper.mock.calls[0][0] as OrderTicket;
-      expect(sent.instrumentType).toBe(InstrumentType.EQUITY);
+      expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalledWith({
+        items: [{ symbol: 'TSLA', signalType: 'RS_RISE', signalBarDate: MARKET_DATE }],
+      });
     });
 
     it('reject removes the card\'s STAGED option ticket alongside the equity one', () => {

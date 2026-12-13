@@ -5,7 +5,9 @@
  * GalleryFacade so the facade stays a view-model seam. Actions per card:
  * Trade stages a quantity ticket and opens it for editing, Reject parks
  * the card in Actioned for the session (ephemeral — no writes; #1017),
- * Paper sends the staged ticket through the paperSignalOrder callable.
+ * Paper mints the curated signal cohort through
+ * `generatePaperSignalTrades` (#1935 — indistinguishable at the BE from
+ * a signal-review accept).
  * Actioned-section exit: Requeue regenerates a failed card's terminal
  * ticket to STAGED.
  *
@@ -22,6 +24,7 @@
  * consolidated every full-set reader onto the card field).
  */
 import { computed, inject, Injectable, signal } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
 
 
@@ -29,6 +32,9 @@ import { GroupStore } from './group.store';
 import { OrderTicketStore } from './order-ticket.store';
 import { TradingConfigService } from '../services/trading-config.service';
 import { EquityPriceService } from '../services/equity-price.service';
+import { SignalReviewService } from '../services/signal-review.service';
+import type { SignalPick } from '@paper-trading/contracts';
+import { todayDate } from '../utils/utils';
 import {
   EquityOrderTicket,
   EtfOrderTicket,
@@ -36,7 +42,6 @@ import {
   isLiveOrderTicket,
   OrderTicketStatus,
   REQUEUEABLE_TICKET_STATUSES,
-  TERMINAL_TICKET_STATUSES,
 } from '../services/order-ticket.types';
 import {
   buildSignalOrderTickets,
@@ -45,10 +50,6 @@ import {
   NO_ACCOUNT_SNACKBAR,
   requeueTicketPatch,
 } from '../utils/signal-order-staging.util';
-import {
-  isPaperEligibleTicket,
-  paperQuantityFor,
-} from '../utils/paper-ticket.util';
 import { computePositionSize } from '../utils/position-sizing.util';
 import { formatError } from '../utils/format-error.util';
 import {
@@ -68,6 +69,7 @@ export class GalleryCardActionsService {
   private readonly ticketStore = inject(OrderTicketStore);
   private readonly priceService = inject(EquityPriceService);
   private readonly configService = inject(TradingConfigService);
+  private readonly signalReview = inject(SignalReviewService);
   private readonly snackBar = inject(DsToastService);
 
   /** Trading config — warmed on page enter, read by ticket staging and
@@ -108,6 +110,16 @@ export class GalleryCardActionsService {
    *  second click can't double-stage or double-send. */
   private readonly _busyKeys = signal<ReadonlySet<string>>(new Set());
   readonly busyCardKeys = this._busyKeys.asReadonly();
+
+  /** Signals papered THIS session — `signalDedupeKey`s fed by `created`/
+   *  `deduped` mint results (#1951). NOT run-scoped: a minted cohort is
+   *  durable, so the set survives run switches within the session.
+   *  Seed state only — the Paper-disable wiring lands in #1952; until
+   *  then a re-click re-fires the callable and adopts via dedupe
+   *  (`deduped` → "already papered") rather than double-minting. A
+   *  reload loses the set; cross-session warm-up is Thread #1946. */
+  private readonly _mintedSignalIds = signal(new Set<string>());
+  readonly mintedSignalIds = this._mintedSignalIds.asReadonly();
 
   /** The card pipeline's action context — public so facades feeding the
    *  same enrich/filter utils share one derivation (#1017 r1). */
@@ -204,77 +216,74 @@ export class GalleryCardActionsService {
     this.removeStagedTickets(card);
   }
 
-  /** Send the card's ticket to paper trade: stage one if needed, then run
-   *  the shared paperSignalOrder transaction the order queue uses (#709).
-   *  A successful send flips the ticket to PAPER → the card settles and
-   *  sinks. A failed send on a ticket this click created discards it —
-   *  same cancel semantics as the Trade dialog. */
+  /** Mint the curated paper cohort for the card's newest signal
+   *  occurrence — `generatePaperSignalTrades` with a single SignalPick,
+   *  the same call the signal-review accept runs (#1935). No liv_ ticket
+   *  is staged, so no accountNumber/quantity requirement reaches this
+   *  action. The result feeds the session `mintedSignalIds` set
+   *  (created/deduped) and a snackbar that distinguishes fill mode: a
+   *  backdated pick's cohort fills at the signal-bar marks; a same-day
+   *  pick's expression tickets stay staged for the noon-PT fill pass. */
   async paperCard(card: GalleryCard): Promise<void> {
     if (!this.isActionableRun() || !canTradeCard(card)) return;
     const runId = this.groupStore.activeRunId();
     if (!runId || this._busyKeys().has(card.key)) return;
+    // newest VISIBLE — occurrences are barDate descending and already
+    // timeframe-trimmed, so the pick mints the signal the card displays.
+    const occ = card.occurrences[0];
+    if (!occ) return;
     await this.withBusy(card.key, async () => {
       // Same stale-snapshot guard as tradeCard — the card may have been
-      // session-rejected after render (#1017 r1), and any non-STAGED
-      // matching EQUITY ticket means the card's state moved on.
+      // session-rejected after render (#1017 r1).
       if (this.rejectedCards().has(card.key)) return;
-      // Option tickets are excluded: they can't go to paper and must not
-      // masquerade as the staged equity ticket (#964).
+      // Same stale-snapshot guard as before: a matching EQUITY ticket in
+      // a non-STAGED state means the card's real state advanced past
+      // actionable since render — don't mint on a stale pending card.
+      // A lone STAGED ticket doesn't block (the mint doesn't consume it).
       const equity = findCardTickets(card, this.actionContext()).filter(
         (t): t is EquityOrderTicket | EtfOrderTicket => t.instrumentType !== InstrumentType.OPTION,
       );
-      const existing = equity.find((t) => t.status === OrderTicketStatus.STAGED);
-      if (!existing && equity.length) return;
-      const created = !existing;
-      const staged = existing ?? (await this.stageCardTicket(card, runId));
-      if (!staged) return;
-
-      // Re-read post-await — the ticket could have been submitted or
-      // removed elsewhere while staging was in flight.
-      const t = this.ticketStore.tickets()[staged.id];
-      if (!isPaperEligibleTicket(t)) {
-        if (created) this.discardStagedTicket(staged.id);
-        return;
-      }
-
-      // A quantity ticket skips the live-quote fetch — its share count is
-      // already the paper quantity. Dollar tickets need the config's
-      // sizing default (fallback only when their dollarAmount is absent)
-      // — load it, don't read a possibly-cold `_config` (#755 review).
-      let livePrice: number | undefined;
-      let defaultDollarAmount = DEFAULT_DOLLAR_AMOUNT;
-      if (!t.quantity) {
-        const config = await this.configService.ensureConfig();
-        defaultDollarAmount = config?.defaultDollarAmount ?? DEFAULT_DOLLAR_AMOUNT;
-        await this.priceService.fetchPrices([t.symbol]);
-        livePrice = this.priceService.prices()[t.symbol.toUpperCase()];
-      }
-      const qty = paperQuantityFor(t, livePrice, defaultDollarAmount);
-      if (qty === undefined) {
-        // Keep a created ticket even though the send can't proceed —
-        // Trade reopens it so the user can fix quantity rather than
-        // losing the staged context (#755 review r3).
-        this.ticketStore.updateTicket(t.id, {
-          error: { message: 'no usable quantity — set a quantity or dollar amount first', retryable: true },
-          updatedAt: new Date().toISOString(),
-        });
-        this.snackBar.open(`${t.symbol}: no usable quantity for paper send`, 'Dismiss', { duration: 4000 });
-        return;
-      }
-
+      if (equity.some((t) => t.status !== OrderTicketStatus.STAGED)) return;
+      // `card.direction` deliberately does not reach the pick — the
+      // server resolves LONG/SHORT from the st-signals doc.
+      const pick: SignalPick = {
+        symbol: occ.symbol,
+        signalType: occ.signalType,
+        signalBarDate: occ.barDate,
+      };
       try {
-        await this.ticketStore.sendTicketToPaper(t, qty);
-        this.snackBar.open(`${t.symbol} sent to paper trade`, 'Dismiss', { duration: 3000 });
+        const res = await firstValueFrom(
+          this.signalReview.generatePaperSignalTrades$({ items: [pick] }),
+        );
+        const r = res.results[0];
+        if (r?.status === 'created' || r?.status === 'deduped') {
+          // r.signalId IS the signalDedupeKey the mint persisted — the
+          // server's canonical echo, not a client-rebuilt key.
+          const next = new Set(this._mintedSignalIds());
+          next.add(r.signalId);
+          this._mintedSignalIds.set(next);
+        }
+        if (r?.status === 'created') {
+          this.snackBar.open(
+            occ.barDate < todayDate()
+              ? `${occ.symbol} paper cohort minted — filled at ${occ.barDate} marks`
+              : `${occ.symbol} paper cohort minted — options fill at the noon-PT pass`,
+            'Dismiss', { duration: 3000 },
+          );
+        } else if (r?.status === 'deduped') {
+          this.snackBar.open(`${occ.symbol} already papered`, 'Dismiss', { duration: 3000 });
+        } else {
+          this.snackBar.open(
+            `${occ.symbol} paper mint failed: ${r?.error ?? 'no result returned'}`,
+            'Dismiss', { duration: 5000 },
+          );
+        }
       } catch (err) {
-        console.error(`[GalleryCardActions] paper send failed for ${t.symbol}:`, err);
-        if (created) this.discardStagedTicket(t.id);
-        // The store's eligibility guard throws internal wording — map it
-        // to something actionable.
-        const msg = formatError(err);
-        const friendly = msg.includes('no longer paper-eligible')
-          ? `${t.symbol}: ticket changed before send — re-check the card`
-          : `${t.symbol} paper send failed: ${msg}`;
-        this.snackBar.open(friendly, 'Dismiss', { duration: 5000 });
+        console.error(`[GalleryCardActions] paper mint failed for ${occ.symbol}:`, err);
+        this.snackBar.open(
+          `${occ.symbol} paper mint failed: ${formatError(err)}`,
+          'Dismiss', { duration: 5000 },
+        );
       }
     });
   }

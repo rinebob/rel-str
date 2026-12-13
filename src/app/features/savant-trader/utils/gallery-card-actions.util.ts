@@ -144,12 +144,13 @@ function deriveCardStatus(
   }
 }
 
-/** Manual paper-send on gallery cards — DISABLED. The auto-paper ingest
- *  pass (#553/#917, `stAutoPaperIngest` on run completion) captures every
- *  in-scope signal automatically, so the per-card Paper button only
- *  duplicates what the pipeline already does. Set true to re-enable the
- *  manual send — `paperCard` stays live on the service. */
-export const GALLERY_MANUAL_PAPER_ENABLED = false;
+/** Manual paper-send on gallery cards — ENABLED (#1951). `paperCard`
+ *  mints the curated cohort via `generatePaperSignalTrades` — the same
+ *  call a signal-review accept runs — so a manual Paper is no longer a
+ *  duplicate of the retired auto-paper ingest; it's the deliberate accept.
+ *  Kept as a kill switch: set false to hide the button without touching
+ *  the service. */
+export const GALLERY_MANUAL_PAPER_ENABLED = true;
 
 const ACTIONED_STATUSES: ReadonlySet<GalleryCardStatus> = new Set(['settled', 'failed', 'rejected']);
 

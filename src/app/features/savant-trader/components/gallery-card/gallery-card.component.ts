@@ -98,9 +98,9 @@ export class GalleryCardComponent {
   readonly tradeDisabled = computed(
     () => this.actionsDisabled() || this.actionBusy() || !canTradeCard(this.card()),
   );
-  /** Manual Paper is hidden while GALLERY_MANUAL_PAPER_ENABLED=false —
-   *  auto-paper ingest captures qualifying signals at run completion, so
-   *  a manual send has no use case. Flip the flag to restore the button. */
+  /** Manual Paper renders while GALLERY_MANUAL_PAPER_ENABLED — a kill
+   *  switch over the cohort-mint action (#1951), not a duplicate of the
+   *  retired auto-paper ingest. */
   readonly manualPaperEnabled = GALLERY_MANUAL_PAPER_ENABLED;
   /** Paper shares Trade's precondition, but is its own computed —
    *  an alias would silently couple the buttons if paper's rule ever
