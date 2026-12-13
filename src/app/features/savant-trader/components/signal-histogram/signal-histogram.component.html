@@ -64,14 +64,21 @@
     No signals match the current filters.
   </div>
 } @else {
-  <ejs-chart data-testid="signal-histogram-chart"
+  <div class="chart-wrap">
+  <ejs-chart #chart data-testid="signal-histogram-chart"
              [primaryXAxis]="primaryXAxis()"
              [primaryYAxis]="primaryYAxis"
              [axes]="axes()"
+             [enableSideBySidePlacement]="false"
+             [crosshair]="crosshair"
              [tooltip]="tooltip"
              [legendSettings]="legendSettings"
              [zoomSettings]="zoomSettings"
-             (pointClick)="onPointClick($event)">
+             (pointClick)="onPointClick($event)"
+             (chartMouseMove)="onChartMouseMove($event)"
+             (chartMouseLeave)="onChartMouseLeave()"
+             (zoomComplete)="onZoomComplete($event)"
+             (scrollEnd)="onScrollEnd()">
     <e-series-collection>
       <e-series type="Column" name="longs"
                 [dataSource]="longsData()" xName="d" yName="n"
@@ -91,6 +98,13 @@
       }
     </e-series-collection>
   </ejs-chart>
+  <!-- Flex-chart-style DOM crosshair: full H/V lines + edge labels,
+       positioned on chartMouseMove (EJ2's built-in crosshair is off). -->
+  <div class="crosshair-date-label" data-testid="crosshair-date-label"></div>
+  <div class="crosshair-count-label" data-testid="crosshair-count-label"></div>
+  <div class="crosshair-line-v" data-testid="crosshair-line-v"></div>
+  <div class="crosshair-line-h" data-testid="crosshair-line-h"></div>
+  </div>
 }
 
 @if (store.selectedDateDetail(); as detail) {

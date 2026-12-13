@@ -38,6 +38,7 @@ import { By } from '@angular/platform-browser';
 import { of } from 'rxjs';
 
 import { FlexChartSandboxComponent } from './flex-chart-sandbox.component';
+import { SignalHistogramComponent } from '../../components/signal-histogram/signal-histogram.component';
 import { ChartStore } from '../../stores/chart.store';
 import { RhChartService } from '../../services/rh-chart.service';
 import { SymbolListStore } from '../../stores/symbol-list.store';
@@ -93,6 +94,16 @@ class MockFlexChartComponent {
   @Output() crosshairPriceChange = new EventEmitter<number | null>();
   @Output() debugStateChange = new EventEmitter<ChartDebugSnapshot>();
 }
+
+/** Stub for the Signals-mode surface — the real component injects the
+ *  root-provided SignalHistogramStore (which would fetch the committed
+ *  asset); the view-mode swap is the unit under test, not the histogram. */
+@Component({
+  selector: 'app-signal-histogram',
+  standalone: true,
+  template: `<div data-testid="mock-signal-histogram"></div>`,
+})
+class MockSignalHistogramComponent {}
 
 // =============================================================================
 // Fixtures
@@ -182,7 +193,10 @@ const dsDialogOpen = jest.fn((_component: unknown, _config?: unknown) => ({
   close: jest.fn(),
 }));
 
-async function setup(bars: PriceBar[] = makeBars()): Promise<Setup> {
+async function setup(
+  bars: PriceBar[] = makeBars(),
+  opts?: { startMode?: 'chart' | 'signals' },
+): Promise<Setup> {
   const chartService = mockChartService(bars);
   TestBed.configureTestingModule({
     providers: [
@@ -197,13 +211,20 @@ async function setup(bars: PriceBar[] = makeBars()): Promise<Setup> {
     ],
   });
   TestBed.overrideComponent(FlexChartSandboxComponent, {
-    remove: { imports: [FlexChartComponent] },
-    add: { imports: [MockFlexChartComponent] },
+    remove: { imports: [FlexChartComponent, SignalHistogramComponent] },
+    add: { imports: [MockFlexChartComponent, MockSignalHistogramComponent] },
   });
   await TestBed.compileComponents();
   const fixture = TestBed.createComponent(FlexChartSandboxComponent);
   fixture.detectChanges();
-  const chart = fixture.debugElement.query(By.directive(MockFlexChartComponent)).componentInstance;
+  // Signals is the product default; the existing suite exercises the
+  // chart region — flip to chart mode unless a spec opts into 'signals'.
+  if (opts?.startMode !== 'signals') {
+    fixture.componentRef.instance.setViewMode('chart');
+    fixture.detectChanges();
+  }
+  const chart = fixture.debugElement.query(By.directive(MockFlexChartComponent))
+    ?.componentInstance as MockFlexChartComponent;
   return { fixture, chartService, chart };
 }
 
@@ -263,6 +284,33 @@ describe('FlexChartSandboxComponent', () => {
     weeklyBtn.click();
     fixture.detectChanges();
     expect(chart.chartData?.interval).toBe(BarsInterval.WEEKLY);
+  });
+
+  it('signals is the default view — histogram shows, chart region hidden', async () => {
+    const { fixture } = await setup(makeBars(), { startMode: 'signals' });
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-signal-histogram"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-chart"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('[data-testid="debug-readout"]')).toBeNull();
+  });
+
+  it('view-chart swaps the histogram for the chart region', async () => {
+    const { fixture } = await setup(makeBars(), { startMode: 'signals' });
+    fixture.nativeElement.querySelector('[data-testid="view-chart"]').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-chart"]')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-signal-histogram"]')).toBeNull();
+  });
+
+  it('view-mode buttons toggle the active class like the dataMode group', async () => {
+    const { fixture } = await setup(makeBars(), { startMode: 'signals' });
+    const chartBtn = fixture.nativeElement.querySelector('[data-testid="view-chart"]') as HTMLButtonElement;
+    const signalsBtn = fixture.nativeElement.querySelector('[data-testid="view-signals"]') as HTMLButtonElement;
+    expect(signalsBtn.classList.contains('active')).toBe(true);
+    expect(chartBtn.classList.contains('active')).toBe(false);
+    chartBtn.click();
+    fixture.detectChanges();
+    expect(chartBtn.classList.contains('active')).toBe(true);
+    expect(signalsBtn.classList.contains('active')).toBe(false);
   });
 
   it('2D real-data dataset stamps interval TWO_DAY, never DAILY (#1820)', async () => {

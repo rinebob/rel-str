@@ -1,3 +1,53 @@
+.chart-wrap {
+  position: relative;
+}
+
+.crosshair-date-label,
+.crosshair-count-label {
+  position: absolute;
+  background: rgba(30, 30, 30, 0.92);
+  color: #e0e0e0;
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 4px;
+  pointer-events: none;
+  z-index: 20;
+  white-space: nowrap;
+  display: none;
+}
+
+.crosshair-date-label {
+  top: 6px;
+  transform: translateX(-50%);
+}
+
+.crosshair-count-label {
+  left: 6px;
+  transform: translateY(-50%);
+}
+
+.crosshair-line-v,
+.crosshair-line-h {
+  display: none;
+  position: absolute;
+  background: rgba(255, 255, 255, 0.4);
+  pointer-events: none;
+  z-index: 10;
+}
+
+.crosshair-line-v {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+.crosshair-line-h {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
 .histogram-controls {
   display: flex;
   flex-wrap: wrap;

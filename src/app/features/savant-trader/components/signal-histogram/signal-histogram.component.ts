@@ -12,18 +12,32 @@ import {
   ChangeDetectionStrategy,
   Component,
   computed,
+  effect,
+  ElementRef,
   inject,
+  NgZone,
+  signal,
+  viewChild,
 } from '@angular/core';
 import {
   CategoryService,
+  ChartComponent as SfChartComponent,
   ChartModule,
   ColumnSeriesService,
+  IMouseEventArgs,
+  IZoomCompleteEventArgs,
   LegendService,
   LineSeriesService,
   ScrollBarService,
   TooltipService,
+  ZoomService,
 } from '@syncfusion/ej2-angular-charts';
 import type { SignalHistogramFilter } from '@st/signal-histogram-aggregate';
+import { ZOOM_ENABLED_CONFIG } from '../../../common/constants-rs';
+import {
+  computeIvAxisViewport,
+  type IvOverlayPoint,
+} from '../../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
 
 import { SignalHistogramStore } from '../../stores/signal-histogram.store';
 
@@ -61,6 +75,7 @@ interface PointClickArgs {
     TooltipService,
     LegendService,
     ScrollBarService,
+    ZoomService,
   ],
   templateUrl: './signal-histogram.component.html',
   styleUrl: './signal-histogram.component.scss',
@@ -68,6 +83,9 @@ interface PointClickArgs {
 })
 export class SignalHistogramComponent {
   protected readonly store = inject(SignalHistogramStore);
+  private readonly chart = viewChild<SfChartComponent>('chart');
+  private readonly el = inject(ElementRef);
+  private readonly zone = inject(NgZone);
 
   protected readonly LONG_FILL = LONG_FILL;
   protected readonly SHORT_FILL = SHORT_FILL;
@@ -102,44 +120,212 @@ export class SignalHistogramComponent {
 
   protected readonly hasChartData = computed(() => this.longsData().length > 0);
 
-  // ~2000 categories: thinned labels + scrollbar panning from day one.
-  protected readonly primaryXAxis = computed(() => ({
-    valueType: 'Category' as const,
-    labelIntersectAction: 'Rotate45' as const,
-    interval: Math.max(1, Math.floor(this.store.categories().length / 12)),
-    labelStyle: { size: '10px' },
-    edgeLabelPlacement: 'Shift' as const,
-    majorGridLines: { width: 0 },
-  }));
+  /** Overlay closes in category-index space — the IvOverlayPoint shape
+   *  computeIvAxisViewport scans (flex-chart #1799 named-axis mechanism). */
+  private readonly overlayPoints = computed<IvOverlayPoint[]>(() => {
+    const byDate = this.store.overlayByDate();
+    const points: IvOverlayPoint[] = [];
+    this.store.categories().forEach((d, i) => {
+      const y = byDate[d];
+      if (y != null) points.push({ index: i, y, date: new Date(d) });
+    });
+    return points;
+  });
+
+  /** Per-category max |count| (largest of |longs|, |shorts|) — the
+   *  signals axis snaps symmetric ±max rather than per-side. Keyed
+   *  through categories so index always matches the axis position. */
+  private readonly countPoints = computed<IvOverlayPoint[]>(() => {
+    const byDate = new Map(this.store.buckets().map((b) => [b.date, b]));
+    return this.store.categories().map((d, i) => {
+      const b = byDate.get(d);
+      return {
+        index: i,
+        y: Math.max(Math.abs(b?.longs ?? 0), Math.abs(b?.shorts ?? 0)),
+        date: new Date(d),
+      };
+    });
+  });
+
+  /** The opposed overlay axis' windowed viewport — refit from the
+   *  zoom-props window when data/domain changes (below), and updated
+   *  by the zoom/scroll handlers on every gesture. null → the axis
+   *  auto-ranges over the full dataSource. */
+  private readonly overlayViewport = signal<{ min: number; max: number } | null>(null);
+  /** Signals axis viewport — symmetric ±max(|count|) over the window. */
+  private readonly countViewport = signal<{ min: number; max: number } | null>(null);
+
+  /** #1799 refit, for BOTH axes: when data lands or the category domain
+   *  changes, recompute the window from primaryXAxis zoomFactor /
+   *  zoomPosition props — axisCollections is stale mid-CD and a series
+   *  arriving after the initial zoom would otherwise auto-range over
+   *  the whole dataSource. Setting overlayViewport here also feeds the
+   *  DECLARATIVE axes() min/max, so the dynamically-created opposed
+   *  axis is born already snapped — no post-creation write needed. */
+  private readonly refitViewports = effect(() => {
+    const chart = this.chart();
+    const total = this.store.categories().length;
+    if (!chart || total === 0) {
+      this.overlayViewport.set(null);
+      this.countViewport.set(null);
+      return;
+    }
+    const xAxis = chart.primaryXAxis;
+    const fac = xAxis?.zoomFactor ?? 1;
+    const pos = xAxis?.zoomPosition ?? 0;
+    const minIdx = Math.floor(pos * total);
+    const maxIdx = Math.ceil((pos + fac) * total);
+    this.overlayViewport.set(
+      computeIvAxisViewport(this.overlayPoints(), minIdx, maxIdx),
+    );
+    let maxCount = 0;
+    for (const p of this.countPoints()) {
+      if (p.index >= minIdx && p.index <= maxIdx && p.y != null && p.y > maxCount) {
+        maxCount = p.y;
+      }
+    }
+    const m = Math.max(1, Math.ceil(maxCount));
+    this.countViewport.set({ min: -m, max: m });
+  });
+
+  /** Single site where Y-axis min/max land — writes the axis MODEL
+   *  objects (chart.axes / chart.primaryYAxis, not the internal
+   *  axisCollections: those are rebuilt when the dynamically-added
+   *  opposed axis appears, and a write to a stale instance is silently
+   *  lost), then rebinds — the ChartLifecycleFacade's apply-viewport
+   *  shape. Deferred one macrotask so the write lands after Angular has
+   *  pushed a swapped axes() array into the chart's inputs. */
+  private readonly applyViewports = effect(() => {
+    const chart = this.chart();
+    const overlayVp = this.overlayViewport();
+    const countVp = this.countViewport();
+    this.axes(); // track config swaps — a rebuilt model loses the imperative write
+    if (!chart) return;
+    setTimeout(() => {
+      if (chart.primaryYAxis && countVp) {
+        // Integer extents + integer interval — counts can't render
+        // decimal ticks; interval-alignment keeps 0 on a tick.
+        chart.primaryYAxis.minimum = countVp.min;
+        chart.primaryYAxis.maximum = countVp.max;
+        chart.primaryYAxis.interval = Math.max(1, Math.ceil(countVp.max / 4));
+      }
+      // The opposed axis exists in TWO objects: the config model in
+      // chart.axes (rebuilt with the axes() input) and the live Axis in
+      // axisCollections (carries visibleRange — the value EJ2 actually
+      // renders). A dynamically-added axis only derives its range from
+      // the model at creation — runtime fits need BOTH written.
+      interface OverlayAxisTarget {
+        name?: string;
+        minimum?: number;
+        maximum?: number;
+        visibleRange?: { min: number; max: number };
+      }
+      const applyBounds = (a: OverlayAxisTarget) => {
+        if (overlayVp) {
+          a.minimum = overlayVp.min;
+          a.maximum = overlayVp.max;
+          if (a.visibleRange) {
+            a.visibleRange.min = overlayVp.min;
+            a.visibleRange.max = overlayVp.max;
+          }
+        } else {
+          // Clear-to-auto-range = DELETE the keys: assigning `undefined`
+          // leaves the property present and EJ2 can compute a NaN range
+          // (series clipped → "lost overlay"). Deleted = true unset.
+          delete a.minimum;
+          delete a.maximum;
+        }
+      };
+      const byName = (a: OverlayAxisTarget) => a.name === OVERLAY_AXIS;
+      const cfgAxis = (chart.axes as OverlayAxisTarget[] | undefined)?.find(byName);
+      if (cfgAxis) applyBounds(cfgAxis);
+      const internalAxis = (
+        chart as unknown as { axisCollections?: OverlayAxisTarget[] }
+      ).axisCollections?.find(byName);
+      if (internalAxis) applyBounds(internalAxis);
+      chart.animateSeries = false;
+      try {
+        // The refresh pair Syncfusion's pan uses (facade's
+        // setXZoomPosition precedent): refreshAxis + refreshBound
+        // re-runs layout so visibleRange re-derives from the mutated
+        // axis min/max — plain dataBind() only re-binds series data
+        // and can leave stale axis ranges after a runtime mutation.
+        (chart as { refreshAxis?: () => void }).refreshAxis?.();
+        (chart as { refreshBound?: () => void }).refreshBound?.();
+        chart.dataBind();
+      } catch {
+        /* residual Syncfusion race */
+      }
+    });
+  });
+
+  // ~2000 categories: thinned labels + a right-anchored initial zoom
+  // window (~90 categories) — EJ2 only renders the scrollbar/pan when
+  // zoomFactor < 1, so the default view must start zoomed; the toolbar's
+  // Zoom/Reset restores the full range. Recomputes on category changes,
+  // so a filter change resets the window to the newest edge.
+  protected readonly primaryXAxis = computed(() => {
+    const count = this.store.categories().length;
+    const zoomFactor = Math.min(1, 90 / Math.max(1, count));
+    return {
+      valueType: 'Category' as const,
+      labelIntersectAction: 'Rotate45' as const,
+      interval: Math.max(1, Math.floor(count / 12)),
+      labelStyle: { size: '10px' },
+      edgeLabelPlacement: 'Shift' as const,
+      majorGridLines: { width: 0 },
+      zoomFactor,
+      zoomPosition: 1 - zoomFactor,
+    };
+  });
 
   protected readonly primaryYAxis = {
     title: 'signals',
     majorGridLines: { width: 0.5 },
   };
 
-  protected readonly axes = computed(() =>
-    this.overlayData().length === 0
-      ? []
-      : [
-          {
-            name: OVERLAY_AXIS,
-            opposedPosition: true,
-            title: `${this.store.overlaySymbol()} close`,
-            labelFormat: '${value}',
-            rangePadding: 'None' as const,
-            majorTickLines: { width: 0 },
-          },
-        ],
-  );
+  protected readonly axes = computed(() => {
+    if (this.overlayData().length === 0) return [];
+    const vp = this.overlayViewport();
+    return [
+      {
+        name: OVERLAY_AXIS,
+        opposedPosition: true,
+        title: `${this.store.overlaySymbol()} close`,
+        labelFormat: '${value}',
+        rangePadding: 'None' as const,
+        majorTickLines: { width: 0 },
+        // Declarative min/max: ngOnChanges is the proven runtime-apply
+        // path for axes config; undefined → Syncfusion auto-ranges the
+        // full overlay series until the first snap trigger.
+        minimum: vp?.min,
+        maximum: vp?.max,
+      },
+    ];
+  });
 
-  /** Shared tooltip → one popup per date carrying both counts + the close. */
-  protected readonly tooltip = { enable: true, shared: true };
+  /** Shared tooltip → one popup per date carrying both counts + the
+   *  close, pinned to the upper-left corner — a mouse-following tooltip
+   *  covers the columns being inspected. */
+  protected readonly tooltip = {
+    enable: true,
+    shared: true,
+    // location is relative to the whole chart element — x clears the
+    // left axis-label gutter so the popup lands inside the plot.
+    location: { x: 70, y: 8 },
+  };
   protected readonly legendSettings = { visible: true, position: 'Bottom' };
+  /** EJ2's built-in crosshair stays off — the DOM overlay below draws
+   *  full H/V lines + edge labels the flex-chart way. */
+  protected readonly crosshair = { enable: false };
+  // Canonical zoom-on config (constants-rs): selection zoom + wheel +
+  // pinch + pan + draggable toolbar (Zoom/ZoomIn/ZoomOut/Pan/Reset) +
+  // scrollbar — the scrollbar/pan surface exists once the axis is zoomed.
+  // toolbarPosition.x slides the Near/Top toolbar right of the pinned
+  // tooltip (x 70 + ~200px wide) so neither floats over the columns.
   protected readonly zoomSettings = {
-    enableScrollbar: true,
-    enablePan: true,
-    enableMouseWheelZooming: true,
-    mode: 'X' as const,
+    ...ZOOM_ENABLED_CONFIG,
+    toolbarPosition: { ...ZOOM_ENABLED_CONFIG.toolbarPosition, x: 290 },
   };
 
   protected onFilterChange(dim: FilterDim, event: Event): void {
@@ -158,5 +344,168 @@ export class SignalHistogramComponent {
     const x = args.point?.x;
     if (typeof x !== 'string' || x === '') return;
     this.store.selectDate(x === this.store.selectedDate() ? null : x);
+  }
+
+  /** snapYAxisToVisibleRange analog — gesture window comes from the
+   *  event's currentVisibleRange (post-gesture, authoritative). */
+  protected onZoomComplete(event: IZoomCompleteEventArgs): void {
+    const r = event.currentVisibleRange;
+    if (r?.min == null || r?.max == null) return;
+    this.snapViewportsToRange(r.min, r.max);
+  }
+
+  /** snapYAxisToCurrentVisibleRange analog — scrollbar drags leave the
+   *  settled range on axisCollections[0].visibleRange. */
+  protected onScrollEnd(): void {
+    const r = (this.chart() as
+      | { axisCollections?: { visibleRange?: { min: number; max: number } }[] }
+      | undefined)?.axisCollections?.[0]?.visibleRange;
+    if (r?.min == null || r?.max == null) return;
+    this.snapViewportsToRange(r.min, r.max);
+  }
+
+  /** Recompute both Y viewports for a category-index window — overlay
+   *  gets its own extents; the signals axis gets symmetric ±max|count|. */
+  private snapViewportsToRange(rangeMin: number, rangeMax: number): void {
+    const minIdx = Math.floor(rangeMin);
+    const maxIdx = Math.ceil(rangeMax);
+    this.overlayViewport.set(
+      computeIvAxisViewport(this.overlayPoints(), minIdx, maxIdx),
+    );
+    // Signals axis: raw max|count| in the window → symmetric integer
+    // extents (no pad — ceil IS the headroom; an all-zero window gets
+    // ±1 so the flat zero line still renders).
+    let maxCount = 0;
+    for (const p of this.countPoints()) {
+      if (p.index >= minIdx && p.index <= maxIdx && p.y != null && p.y > maxCount) {
+        maxCount = p.y;
+      }
+    }
+    const m = Math.max(1, Math.ceil(maxCount));
+    this.countViewport.set({ min: -m, max: m });
+  }
+
+  // ---------------------------------------------------------------------
+  // DOM crosshair (flex-chart mechanism): RAF-positioned lines + edge
+  // labels, mousemove outside Angular, geometry read off the live axis.
+  // ---------------------------------------------------------------------
+
+  private pendingCrosshairRaf: number | null = null;
+
+  protected onChartMouseMove(event: IMouseEventArgs): void {
+    this.zone.runOutsideAngular(() => {
+      const chart = this.chart() as
+        | {
+            axisCollections?: {
+              rect?: { x: number; y: number; width: number; height: number };
+              visibleRange?: { min: number; max: number };
+            }[];
+            primaryYAxis?: {
+              rect?: { x: number; y: number; width: number; height: number };
+              visibleRange?: { min: number; max: number };
+            };
+          }
+        | undefined;
+      const xAxis = chart?.axisCollections?.[0];
+      const yAxis = chart?.primaryYAxis;
+      const cats = this.store.categories();
+      const xr = xAxis?.rect;
+      const xvr = xAxis?.visibleRange;
+      const yr = yAxis?.rect;
+      const yvr = yAxis?.visibleRange;
+      if (!xr || !xvr || !yr || !yvr || cats.length === 0) {
+        this.hideCrosshair();
+        return;
+      }
+      const px = event.x - xr.x;
+      const xSpan = xvr.max - xvr.min;
+      const insideX = px >= 0 && px <= xr.width && xSpan > 0;
+      if (!insideX) {
+        this.hideCrosshair();
+        return;
+      }
+      // Snap the V-line to the category under the cursor (flex-chart's
+      // snapToBar math — always-on here, categories are the whole chart).
+      const idx = Math.max(
+        0,
+        Math.min(cats.length - 1, Math.round(xvr.min + (px / xr.width) * xSpan)),
+      );
+      const lineX = xr.x + ((idx - xvr.min) / xSpan) * xr.width;
+
+      const py = event.y - yr.y;
+      const ySpan = yvr.max - yvr.min;
+      const insideY = py >= 0 && py <= yr.height && ySpan > 0;
+      const count = insideY
+        ? Math.round(yvr.max - (py / yr.height) * ySpan)
+        : null;
+      this.positionCrosshair(lineX, event.y, cats[idx], count);
+    });
+  }
+
+  protected onChartMouseLeave(): void {
+    this.hideCrosshair();
+  }
+
+  /** Single RAF per move — dedupes the write the way flex-chart's
+   *  pendingHoverCrosshairRaf does. Elements are queried per frame
+   *  because they live inside the conditional chart branch and die on
+   *  view-mode unmounts. */
+  private positionCrosshair(
+    x: number,
+    y: number,
+    date: string,
+    count: number | null,
+  ): void {
+    if (this.pendingCrosshairRaf) cancelAnimationFrame(this.pendingCrosshairRaf);
+    this.pendingCrosshairRaf = requestAnimationFrame(() => {
+      this.pendingCrosshairRaf = null;
+      const host = this.el.nativeElement as HTMLElement;
+      const v = host.querySelector<HTMLElement>('.crosshair-line-v');
+      const h = host.querySelector<HTMLElement>('.crosshair-line-h');
+      const dateEl = host.querySelector<HTMLElement>('.crosshair-date-label');
+      const countEl = host.querySelector<HTMLElement>('.crosshair-count-label');
+      if (v && h) {
+        v.style.display = 'block';
+        h.style.display = 'block';
+        v.style.left = `${x}px`;
+        h.style.top = `${y}px`;
+      }
+      if (dateEl) {
+        // Display + text before measuring — offsetWidth reads 0 while
+        // display:none or stale. Then clamp inside the wrap so the label
+        // can't slide half off-chart at the edges (flex-chart's clamp).
+        dateEl.style.display = 'block';
+        dateEl.textContent = date;
+        const half = dateEl.offsetWidth / 2;
+        const max = host.clientWidth - half;
+        dateEl.style.left = `${Math.min(Math.max(x, half), Math.max(half, max))}px`;
+      }
+      if (countEl) {
+        if (count === null) {
+          countEl.style.display = 'none';
+        } else {
+          countEl.style.display = 'block';
+          countEl.textContent = `${count}`;
+          countEl.style.top = `${y}px`;
+        }
+      }
+    });
+  }
+
+  private hideCrosshair(): void {
+    if (this.pendingCrosshairRaf) {
+      cancelAnimationFrame(this.pendingCrosshairRaf);
+      this.pendingCrosshairRaf = null;
+    }
+    const host = this.el.nativeElement as HTMLElement;
+    for (const sel of [
+      '.crosshair-line-v',
+      '.crosshair-line-h',
+      '.crosshair-date-label',
+      '.crosshair-count-label',
+    ]) {
+      const el = host.querySelector<HTMLElement>(sel);
+      if (el) el.style.display = 'none';
+    }
   }
 }

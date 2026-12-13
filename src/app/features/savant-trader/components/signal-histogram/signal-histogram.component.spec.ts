@@ -25,6 +25,17 @@ import {
 import type { SignalHistogramBucket } from '@st/signal-histogram-aggregate';
 import type { OhlcBar } from '../../../../core/services/local-bar-read.service';
 
+interface FakeAxis {
+  name?: string;
+  rect?: { x: number; y: number; width: number; height: number };
+  visibleRange?: { min: number; max: number };
+  minimum?: number;
+  maximum?: number;
+}
+/** Seeded per-spec BEFORE create() — the scrollEnd handler reads
+ *  axisCollections[0].visibleRange off the live chart instance. */
+let stubAxisCollections: FakeAxis[] = [];
+
 @Component({ selector: 'ejs-chart', standalone: true, template: '<ng-content />' })
 class EjsChartStub {
   @Input() primaryXAxis?: Record<string, unknown>;
@@ -33,7 +44,19 @@ class EjsChartStub {
   @Input() tooltip?: Record<string, unknown>;
   @Input() legendSettings?: Record<string, unknown>;
   @Input() zoomSettings?: Record<string, unknown>;
+  @Input() enableSideBySidePlacement?: boolean;
+  @Input() crosshair?: Record<string, unknown>;
   @Output() pointClick = new EventEmitter<unknown>();
+  @Output() zoomComplete = new EventEmitter<unknown>();
+  @Output() scrollEnd = new EventEmitter<unknown>();
+  @Output() chartMouseMove = new EventEmitter<unknown>();
+  @Output() chartMouseLeave = new EventEmitter<unknown>();
+  /** Real chart's mutable axis registry — index 0 is the x-axis; the
+   *  opposed overlay axis is found by name and gets minimum/maximum
+   *  written onto it. Captures the spec-seeded array at construction. */
+  axisCollections: FakeAxis[] = stubAxisCollections;
+  animateSeries?: boolean;
+  dataBind(): void {}
 }
 
 @Component({ selector: 'e-series-collection', standalone: true, template: '<ng-content />' })
@@ -131,6 +154,7 @@ describe('SignalHistogramComponent', () => {
 
   beforeEach(() => {
     store = makeStoreStub();
+    stubAxisCollections = [];
   });
 
   it('loads the artifact on mount (Signals-mode entry — deduped by the store)', async () => {
@@ -161,6 +185,150 @@ describe('SignalHistogramComponent', () => {
     const x = chart().primaryXAxis!;
     expect(x['valueType']).toBe('Category');
     expect(chart().zoomSettings?.['enableScrollbar']).toBe(true);
+  });
+
+  it('enables the zoom/pan toolbar (Zoom/ZoomIn/ZoomOut/Pan/Reset)', async () => {
+    await create();
+    const z = chart().zoomSettings!;
+    expect(z['showToolbar']).toBe(true);
+    expect(z['enableSelectionZooming']).toBe(true);
+    for (const item of ['Zoom', 'ZoomIn', 'ZoomOut', 'Pan', 'Reset']) {
+      expect(z['toolbarItems'] as string[]).toContain(item);
+    }
+  });
+
+  it('positions the DOM crosshair + edge labels on chartMouseMove, hides on leave', async () => {
+    stubAxisCollections = [
+      { rect: { x: 100, y: 0, width: 600, height: 300 }, visibleRange: { min: 0, max: 2 } },
+    ];
+    await create();
+    const c = chart();
+    // Live-chart geometry the handler reads off primaryYAxis.
+    Object.assign(c.primaryYAxis!, {
+      rect: { x: 0, y: 0, width: 50, height: 300 },
+      visibleRange: { min: -3, max: 3 },
+    });
+
+    c.chartMouseMove.emit({ x: 400, y: 150 });
+    // RAF-positioned — flush past jsdom's ~16ms raf polyfill.
+    await new Promise<void>((r) => setTimeout(r, 50));
+
+    const v = fixture.nativeElement.querySelector('.crosshair-line-v') as HTMLElement;
+    const h = fixture.nativeElement.querySelector('.crosshair-line-h') as HTMLElement;
+    const dateEl = fixture.nativeElement.querySelector('.crosshair-date-label') as HTMLElement;
+    const countEl = fixture.nativeElement.querySelector('.crosshair-count-label') as HTMLElement;
+    // px = 300/600 of span 0..2 → idx 1 → snapped lineX = 100 + 300 = 400.
+    expect(v.style.display).toBe('block');
+    expect(v.style.left).toBe('400px');
+    expect(h.style.display).toBe('block');
+    expect(h.style.top).toBe('150px');
+    expect(dateEl.style.display).toBe('block');
+    expect(dateEl.textContent).toBe('2026-08-17');
+    // py = 150/300 of range -3..3 → count = round(3 - 3) = 0.
+    expect(countEl.style.display).toBe('block');
+    expect(countEl.textContent).toBe('0');
+    expect(countEl.style.top).toBe('150px');
+
+    c.chartMouseLeave.emit();
+    expect(v.style.display).toBe('none');
+    expect(dateEl.style.display).toBe('none');
+    expect(countEl.style.display).toBe('none');
+  });
+
+  it('pins the shared tooltip upper-left with the zoom toolbar offset right of it', async () => {
+    await create();
+    expect(chart().tooltip).toMatchObject({ shared: true, location: { x: 70, y: 8 } });
+    expect((chart().zoomSettings?.['toolbarPosition'] as { x?: number }).x).toBe(290);
+  });
+
+  it('overlays long/short columns at the same category x (side-by-side placement off)', async () => {
+    await create();
+    expect(chart().enableSideBySidePlacement).toBe(false);
+  });
+
+  it('anchors the initial zoom window at the newest ~90 categories — scrollbar exists at load', async () => {
+    const many = Array.from({ length: 300 }, (_, i) => `2026-01-${String((i % 28) + 1).padStart(2, '0')}-${i}`);
+    store.categories.set(many);
+    await create();
+    const x = chart().primaryXAxis!;
+    expect(x['zoomFactor']).toBeCloseTo(90 / 300, 5);
+    expect(x['zoomPosition']).toBeCloseTo(1 - 90 / 300, 5);
+  });
+
+  /** Flush the deferred axis-model write (applyOverlayViewport effect
+   *  defers one macrotask past the axes-input push). */
+  const flushAxisWrite = () => new Promise<void>((r) => setTimeout(r, 0));
+
+  it('overlay axis is born snapped to the zoom-props window, then follows zoomComplete', async () => {
+    store.overlayByDate.set({ '2026-08-14': 100, '2026-08-17': 300, '2026-08-20': 50 });
+    await create();
+    const c = chart();
+    // #1799 refit at load: window covers all 3 categories → closes
+    // {100,300,50} → min 50 max 300, 3% pad of the 250 spread (±7.5).
+    await flushAxisWrite();
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(42.5);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(307.5);
+    // Signals axis refits at load (zoom-props window): max|count| = 3 →
+    // symmetric ±3 integer, interval 1 → all ticks whole numbers.
+    expect(c.primaryYAxis!['minimum']).toBe(-3);
+    expect(c.primaryYAxis!['maximum']).toBe(3);
+    expect(c.primaryYAxis!['interval']).toBe(1);
+
+    c.zoomComplete.emit({ currentVisibleRange: { min: 0, max: 1 } });
+    fixture.detectChanges();
+    await flushAxisWrite();
+    expect((c.axes![0] as { minimum?: number }).minimum).toBe(94);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBe(306);
+    // Days 0-1 → max|count| 2 → ±2 integer.
+    expect(c.primaryYAxis!['minimum']).toBe(-2);
+    expect(c.primaryYAxis!['maximum']).toBe(2);
+  });
+
+  it('snaps the overlay axis on scrollbar scrollEnd (single-value window pads)', async () => {
+    store.overlayByDate.set({ '2026-08-14': 100, '2026-08-17': 300, '2026-08-20': 50 });
+    stubAxisCollections = [
+      { visibleRange: { min: 0, max: 0 } },
+      // The live internal Axis — config write AND internal write both land.
+      { name: 'overlayYAxis', visibleRange: { min: 0, max: 0 } },
+    ];
+    await create();
+    const c = chart();
+    c.scrollEnd.emit();
+    fixture.detectChanges();
+    await flushAxisWrite();
+    // Window = only 2026-08-14 (close 100) → 3% pad → 97..103.
+    expect((c.axes![0] as { minimum?: number }).minimum).toBe(97);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBe(103);
+    // Internal axisCollections entry gets the same bounds + visibleRange.
+    expect(c.axisCollections[1].minimum).toBe(97);
+    expect(c.axisCollections[1].maximum).toBe(103);
+    expect(c.axisCollections[1].visibleRange!.min).toBe(97);
+    expect(c.axisCollections[1].visibleRange!.max).toBe(103);
+    // Day 0: max(|2|,|1|) = 2 → ±2 integer.
+    expect(c.primaryYAxis!['minimum']).toBe(-2);
+    expect(c.primaryYAxis!['maximum']).toBe(2);
+  });
+
+  it('a categories change refits the window from zoom props', async () => {
+    store.overlayByDate.set({ '2026-08-14': 100, '2026-08-17': 300, '2026-08-20': 50 });
+    await create();
+    const c = chart();
+    c.zoomComplete.emit({ currentVisibleRange: { min: 0, max: 0 } });
+    fixture.detectChanges();
+    await flushAxisWrite();
+    expect((c.axes![0] as { minimum?: number }).minimum).toBe(97);
+
+    store.categories.set(['2026-08-17', '2026-08-20']);
+    store.buckets.set(BUCKETS.slice(1));
+    fixture.detectChanges();
+    await flushAxisWrite();
+    // Category-domain change → #1799 refit recomputes over the new
+    // domain's zoom-props window: closes {300,50} → pad ±7.5.
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(42.5);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(307.5);
+    // Signals axis refits over the new domain: max 3 → ±3 integer.
+    expect(c.primaryYAxis!['minimum']).toBe(-3);
+    expect(c.primaryYAxis!['maximum']).toBe(3);
   });
 
   it('preserves bucket order on the axis — the store emits (d,s)-sorted buckets', async () => {

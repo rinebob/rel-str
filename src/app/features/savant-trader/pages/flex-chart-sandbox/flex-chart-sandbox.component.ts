@@ -47,6 +47,7 @@ import {
   type ZoneMarkerVisibility,
 } from '../../utils/chart-indicators';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
+import { SignalHistogramComponent } from '../../components/signal-histogram/signal-histogram.component';
 import type {
   FlexChartConfig,
   FlexChartDataset,
@@ -120,7 +121,7 @@ const INTERVAL_TO_BARS: Record<ChartIntervalKey, FlexChartInterval> = {
 @Component({
   selector: 'app-flex-chart-sandbox',
   standalone: true,
-  imports: [CommonModule, FlexChartComponent],
+  imports: [CommonModule, FlexChartComponent, SignalHistogramComponent],
   templateUrl: './flex-chart-sandbox.component.html',
   styleUrl: './flex-chart-sandbox.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -143,6 +144,10 @@ export class FlexChartSandboxComponent implements OnDestroy {
   readonly interval = signal<ChartIntervalKey>(this.stored.interval);
   readonly logScale = signal(this.stored.logScale);
   readonly dataMode = signal<SandboxDataMode>(this.stored.dataMode);
+  /** Top-level surface switch — Chart mode is the existing symbol sandbox;
+   *  Signals mode swaps the chart region for the signal-date histogram
+   *  (#1924). Session-only by plan: not part of the persisted settings blob. */
+  readonly viewMode = signal<'chart' | 'signals'>('signals');
   readonly preset = signal<SyntheticPreset>(this.stored.preset);
   /** ST indicator option ids currently enabled — the stored set, or the
    *  default core ST suite (trend bands + trend strength + zones V1/V2). */
@@ -551,6 +556,10 @@ export class FlexChartSandboxComponent implements OnDestroy {
 
   setDataMode(mode: SandboxDataMode): void {
     this.dataMode.set(mode);
+  }
+
+  setViewMode(mode: 'chart' | 'signals'): void {
+    this.viewMode.set(mode);
   }
 
   /** Clear the stored blob and restore every control to factory defaults.

@@ -1,5 +1,19 @@
 <div class="sandbox">
   <header class="sandbox-header">
+    <div class="interval-btns" role="group" aria-label="View mode">
+      <button
+        type="button"
+        data-testid="view-chart"
+        [class.active]="viewMode() === 'chart'"
+        (click)="setViewMode('chart')"
+      >Chart</button>
+      <button
+        type="button"
+        data-testid="view-signals"
+        [class.active]="viewMode() === 'signals'"
+        (click)="setViewMode('signals')"
+      >Signals</button>
+    </div>
     <div class="interval-btns" role="group" aria-label="Data source">
       <button
         type="button"
@@ -174,6 +188,7 @@
     >AVWAP…</button>
   </header>
 
+  @if (viewMode() === 'chart') {
   @if (zigzagEnabled()) {
     <div class="params-strip" data-testid="zigzag-params">
       <span class="params-strip-title">ZigZag</span>
@@ -229,5 +244,8 @@
       height="100%"
       (debugStateChange)="onDebugStateChange($event)"
     />
+  }
+  } @else {
+    <app-signal-histogram />
   }
 </div>
