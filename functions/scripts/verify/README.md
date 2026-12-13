@@ -113,6 +113,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1890 | `multi-leg-spread-1890-emit-qa.ts` | FE emit seam on real prod lists — `convertOptionsContractListDoc` (v2/v1-shim) → `rowsToMixedEntries`: v2 multi→spreads + `unsupported-spread` rejects, v1→contracts, stock-leg→`stock-legs` rejects (needs ADC, read-only) | [multi-leg-spread-1890-emit-qa.md](multi-leg-spread-1890-emit-qa.md) |
 | #1921 | `backtest-signal-histogram-1921-generate.ts` | BE histogram artifact — committed `signal-histogram.json` contract shape + sort/dedupe + ground-truth coverage vs real `st-signals` CONFIRMED docs (±5d same-direction gates; needs ADC, read-only) | [backtest-signal-histogram-1921.md](backtest-signal-histogram-1921.md) |
 | #1941 | `data-pipeline-1941-weekly-dedup.ts` | SDS weekly/monthly dedup — seam self-test (merge → dedupByPeriod collapse, FAIL-loud), then prod audit + in-memory replay of the new write sequence on real `weekly`/`monthly/all` docs (one bar per period, latest-dated survivor; dup count may read 0 post-intraday sweep — informational; needs ADC, read-only) | [data-pipeline-1941-weekly-dedup.md](data-pipeline-1941-weekly-dedup.md) |
+| #1950 | `paper-trading-1950-options-gate.ts` | signal-cohort mint options-enabled gate — seam replay (stock-only vs full fan-out vs dep-absent), then prod audit of `st-config/optionsEnabledSymbols` (exists, uppercase/deduped `symbols[]`; needs ADC, read-only) + static wiring pin | [paper-trading-1950-options-gate.md](paper-trading-1950-options-gate.md) |
 
 ## Order across tasks
 
@@ -194,6 +195,7 @@ npx tsx scripts/verify/{script-name}.ts
 82. **#1890** — `multi-leg-spread-1890-emit-qa.ts` (FE emit seam on real prod docs: v2 multi-leg → spread entries + named rejects, v1 shim → contract entries, stock-leg list → all-rejected; needs ADC, read-only)
 83. **#1921** — `backtest-signal-histogram-1921-generate.ts` (BE artifact: committed JSON contract + sort/dedupe + CONFIRMED ground-truth coverage vs st-signals with documented partial-bar/drift semantics; needs ADC, read-only)
 84. **#1941** — `data-pipeline-1941-weekly-dedup.ts` (SDS weekly/monthly dedup: seam self-test then prod audit + replay of merge→dedupByPeriod on real docs — one bar per period, latest-dated survivor; needs ADC, read-only)
+85. **#1950** — `paper-trading-1950-options-gate.ts` (mint options-enabled gate: stock-only seam replay → prod audit of `st-config/optionsEnabledSymbols` → static wiring pin; needs ADC, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,
