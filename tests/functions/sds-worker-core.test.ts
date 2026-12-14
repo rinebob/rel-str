@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it, beforeEach } from 'node:test';
 
 import { processSymbolInterval, type SdsWorkerDeps } from '../../functions/src/symbol-data-sync/sds-worker-core';
+import { normalizeBar } from '../../functions/src/symbol-data-sync/symbol-data-bar-helpers';
 import type { OhlcBar } from '../../functions/src/common/market-data-types';
 
 // ── Mock infrastructure ──────────────────────────────────────────────
@@ -323,6 +324,45 @@ describe('processSymbolInterval — edge cases', () => {
 
     assert.ok(db.docs.has('symbol-data/AAPL/daily/2025'));
     assert.ok(db.docs.has('symbol-data/AAPL/daily/2026'));
+  });
+});
+
+describe('normalizeBar — zero-value reject (#1955)', () => {
+  it('drops SA 0.0001 placeholder bars — they are markers, not prices', () => {
+    assert.equal(normalizeBar({ d: '2026-03-31', o: 0.0001, h: 0.0001, l: 0.0001, c: 0.0001 }), null);
+  });
+
+  it('drops non-positive and sub-penny closes', () => {
+    assert.equal(normalizeBar({ d: '2026-03-31', c: 0 }), null);
+    assert.equal(normalizeBar({ d: '2026-03-31', c: -5 }), null);
+    assert.equal(normalizeBar({ d: '2026-03-31', c: 0.009 }), null);
+  });
+
+  it('drops a placeholder arriving via the adjusted-close field', () => {
+    assert.equal(normalizeBar({ d: '2026-03-31', ac: 0.0001 }), null);
+  });
+
+  it('falls back to `ac` when `c` is present but not a real price', () => {
+    const bar = normalizeBar({ d: '2026-03-31', o: 52, h: 53, l: 51, c: 0, ac: 52.34 });
+    assert.equal(bar!.c, 52.34);
+  });
+
+  it('prefers `c` over `ac` when both are real prices — keeps o/h/l basis', () => {
+    const bar = normalizeBar({ d: '2026-03-31', o: 52, h: 53, l: 51, c: 52.30, ac: 52.34 });
+    assert.equal(bar!.c, 52.30);
+  });
+
+  it('substitutes the close for partial-placeholder o/h/l fields', () => {
+    const bar = normalizeBar({ d: '2026-03-31', o: 0.0001, h: 0.0001, l: 0.0001, c: 100 });
+    assert.deepEqual(
+      { o: bar!.o, h: bar!.h, l: bar!.l, c: bar!.c },
+      { o: 100, h: 100, l: 100, c: 100 },
+    );
+  });
+
+  it('keeps bars at the penny boundary and above', () => {
+    assert.ok(normalizeBar({ d: '2026-03-31', o: 0.01, h: 0.02, l: 0.01, c: 0.01 }));
+    assert.ok(normalizeBar({ d: '2026-03-31', o: 100, h: 105, l: 99, c: 103 }));
   });
 });
 

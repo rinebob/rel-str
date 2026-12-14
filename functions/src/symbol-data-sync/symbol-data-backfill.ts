@@ -121,9 +121,21 @@ export async function syncSymbolToSymbolData(symbol: string, forceFullFetch: boo
       callPartnerTimeSeries({ symbol, interval: 'MONTHLY', adjusted: true, ...fetchParams.monthly }).catch(() => null),
     ]);
 
-    const incomingDaily   = (((rawDaily   as any)?.bars ?? []).map(normalizeBar).filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));
-    const incomingWeekly  = (((rawWeekly  as any)?.bars ?? []).map(normalizeBar).filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));
-    const incomingMonthly = (((rawMonthly as any)?.bars ?? []).map(normalizeBar).filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));
+    const normalize = (raw: any, interval: string): OhlcBar[] => {
+      const rawBars = (raw?.bars ?? []) as unknown[];
+      const normalized = rawBars.map(normalizeBar);
+      const dropped = normalized.length - normalized.filter(Boolean).length;
+      if (dropped > 0) {
+        logger.warn('symbol_data_backfill_bars_dropped', {
+          symbol, interval, dropped, total: rawBars.length,
+        });
+      }
+      return (normalized.filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));
+    };
+
+    const incomingDaily   = normalize(rawDaily,   'DAILY');
+    const incomingWeekly  = normalize(rawWeekly,  'WEEKLY');
+    const incomingMonthly = normalize(rawMonthly, 'MONTHLY');
 
     if (incomingDaily.length === 0) {
       logger.warn('symbol_data_sync_no_daily_bars', { symbol });

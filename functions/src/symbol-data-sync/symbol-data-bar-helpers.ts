@@ -24,12 +24,24 @@ export function normalizeBar(raw: any): OhlcBar | null {
   const o = Number(raw?.o);
   const h = Number(raw?.h);
   const l = Number(raw?.l);
-  const c = Number(raw?.c ?? raw?.ac); // adjusted close preferred
+  const cRaw = Number(raw?.c);
+  const ac = Number(raw?.ac);
+  // Raw close preferred — it shares o/h/l's price basis, so the bar stays
+  // internally consistent. Fall back to the adjusted close only when `c`
+  // isn't a real price (placeholder months carry c=0.0001 with a real
+  // `ac`); `??` alone would shadow a valid `ac` whenever `c` is zero (#1955).
+  const ok = (x: number) => Number.isFinite(x) && x >= 0.01;
+  const c = ok(cRaw) ? cRaw : ac;
   const v = Number(raw?.v);
 
-  if (!d || !Number.isFinite(c) || c <= 0) return null;
+  // c < 0.01 rejects SA's 0.0001 zero-value placeholder bars (served where
+  // upstream has no data) alongside non-positive closes — nothing this
+  // pipeline tracks trades below a cent (#1955).
+  if (!d || !ok(c)) return null;
 
-  const bar: OhlcBar = { d, o: Number.isFinite(o) ? o : c, h: Number.isFinite(h) ? h : c, l: Number.isFinite(l) ? l : c, c };
+  // Same placeholder check on o/h/l: non-finite or sub-penny fields fall
+  // back to the close rather than storing a fake price.
+  const bar: OhlcBar = { d, o: ok(o) ? o : c, h: ok(h) ? h : c, l: ok(l) ? l : c, c };
   if (Number.isFinite(v) && v > 0) bar.v = v;
   if (raw?.barStatus != null && ['-1', '0', '1'].includes(String(raw.barStatus))) {
     bar.barStatus = Number(raw.barStatus) as -1 | 0 | 1;
