@@ -29,9 +29,11 @@ import {
   LegendService,
   LineSeriesService,
   ScrollBarService,
+  StackingColumnSeriesService,
   TooltipService,
   ZoomService,
 } from '@syncfusion/ej2-angular-charts';
+import { MatSelectModule } from '@angular/material/select';
 import type { SignalHistogramFilter } from '@st/signal-histogram-aggregate';
 import { ZOOM_ENABLED_CONFIG } from '../../../common/constants-rs';
 import {
@@ -47,6 +49,20 @@ const LONG_FILL = '#2e7d32';
 const SHORT_FILL = '#c62828';
 const OVERLAY_FILL = '#1976d2';
 const OVERLAY_AXIS = 'overlayYAxis';
+/** Member palette for stacked bars — a member's long and short stacks
+ *  share a hue; direction is read from above/below zero. */
+const MEMBER_PALETTE = [
+  '#42a5f5',
+  '#ab47bc',
+  '#ffa726',
+  '#66bb6a',
+  '#ef5350',
+  '#d4e157',
+  '#26c6da',
+  '#ec407a',
+  '#8d6e63',
+  '#78909c',
+];
 
 interface CountPoint {
   d: string;
@@ -60,6 +76,20 @@ interface ClosePoint {
 
 type FilterDim = keyof SignalHistogramFilter;
 
+/** Structural SeriesModel — the imperative addSeries payload. */
+interface SeriesSpec {
+  type: string;
+  name: string;
+  dataSource: unknown[];
+  xName: string;
+  yName: string;
+  stackingGroup?: string;
+  yAxisName?: string;
+  fill?: string;
+  marker?: { visible: boolean };
+  width?: number;
+}
+
 interface PointClickArgs {
   point?: { x?: unknown };
 }
@@ -67,10 +97,11 @@ interface PointClickArgs {
 @Component({
   selector: 'app-signal-histogram',
   standalone: true,
-  imports: [ChartModule],
+  imports: [ChartModule, MatSelectModule],
   providers: [
     CategoryService,
     ColumnSeriesService,
+    StackingColumnSeriesService,
     LineSeriesService,
     TooltipService,
     LegendService,
@@ -107,6 +138,98 @@ export class SignalHistogramComponent {
     this.store.buckets().map((b) => ({ d: b.date, n: -b.shorts || 0 })),
   );
 
+  /** The signal columns — ALWAYS StackingColumn in one 'signals' group:
+   *  negatives stack below zero inside the same column, so a date gets a
+   *  single bar (unfiltered = the flat green/red mirror; filtered = one
+   *  series per member per direction, member = hue). Keeping the type
+   *  constant avoids the renderer swap — only the series COUNT changes,
+   *  which applyViewports re-renders for (seriesSig → chart.refresh()). */
+  protected readonly columnSeries = computed(() => {
+    const stacking = this.store.stacking();
+    if (!stacking) {
+      return [
+        {
+          key: 'longs',
+          name: 'longs',
+          group: 'signals',
+          fill: LONG_FILL,
+          data: this.longsData(),
+        },
+        {
+          key: 'shorts',
+          name: 'shorts',
+          group: 'signals',
+          fill: SHORT_FILL,
+          data: this.shortsData(),
+        },
+      ];
+    }
+    const segments = this.store.segments();
+    const categories = this.store.categories();
+    return stacking.members.flatMap((member, i) => {
+      const fill = MEMBER_PALETTE[i % MEMBER_PALETTE.length];
+      // Dense emission — every member covers every category (zeros for
+      // absent dates). EJ2 stacking aligns points across series by
+      // category; sparse per-member sources leave the point indexing
+      // misaligned and the segments render unstacked.
+      const byDate = new Map(
+        segments.filter((s) => s.member === member).map((s) => [s.date, s]),
+      );
+      const data = categories.map((d) => {
+        const r = byDate.get(d);
+        return { d, l: r?.longs ?? 0, s: -(r?.shorts ?? 0) || 0 };
+      });
+      return [
+        {
+          key: `${member}|long`,
+          name: member,
+          group: 'signals',
+          fill,
+          data: data.map((p) => ({ d: p.d, n: p.l })),
+        },
+        {
+          key: `${member}|short`,
+          name: `${member} (short)`,
+          group: 'signals',
+          fill,
+          data: data.map((p) => ({ d: p.d, n: p.s })),
+        },
+      ];
+    });
+  });
+
+  /** Every rendered series as plain EJ2 models — signal columns + the
+   *  overlay line. Consumed ONLY by the imperative write in
+   *  applyViewports: declarative e-series children go through the
+   *  wrapper's length-only collection diff, which ghosts same-count
+   *  composition swaps (flat 2 → single-member 2, deselect N→2). */
+  private readonly seriesModels = computed<SeriesSpec[]>(() => [
+    ...this.columnSeries().map((s) => ({
+      type: 'StackingColumn',
+      name: s.name,
+      dataSource: s.data,
+      xName: 'd',
+      yName: 'n',
+      stackingGroup: s.group,
+      fill: s.fill,
+    })),
+    ...(this.overlayData().length > 0
+      ? [
+          {
+            type: 'Line',
+            name: this.store.overlaySymbol(),
+            dataSource: this.overlayData(),
+            xName: 'd',
+            yName: 'c',
+            yAxisName: OVERLAY_AXIS,
+            marker: { visible: false },
+            width: 2,
+            fill: OVERLAY_FILL,
+          },
+        ]
+      : []),
+  ]);
+
   /** Overlay joins to categories by date — non-signal days simply gap
    *  (IMPL-FE domain-mismatch decision). Emitting only matching dates
    *  keeps the line on real categories. */
@@ -134,14 +257,28 @@ export class SignalHistogramComponent {
 
   /** Per-category max |count| (largest of |longs|, |shorts|) — the
    *  signals axis snaps symmetric ±max rather than per-side. Keyed
-   *  through categories so index always matches the axis position. */
+   *  through categories so index always matches the axis position.
+   *  While stacked, uses summed member totals — a multi-list symbol
+   *  can count in several members, so segment sums can exceed the
+   *  bucket's distinct-symbol total and the axis must fit the STACK. */
   private readonly countPoints = computed<IvOverlayPoint[]>(() => {
+    const segments = this.store.segments();
     const byDate = new Map(this.store.buckets().map((b) => [b.date, b]));
+    const stackTotals = new Map<string, { l: number; s: number }>();
+    for (const seg of segments) {
+      const t = stackTotals.get(seg.date) ?? { l: 0, s: 0 };
+      t.l += seg.longs;
+      t.s += seg.shorts;
+      stackTotals.set(seg.date, t);
+    }
     return this.store.categories().map((d, i) => {
+      const stacked = stackTotals.get(d);
       const b = byDate.get(d);
       return {
         index: i,
-        y: Math.max(Math.abs(b?.longs ?? 0), Math.abs(b?.shorts ?? 0)),
+        y: stacked
+          ? Math.max(stacked.l, stacked.s)
+          : Math.max(Math.abs(b?.longs ?? 0), Math.abs(b?.shorts ?? 0)),
         date: new Date(d),
       };
     });
@@ -195,13 +332,45 @@ export class SignalHistogramComponent {
    *  lost), then rebinds — the ChartLifecycleFacade's apply-viewport
    *  shape. Deferred one macrotask so the write lands after Angular has
    *  pushed a swapped axes() array into the chart's inputs. */
+  /** Last-rendered series signature — a change means the rendered series
+   *  SET changed; same signature = same composition, only dataSources
+   *  need refreshing (a filter toggle can change buckets while the
+   *  member list stays). */
+  private lastSeriesSig = '';
+
   private readonly applyViewports = effect(() => {
     const chart = this.chart();
     const overlayVp = this.overlayViewport();
     const countVp = this.countViewport();
+    const models = this.seriesModels();
+    const sig = models.map((m) => `${m.type}:${m.name}`).join('|');
     this.axes(); // track config swaps — a rebuilt model loses the imperative write
     if (!chart) return;
     setTimeout(() => {
+      const c = chart as unknown as {
+        series?: Record<string, unknown>[];
+        clearSeries?: () => void;
+        addSeries?: (m: SeriesSpec[]) => void;
+        refresh?: () => void;
+      };
+      if (!Array.isArray(c.series)) c.series = [];
+      if (sig !== this.lastSeriesSig) {
+        this.lastSeriesSig = sig;
+        // Rebuild through the documented public API: addSeries wraps
+        // each model in a real Series instance — splicing raw model
+        // objects in leaves the render pipeline's internal fields unset.
+        if (c.clearSeries && c.addSeries) {
+          c.clearSeries();
+          c.addSeries(models);
+        } else {
+          c.series.splice(0, c.series.length, ...(models as never[]));
+          c.refresh?.();
+        }
+      } else {
+        for (let i = 0; i < models.length && i < c.series.length; i++) {
+          c.series[i].dataSource = models[i].dataSource;
+        }
+      }
       if (chart.primaryYAxis && countVp) {
         // Integer extents + integer interval — counts can't render
         // decimal ticks; interval-alignment keeps 0 on a tick.
@@ -328,15 +497,33 @@ export class SignalHistogramComponent {
     toolbarPosition: { ...ZOOM_ENABLED_CONFIG.toolbarPosition, x: 290 },
   };
 
-  protected onFilterChange(dim: FilterDim, event: Event): void {
-    const selected = (event.target as HTMLSelectElement).selectedOptions;
-    const set = new Set<string>();
-    for (let i = 0; i < selected.length; i++) set.add(selected[i].value);
-    this.store.setFilters({ [dim]: set });
+  /** Overlay picks — 'none' clears the line + opposed axis. Sector ETFs
+   *  are the heatmap baselines from baseline-registry.service.ts
+   *  (STATIC_BASELINES — mirrors pairs-registry.mvp.json): every one has
+   *  daily bars in the db. */
+  protected readonly OVERLAY_GROUPS: { label: string; options: string[] }[] = [
+    { label: 'index', options: ['none', 'SPY', 'QQQ', 'DIA', 'IWM'] },
+    {
+      label: 'sector etfs',
+      options: [
+        'XLB', 'XLC', 'XLE', 'XLF', 'XLI', 'XLK', 'XLP',
+        'XLU', 'XLV', 'XLY', 'XME', 'XPH', 'XSD',
+      ],
+    },
+  ];
+
+  /** Selected members for a filter dimension — mat-select's [value]
+   *  wants an array, the store keeps Sets. */
+  protected selectedFilters(dim: FilterDim): string[] {
+    return [...(this.store.filters()[dim] ?? [])];
   }
 
-  protected onOverlayInput(event: Event): void {
-    this.store.setOverlaySymbol((event.target as HTMLInputElement).value);
+  protected onFilterSelect(dim: FilterDim, values: string[]): void {
+    this.store.setFilters({ [dim]: new Set(values) });
+  }
+
+  protected onOverlaySelect(value: string): void {
+    this.store.setOverlaySymbol(value);
   }
 
   /** Click → select that date; re-click the selected date clears it. */

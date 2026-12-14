@@ -28,8 +28,11 @@ import {
 } from '@st/signal-histogram';
 import {
   aggregateSignalRows,
+  aggregateSignalRowsByMember,
   type SignalHistogramBucket,
   type SignalHistogramFilter,
+  type SignalHistogramMemberBucket,
+  type SignalHistogramStackDim,
 } from '@st/signal-histogram-aggregate';
 import {
   LocalBarReadService,
@@ -52,6 +55,21 @@ export interface SignalHistogramSelectedDetail {
   date: string;
   longSymbols: string[];
   shortSymbols: string[];
+}
+
+/** The stack grouping follows whichever filter dimension is active —
+ *  this fixed priority picks one when several are set. */
+const STACK_DIM_PRIORITY: SignalHistogramStackDim[] = [
+  'sectors',
+  'industries',
+  'marketCapTiers',
+  'lists',
+];
+
+export interface SignalHistogramStacking {
+  dim: SignalHistogramStackDim;
+  /** sorted member names of the active filter group — series order */
+  members: string[];
 }
 
 interface SignalHistogramState {
@@ -122,6 +140,16 @@ export const SignalHistogramStore = signalStore(
       return aggregateSignalRows(a.signals, a.symbols, filters());
     }),
 
+    /** Stacked-column grouping — the first active filter dimension by
+     *  STACK_DIM_PRIORITY; null → the component renders flat longs/shorts
+     *  columns. */
+    stacking: computed<SignalHistogramStacking | null>(() => {
+      const f = filters();
+      const dim = STACK_DIM_PRIORITY.find((d) => (f[d]?.size ?? 0) > 0);
+      if (!dim) return null;
+      return { dim, members: [...f[dim]!].sort() };
+    }),
+
     /** Overlay close per date — the component maps it onto categories;
      *  non-signal days simply gap (IMPL-FE domain-mismatch decision). */
     overlayByDate: computed<Record<string, number>>(() => {
@@ -131,10 +159,19 @@ export const SignalHistogramStore = signalStore(
     }),
   })),
 
-  withComputed(({ buckets, selectedDate }) => ({
+  withComputed(({ artifact, filters, buckets, stacking, selectedDate }) => ({
     /** x-axis domain — bucket dates are already sorted (d,s) from
      *  aggregateSignalRows; independent of the overlay's trading calendar. */
     categories: computed<string[]>(() => buckets().map((b) => b.date)),
+
+    /** Per-(date, member) segment rows feeding the stacked series —
+     *  only computed while a stack dimension is active. */
+    segments: computed<SignalHistogramMemberBucket[]>(() => {
+      const a = artifact();
+      const s = stacking();
+      if (!a || !s) return [];
+      return aggregateSignalRowsByMember(a.signals, a.symbols, filters(), s.dim);
+    }),
 
     selectedDateDetail: computed<SignalHistogramSelectedDetail | null>(() => {
       const date = selectedDate();

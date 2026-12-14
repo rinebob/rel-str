@@ -1,52 +1,57 @@
 <div class="histogram-controls">
   <label class="field">
     Sector
-    <select class="field-input" data-testid="filter-sectors" multiple size="4"
-            (change)="onFilterChange('sectors', $event)">
+    <mat-select class="field-input" data-testid="filter-sectors" multiple
+                [value]="selectedFilters('sectors')"
+                (selectionChange)="onFilterSelect('sectors', $event.value)">
       @for (o of store.filterOptions().sectors; track o) {
-        <option [value]="o">{{ o }}</option>
+        <mat-option [value]="o">{{ o }}</mat-option>
       }
-    </select>
+    </mat-select>
   </label>
   <label class="field">
     Industry
-    <select class="field-input" data-testid="filter-industries" multiple size="4"
-            (change)="onFilterChange('industries', $event)">
+    <mat-select class="field-input" data-testid="filter-industries" multiple
+                [value]="selectedFilters('industries')"
+                (selectionChange)="onFilterSelect('industries', $event.value)">
       @for (o of store.filterOptions().industries; track o) {
-        <option [value]="o">{{ o }}</option>
+        <mat-option [value]="o">{{ o }}</mat-option>
       }
-    </select>
+    </mat-select>
   </label>
   <label class="field">
     Cap tier
-    <select class="field-input" data-testid="filter-captiers" multiple size="4"
-            (change)="onFilterChange('marketCapTiers', $event)">
+    <mat-select class="field-input" data-testid="filter-captiers" multiple
+                [value]="selectedFilters('marketCapTiers')"
+                (selectionChange)="onFilterSelect('marketCapTiers', $event.value)">
       @for (o of store.filterOptions().marketCapTiers; track o) {
-        <option [value]="o">{{ o }}</option>
+        <mat-option [value]="o">{{ o }}</mat-option>
       }
-    </select>
+    </mat-select>
   </label>
   <label class="field">
     Universe
-    <select class="field-input" data-testid="filter-lists" multiple size="4"
-            (change)="onFilterChange('lists', $event)">
+    <mat-select class="field-input" data-testid="filter-lists" multiple
+                [value]="selectedFilters('lists')"
+                (selectionChange)="onFilterSelect('lists', $event.value)">
       @for (o of store.filterOptions().lists; track o) {
-        <option [value]="o">{{ o }}</option>
+        <mat-option [value]="o">{{ o }}</mat-option>
       }
-    </select>
+    </mat-select>
   </label>
   <label class="field">
     Overlay
-    <input class="field-input" type="text" data-testid="overlay-input"
-           list="overlay-choices" [value]="store.overlaySymbol()"
-           (change)="onOverlayInput($event)" />
-    <datalist id="overlay-choices">
-      <option value="none"></option>
-      <option value="SPY"></option>
-      <option value="QQQ"></option>
-      <option value="DIA"></option>
-      <option value="IWM"></option>
-    </datalist>
+    <mat-select class="field-input" data-testid="overlay-input"
+                [value]="store.overlaySymbol()"
+                (selectionChange)="onOverlaySelect($event.value)">
+      @for (g of OVERLAY_GROUPS; track g.label) {
+        <mat-optgroup [label]="g.label">
+          @for (o of g.options; track o) {
+            <mat-option [value]="o">{{ o }}</mat-option>
+          }
+        </mat-optgroup>
+      }
+    </mat-select>
   </label>
   @if (store.generatedAt(); as generatedAt) {
     <span class="generated" data-testid="generated-at" title="Artifact generation timestamp">
@@ -79,24 +84,9 @@
              (chartMouseLeave)="onChartMouseLeave()"
              (zoomComplete)="onZoomComplete($event)"
              (scrollEnd)="onScrollEnd()">
-    <e-series-collection>
-      <e-series type="Column" name="longs"
-                [dataSource]="longsData()" xName="d" yName="n"
-                [fill]="LONG_FILL">
-      </e-series>
-      <e-series type="Column" name="shorts"
-                [dataSource]="shortsData()" xName="d" yName="n"
-                [fill]="SHORT_FILL">
-      </e-series>
-      @if (overlayData().length > 0) {
-        <e-series type="Line" [name]="store.overlaySymbol()"
-                  [dataSource]="overlayData()" xName="d" yName="c"
-                  [yAxisName]="OVERLAY_AXIS"
-                  [marker]="{ visible: false }" [width]="2"
-                  [fill]="OVERLAY_FILL">
-        </e-series>
-      }
-    </e-series-collection>
+    <!-- No e-series-collection: the Angular wrapper syncs e-series children
+         by a length-only diff (same-count swaps ghost stale series — #1924).
+         All series are pushed imperatively via clearSeries/addSeries. -->
   </ejs-chart>
   <!-- Flex-chart-style DOM crosshair: full H/V lines + edge labels,
        positioned on chartMouseMove (EJ2's built-in crosshair is off). -->

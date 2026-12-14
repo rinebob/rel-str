@@ -70,6 +70,22 @@
   font-size: 12px;
 }
 
+// Bare mat-select (no mat-form-field) needs its own chrome — a compact
+// trigger box sized to the longest-ish label so the controls row stays
+// one line tall.
+mat-select.field-input {
+  min-width: 150px;
+  max-width: 220px;
+  padding: 4px 8px;
+  border: 1px solid var(--dse-border, #ccc);
+  border-radius: 4px;
+  background: var(--dse-surface, #fff);
+
+  ::ng-deep .mat-mdc-select-value {
+    font-size: 12px;
+  }
+}
+
 .generated {
   margin-left: auto;
   font-size: 11px;

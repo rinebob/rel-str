@@ -22,6 +22,7 @@ import {
   type SignalHistogramFilterOptions,
   type SignalHistogramSelectedDetail,
 } from '../../stores/signal-histogram.store';
+import { MatSelect } from '@angular/material/select';
 import type { SignalHistogramBucket } from '@st/signal-histogram-aggregate';
 import type { OhlcBar } from '../../../../core/services/local-bar-read.service';
 
@@ -56,23 +57,32 @@ class EjsChartStub {
    *  written onto it. Captures the spec-seeded array at construction. */
   axisCollections: FakeAxis[] = stubAxisCollections;
   animateSeries?: boolean;
+  /** The real chart's mutable series registry — populated imperatively
+   *  by the component through clearSeries/addSeries (no e-series children:
+   *  the wrapper's length-only collection diff ghosts same-count swaps). */
+  series: Record<string, unknown>[] = [];
+  clearSeries(): void {
+    this.series = [];
+  }
+  addSeries(models: Record<string, unknown>[]): void {
+    this.series.push(...models);
+  }
+  refresh(): void {}
+  refreshAxis(): void {}
+  refreshBound(): void {}
   dataBind(): void {}
 }
 
-@Component({ selector: 'e-series-collection', standalone: true, template: '<ng-content />' })
-class ESeriesCollectionStub {}
-
-@Component({ selector: 'e-series', standalone: true, template: '' })
-class ESeriesStub {
-  @Input() type?: string;
-  @Input() name?: string;
-  @Input() dataSource?: unknown[];
-  @Input() xName?: string;
-  @Input() yName?: string;
-  @Input() yAxisName?: string;
-  @Input() fill?: string;
-  @Input() marker?: Record<string, unknown>;
-  @Input() width?: number;
+/** A rendered series model as pushed through addSeries. */
+interface SeriesLike {
+  type?: string;
+  name?: string;
+  dataSource?: unknown;
+  xName?: string;
+  yName?: string;
+  yAxisName?: string;
+  fill?: string;
+  stackingGroup?: string;
 }
 
 function bucket(
@@ -110,6 +120,8 @@ function makeStoreStub() {
     filterOptions: signal<SignalHistogramFilterOptions>(FILTER_OPTIONS),
     buckets: signal<SignalHistogramBucket[]>(BUCKETS),
     categories: signal<string[]>(BUCKETS.map((b) => b.date)),
+    stacking: signal<{ dim: string; members: string[] } | null>(null),
+    segments: signal<{ date: string; member: string; longs: number; shorts: number }[]>([]),
     overlayByDate: signal<Record<string, number>>({}),
     selectedDateDetail: signal<SignalHistogramSelectedDetail | null>(null),
     ensureLoaded: jest.fn(async () => {}),
@@ -126,14 +138,19 @@ describe('SignalHistogramComponent', () => {
   let component: SignalHistogramComponent;
   let store: StoreStub;
 
-  const series = (): ESeriesStub[] =>
-    fixture.debugElement
-      .queryAll(By.directive(ESeriesStub))
-      .map((d) => d.componentInstance as ESeriesStub);
-  const seriesByName = (name: string): ESeriesStub | undefined =>
+  const series = (): SeriesLike[] => {
+    const c = fixture.debugElement.query(By.directive(EjsChartStub));
+    return c ? (c.componentInstance.series as SeriesLike[]) : [];
+  };
+  const seriesByName = (name: string): SeriesLike | undefined =>
     series().find((s) => s.name === name);
   const el = (testid: string): HTMLElement | null =>
     fixture.nativeElement.querySelector(`[data-testid="${testid}"]`);
+  /** The real MatSelect under a testid — selectionChange carries the
+   *  picked value(s); jsdom can't drive the overlay panel directly. */
+  const matSelectAt = (testid: string): MatSelect =>
+    fixture.debugElement.query(By.css(`[data-testid="${testid}"]`))
+      .componentInstance as MatSelect;
   const chart = (): EjsChartStub =>
     fixture.debugElement.query(By.directive(EjsChartStub)).componentInstance;
 
@@ -144,13 +161,17 @@ describe('SignalHistogramComponent', () => {
     })
       .overrideComponent(SignalHistogramComponent, {
         remove: { imports: [ChartModule] },
-        add: { imports: [EjsChartStub, ESeriesCollectionStub, ESeriesStub] },
+        add: { imports: [EjsChartStub] },
       })
       .compileComponents();
     fixture = TestBed.createComponent(SignalHistogramComponent);
     component = fixture.componentRef.instance;
     fixture.detectChanges();
   };
+
+  /** Flush the deferred imperative write — applyViewports pushes series
+   *  + axis bounds one macrotask out (past Angular's input push). */
+  const flushAxisWrite = () => new Promise<void>((r) => setTimeout(r, 0));
 
   beforeEach(() => {
     store = makeStoreStub();
@@ -164,6 +185,7 @@ describe('SignalHistogramComponent', () => {
 
   it('maps buckets to signed column series: longs +N, shorts −N at the right category', async () => {
     await create();
+    await flushAxisWrite();
     expect(seriesByName('longs')!.dataSource).toEqual([
       { d: '2026-08-14', n: 2 },
       { d: '2026-08-17', n: 1 },
@@ -175,7 +197,8 @@ describe('SignalHistogramComponent', () => {
       { d: '2026-08-20', n: 0 },
     ]);
     for (const s of ['longs', 'shorts']) {
-      expect(seriesByName(s)!.type).toBe('Column');
+      expect(seriesByName(s)!.type).toBe('StackingColumn');
+      expect(seriesByName(s)!.stackingGroup).toBe('signals');
       expect(seriesByName(s)!.xName).toBe('d');
     }
   });
@@ -255,10 +278,6 @@ describe('SignalHistogramComponent', () => {
     expect(x['zoomPosition']).toBeCloseTo(1 - 90 / 300, 5);
   });
 
-  /** Flush the deferred axis-model write (applyOverlayViewport effect
-   *  defers one macrotask past the axes-input push). */
-  const flushAxisWrite = () => new Promise<void>((r) => setTimeout(r, 0));
-
   it('overlay axis is born snapped to the zoom-props window, then follows zoomComplete', async () => {
     store.overlayByDate.set({ '2026-08-14': 100, '2026-08-17': 300, '2026-08-20': 50 });
     await create();
@@ -331,6 +350,45 @@ describe('SignalHistogramComponent', () => {
     expect(c.primaryYAxis!['maximum']).toBe(3);
   });
 
+  it('renders a StackingColumn pair per filter-group member when stacking is active', async () => {
+    store.stacking.set({ dim: 'sectors', members: ['FINANCIAL', 'TECHNOLOGY'] });
+    store.segments.set([
+      { date: '2026-08-14', member: 'TECHNOLOGY', longs: 2, shorts: 0 },
+      { date: '2026-08-14', member: 'FINANCIAL', longs: 0, shorts: 1 },
+      { date: '2026-08-17', member: 'TECHNOLOGY', longs: 1, shorts: 1 },
+      { date: '2026-08-17', member: 'FINANCIAL', longs: 0, shorts: 1 },
+      { date: '2026-08-20', member: 'TECHNOLOGY', longs: 3, shorts: 0 },
+    ]);
+    await create();
+    await flushAxisWrite();
+
+    const cols = series().filter((s) => s.type === 'StackingColumn');
+    // 2 members × 2 directions; flat longs/shorts are stacking too.
+    expect(cols).toHaveLength(4);
+    expect(series().filter((s) => s.type === 'Column')).toHaveLength(0);
+    expect(cols.map((s) => [s.name, s.stackingGroup])).toEqual([
+      ['FINANCIAL', 'signals'],
+      ['FINANCIAL (short)', 'signals'],
+      ['TECHNOLOGY', 'signals'],
+      ['TECHNOLOGY (short)', 'signals'],
+    ]);
+    // A member's long/short stacks share its palette hue.
+    expect(cols[0].fill).toBe(cols[1].fill);
+    expect(cols[2].fill).toBe(cols[3].fill);
+    expect(cols[0].fill).not.toBe(cols[2].fill);
+    // Shorts stack downward — negative n. Dense emission: every member
+    // covers every category (zeros where absent) so EJ2's stack alignment
+    // by category stays consistent across all series.
+    const finShort = cols[1].dataSource as { d: string; n: number }[];
+    expect(finShort).toEqual([
+      { d: '2026-08-14', n: -1 },
+      { d: '2026-08-17', n: -1 },
+      { d: '2026-08-20', n: 0 },
+    ]);
+    const techLong = cols[2].dataSource as { d: string; n: number }[];
+    expect(techLong.map((p) => p.n)).toEqual([2, 1, 3]);
+  });
+
   it('preserves bucket order on the axis — the store emits (d,s)-sorted buckets', async () => {
     // The sorting guarantee is the store's aggregation contract; the view
     // must not re-order or re-derive it.
@@ -338,6 +396,7 @@ describe('SignalHistogramComponent', () => {
     store.buckets.set(shuffled);
     store.categories.set(shuffled.map((b) => b.date));
     await create();
+    await flushAxisWrite();
     expect(
       (seriesByName('longs')!.dataSource as { d: string }[]).map((p) => p.d),
     ).toEqual(['2026-08-17', '2026-08-20', '2026-08-14']);
@@ -351,6 +410,7 @@ describe('SignalHistogramComponent', () => {
       '2026-08-20': 643.0,
     });
     await create();
+    await flushAxisWrite();
     const overlay = seriesByName('SPY')!;
     expect(overlay.type).toBe('Line');
     expect(overlay.yAxisName).toBe('overlayYAxis');
@@ -364,6 +424,7 @@ describe('SignalHistogramComponent', () => {
   it('omits the overlay series entirely when no overlay dates match', async () => {
     store.overlayByDate.set({ '2026-09-01': 650 });
     await create();
+    await flushAxisWrite();
     expect(seriesByName('SPY')).toBeUndefined();
   });
 
@@ -397,24 +458,25 @@ describe('SignalHistogramComponent', () => {
 
   it('wires the filter multi-selects to setFilters with a Set', async () => {
     await create();
-    const sel = el('filter-sectors') as HTMLSelectElement;
-    const opts = Array.from(sel.options);
-    opts.find((o) => o.value === 'TECHNOLOGY')!.selected = true;
-    sel.dispatchEvent(new Event('change'));
+    const sel = matSelectAt('filter-sectors');
+    sel.selectionChange.emit({ value: ['TECHNOLOGY'], source: sel });
     expect(store.setFilters).toHaveBeenCalledWith({
       sectors: new Set(['TECHNOLOGY']),
     });
     // an empty selection → empty set → unconstrained
-    opts.find((o) => o.value === 'TECHNOLOGY')!.selected = false;
-    sel.dispatchEvent(new Event('change'));
+    sel.selectionChange.emit({ value: [], source: sel });
     expect(store.setFilters).toHaveBeenLastCalledWith({ sectors: new Set() });
+    // [value] reflects the store's Set back into the picker
+    store.filters.set({ sectors: new Set(['FINANCIAL SERVICES']) });
+    fixture.detectChanges();
+    expect(sel.value).toEqual(['FINANCIAL SERVICES']);
   });
 
   it('wires the overlay picker to setOverlaySymbol', async () => {
     await create();
-    const input = el('overlay-input') as HTMLInputElement;
-    input.value = 'QQQ';
-    input.dispatchEvent(new Event('change'));
+    const sel = matSelectAt('overlay-input');
+    expect(sel.value).toBe('SPY');
+    sel.selectionChange.emit({ value: 'QQQ', source: sel });
     expect(store.setOverlaySymbol).toHaveBeenCalledWith('QQQ');
   });
 

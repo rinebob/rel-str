@@ -212,6 +212,56 @@ describe('SignalHistogramStore', () => {
     });
   });
 
+  describe('stacking', () => {
+    beforeEach(async () => {
+      seed();
+      await store.ensureLoaded();
+    });
+
+    it('is null with no active filter — the component renders flat columns', () => {
+      expect(store.stacking()).toBeNull();
+      expect(store.segments()).toEqual([]);
+    });
+
+    it('follows the active filter dimension and emits per-member counts', () => {
+      store.setFilters({ sectors: new Set(['TECHNOLOGY', 'HEALTHCARE']) });
+
+      expect(store.stacking()).toEqual({
+        dim: 'sectors',
+        members: ['HEALTHCARE', 'TECHNOLOGY'],
+      });
+      // Hand-counted from the fixture (UNK1 fails the sector filter).
+      expect(store.segments()).toEqual([
+        { date: '2026-08-14', member: 'HEALTHCARE', longs: 0, shorts: 1 },
+        { date: '2026-08-14', member: 'TECHNOLOGY', longs: 2, shorts: 0 },
+        { date: '2026-08-15', member: 'HEALTHCARE', longs: 0, shorts: 1 },
+        { date: '2026-08-15', member: 'TECHNOLOGY', longs: 2, shorts: 0 },
+        { date: '2026-08-16', member: 'HEALTHCARE', longs: 0, shorts: 1 },
+        { date: '2026-08-16', member: 'TECHNOLOGY', longs: 0, shorts: 1 },
+        { date: '2026-08-17', member: 'HEALTHCARE', longs: 1, shorts: 0 },
+        { date: '2026-08-17', member: 'TECHNOLOGY', longs: 1, shorts: 0 },
+      ]);
+    });
+
+    it('picks sectors over a lower-priority dimension when several filters are active', () => {
+      store.setFilters({
+        sectors: new Set(['TECHNOLOGY']),
+        marketCapTiers: new Set(['MEGA']),
+      });
+
+      expect(store.stacking()?.dim).toBe('sectors');
+    });
+
+    it('drops back to null when the last filter clears', () => {
+      store.setFilters({ industries: new Set(['PHARMA']) });
+      expect(store.stacking()?.dim).toBe('industries');
+
+      store.setFilters({ industries: new Set() });
+      expect(store.stacking()).toBeNull();
+      expect(store.segments()).toEqual([]);
+    });
+  });
+
   describe('overlay', () => {
     it('default SPY pick fetches bars over the artifact signal-date range on load', async () => {
       seed();
