@@ -14,7 +14,10 @@ import type {
   SignalHistogramRow,
   SignalHistogramSymbolAttrs,
 } from './signal-histogram-artifact';
-import { aggregateSignalRows } from './signal-histogram-aggregate';
+import {
+  aggregateSignalRows,
+  aggregateSignalRowsByMember,
+} from './signal-histogram-aggregate';
 
 const ATTRS: Record<string, SignalHistogramSymbolAttrs> = {
   AAA: { sector: 'Technology', industry: 'Semiconductors', marketCapTier: 'large', lists: ['PRIMARY'] },
@@ -124,5 +127,73 @@ describe('aggregateSignalRows', () => {
     const a = aggregateSignalRows(SIGNALS, ATTRS, {});
     const b = aggregateSignalRows(SIGNALS, ATTRS, {});
     expect(a).toEqual(b);
+  });
+});
+
+describe('aggregateSignalRowsByMember', () => {
+  const slim = (rows: { date: string; member: string; longs: number; shorts: number }[]) =>
+    rows.map((r) => [r.date, r.member, r.longs, r.shorts]);
+
+  it('stacks per member of the filtered dimension', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      sectors: new Set(['Technology', 'Financials']),
+    }, 'sectors');
+    expect(slim(out)).toEqual([
+      ['2026-08-17', 'Financials', 0, 1],
+      ['2026-08-17', 'Technology', 2, 0],
+      ['2026-08-18', 'Technology', 1, 1],
+      ['2026-08-19', 'Technology', 1, 0],
+    ]);
+  });
+
+  it('keeps the other dimensions constraining while stacking', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      sectors: new Set(['Technology']),
+      industries: new Set(['Software']),
+    }, 'sectors');
+    // BBB only (AAA is Semiconductors) — 08-19's AAA also drops.
+    expect(slim(out)).toEqual([
+      ['2026-08-17', 'Technology', 1, 0],
+      ['2026-08-18', 'Technology', 0, 1],
+    ]);
+  });
+
+  it('intersects list membership with the selected group — unselected tags do not stack', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      lists: new Set(['PRIMARY']),
+    }, 'lists');
+    // BBB ∈ PRIMARY+SECONDARY but SECONDARY isn't selected.
+    expect(slim(out)).toEqual([
+      ['2026-08-17', 'PRIMARY', 2, 0],
+      ['2026-08-18', 'PRIMARY', 1, 1],
+      ['2026-08-19', 'PRIMARY', 1, 0],
+    ]);
+  });
+
+  it('counts a multi-list symbol in every selected member', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      lists: new Set(['PRIMARY', 'SECONDARY']),
+    }, 'lists');
+    expect(slim(out)).toEqual([
+      ['2026-08-17', 'PRIMARY', 2, 0],
+      ['2026-08-17', 'SECONDARY', 1, 0],
+      ['2026-08-18', 'PRIMARY', 1, 1],
+      ['2026-08-18', 'SECONDARY', 0, 1],
+      ['2026-08-19', 'PRIMARY', 1, 0],
+    ]);
+  });
+
+  it('dedupes repeated rows for the same symbol/date/direction', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      sectors: new Set(['Technology']),
+    }, 'sectors');
+    // 08-19 has a duplicate AAA row — still 1.
+    expect(out.find((r) => r.date === '2026-08-19')).toMatchObject({ member: 'Technology', longs: 1 });
+  });
+
+  it('returns [] when the filter excludes everything', () => {
+    expect(
+      aggregateSignalRowsByMember(SIGNALS, ATTRS, { sectors: new Set(['Health Care']) }, 'sectors'),
+    ).toEqual([]);
   });
 });

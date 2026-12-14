@@ -33,6 +33,25 @@ export interface SignalHistogramBucket {
   shortSymbols: string[];
 }
 
+/** A filter dimension usable as the bar-stack grouping. */
+export type SignalHistogramStackDim =
+  | 'sectors'
+  | 'industries'
+  | 'marketCapTiers'
+  | 'lists';
+
+/** Per-(date, member) segment counts for a stacked column — distinct
+ *  symbols per member per direction, same filter semantics as
+ *  aggregateSignalRows. For `lists` a symbol contributes to EVERY
+ *  selected list it belongs to (multi-valued attr — stacked height can
+ *  exceed the date's distinct-symbol total). */
+export interface SignalHistogramMemberBucket {
+  date: string;
+  member: string;
+  longs: number;
+  shorts: number;
+}
+
 const MISSING_ATTRS: SignalHistogramSymbolAttrs = {
   sector: UNCLASSIFIED,
   industry: UNCLASSIFIED,
@@ -93,4 +112,75 @@ export function aggregateSignalRows(
       shortSymbols,
     };
   });
+}
+
+/** Members a passing row belongs to under `dim` — scalar attrs are
+ *  single-valued; `lists` intersects the row's tags with the selected
+ *  filter group so stacks show only the chosen members. */
+function membersOf(
+  attrs: SignalHistogramSymbolAttrs,
+  filter: SignalHistogramFilter,
+  dim: SignalHistogramStackDim,
+): string[] {
+  switch (dim) {
+    case 'sectors':
+      return [attrs.sector];
+    case 'industries':
+      return [attrs.industry];
+    case 'marketCapTiers':
+      return [attrs.marketCapTier];
+    case 'lists': {
+      const sel = filter.lists;
+      return attrs.lists.filter(
+        (l) => sel === undefined || sel.size === 0 || sel.has(l),
+      );
+    }
+  }
+}
+
+export function aggregateSignalRowsByMember(
+  signals: readonly SignalHistogramRow[],
+  symbols: Readonly<Record<string, SignalHistogramSymbolAttrs>>,
+  filter: SignalHistogramFilter,
+  dim: SignalHistogramStackDim,
+): SignalHistogramMemberBucket[] {
+  const byDate = new Map<
+    string,
+    Map<string, Map<SignalHistogramDirection, Set<string>>>
+  >();
+  for (const row of signals) {
+    const attrs = attrsFor(symbols, row.s);
+    if (!passes(attrs, filter)) continue;
+    for (const member of membersOf(attrs, filter, dim)) {
+      let members = byDate.get(row.d);
+      if (!members) {
+        members = new Map();
+        byDate.set(row.d, members);
+      }
+      let dirs = members.get(member);
+      if (!dirs) {
+        dirs = new Map();
+        members.set(member, dirs);
+      }
+      let syms = dirs.get(row.dir);
+      if (!syms) {
+        syms = new Set();
+        dirs.set(row.dir, syms);
+      }
+      syms.add(row.s);
+    }
+  }
+  const out: SignalHistogramMemberBucket[] = [];
+  for (const date of [...byDate.keys()].sort()) {
+    for (const member of [...byDate.get(date)!.keys()].sort()) {
+      const dirs = byDate.get(date)!.get(member)!;
+      out.push({
+        date,
+        member,
+        longs: dirs.get('long')?.size ?? 0,
+        shorts: dirs.get('short')?.size ?? 0,
+      });
+    }
+  }
+  return out;
 }
