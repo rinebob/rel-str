@@ -6,7 +6,8 @@ import { SignalDetailComponent } from './signal-detail.component';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
 import { ChartToolbarComponent } from '../chart-toolbar/chart-toolbar.component';
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
-import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDotClick, FlexChartPager, FlexChartPagingState } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartConfig, ChartRange, FlexChartBarSnap, FlexChartDataset, FlexChartDotClick, FlexChartInterval, FlexChartPager, FlexChartPagingState } from '../../../shared/components/flex-chart/flex-chart.types';
+import { ChartIntervalKey } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartStore } from '../../stores/chart.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
@@ -44,7 +45,7 @@ const bar = { x: new Date(), open: 1, high: 1, low: 1, close: 1, volume: 1 };
   template: '',
 })
 class MockFlexChartComponent implements FlexChartPager {
-  chartData = input<unknown>(null);
+  chartData = input<FlexChartDataset | null>(null);
   config = input<FlexChartConfig>({ indicators: [] });
   syncCrosshairDate = input<Date | null>(null);
   syncCrosshairPrice = input<number | null>(null);
@@ -71,10 +72,9 @@ class MockFlexChartComponent implements FlexChartPager {
   template: `<ng-content />`,
 })
 class MockChartToolbarComponent {
-  selectedInterval = input<BarsInterval>(BarsInterval.DAILY);
+  activeInterval = input<FlexChartInterval>(BarsInterval.DAILY);
   selectedRange = input<ChartRange>('50');
   showZoomToolbar = input<boolean>(false);
-  activeChartInterval = input<BarsInterval>(BarsInterval.DAILY);
   layout = input<ChartLayout>(ChartLayout.TRIPLE);
   fullscreen = input<boolean>(false);
   logScale = input<boolean>(false);
@@ -83,7 +83,7 @@ class MockChartToolbarComponent {
   symbolIndex = input<number>(-1);
   symbolCount = input<number>(0);
   zoneVisibility = input<ZoneMarkerVisibility | null>(null);
-  intervalChange = output<BarsInterval>();
+  intervalChange = output<FlexChartInterval>();
   rangeChange = output<ChartRange>();
   zoomToggle = output<void>();
   layoutToggle = output<void>();
@@ -853,6 +853,127 @@ describe('SignalDetailComponent — hoisted toolbar state (#1255)', () => {
     toolbar.intervalChange.emit(BarsInterval.MONTHLY);
     expect(toolbarState.selectedInterval()).toBe(BarsInterval.MONTHLY);
     expect(toolbarState.activeChartInterval()).toBe(BarsInterval.MONTHLY);
+  });
+});
+
+// =============================================================================
+// TWO_DAY interval (#1826) — the 'TWO_DAY' selection folds the FULL loaded
+// daily series via @st/two-day-bars (never a viewport slice) and stamps the
+// dataset honestly so payloads carry 'TWO_DAY'. The 2D indicator set is the
+// base-4 only — dot joins land in #1827.
+// =============================================================================
+
+describe('SignalDetailComponent — TWO_DAY interval (#1826)', () => {
+  let fixture: ComponentFixture<SignalDetailComponent>;
+  let component: SignalDetailComponent;
+  let toolbarState: ChartToolbarStateService;
+
+  const dBars = [
+    { date: '2026-01-05', x: new Date('2026-01-05T00:00:00Z'), open: 10, high: 12, low: 9, close: 11, volume: 100 },
+    { date: '2026-01-06', x: new Date('2026-01-06T00:00:00Z'), open: 11, high: 13, low: 10, close: 12, volume: 200 },
+    { date: '2026-01-07', x: new Date('2026-01-07T00:00:00Z'), open: 12, high: 14, low: 11, close: 13, volume: 300 },
+    { date: '2026-01-08', x: new Date('2026-01-08T00:00:00Z'), open: 13, high: 15, low: 12, close: 14, volume: 400 },
+    { date: '2026-01-09', x: new Date('2026-01-09T00:00:00Z'), open: 14, high: 16, low: 13, close: 15, volume: 500 },
+  ];
+
+  const mockChartStore = {
+    symbolDataVersion: signal('v1'),
+    dailyData: signal({ bars: dBars, interval: BarsInterval.DAILY }),
+    weeklyData: signal({ bars: [bar], interval: BarsInterval.WEEKLY }),
+    monthlyData: signal({ bars: [bar], interval: BarsInterval.MONTHLY }),
+    loading: signal(false),
+    error: signal(null),
+    clearCharts: jest.fn(),
+    loadCharts: jest.fn(),
+  };
+
+  const mockUiState = {
+    chartLayout: signal(ChartLayout.TRIPLE),
+    fullscreen: signal(false),
+    toggleChartLayout: jest.fn(),
+    toggleFullscreen: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+    await TestBed.configureTestingModule({
+      imports: [SignalDetailComponent],
+      providers: [
+        ChartToolbarStateService,
+        { provide: ChartStore, useValue: mockChartStore },
+        { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
+        { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => undefined, loadIfNeeded: jest.fn() } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
+        { provide: UiStateService, useValue: mockUiState },
+      ],
+    })
+      .overrideComponent(SignalDetailComponent, {
+        remove: { imports: [FlexChartComponent, ChartToolbarComponent, SymbolListActionsComponent] },
+        add: { imports: [MockFlexChartComponent, MockChartToolbarComponent, MockSymbolListActionsComponent] },
+      })
+      .compileComponents();
+
+    toolbarState = TestBed.inject(ChartToolbarStateService);
+    fixture = TestBed.createComponent(SignalDetailComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('manualSymbol', 'QQQ');
+    fixture.componentRef.setInput('listCatalog', []);
+    fixture.detectChanges();
+  });
+
+  function charts(): MockFlexChartComponent[] {
+    return fixture.debugElement
+      .queryAll(By.directive(MockFlexChartComponent))
+      .map((el) => el.componentInstance as MockFlexChartComponent);
+  }
+
+  it('2D single-mode binds the folded daily series — end-dated pairs, honest TWO_DAY stamp', () => {
+    mockUiState.chartLayout.set(ChartLayout.SINGLE);
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+
+    const data = component.activeChartData();
+    expect(data?.interval).toBe('TWO_DAY');
+    expect(data?.bars).toHaveLength(3); // ceil(5 daily / 2)
+    expect(data?.bars[0]).toMatchObject({
+      date: '2026-01-06', open: 10, high: 13, low: 9, close: 12, volume: 300,
+    });
+    // Trailing odd bar is the in-progress pair — a 1-day bar dated to itself.
+    expect(data?.bars[2]).toMatchObject({ date: '2026-01-09', open: 14, close: 15 });
+  });
+
+  it('2D single-mode config carries the TWO_DAY key and the base-4 indicator set', () => {
+    mockUiState.chartLayout.set(ChartLayout.SINGLE);
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+
+    const cfgs = charts().map((c) => c.config());
+    expect(cfgs).toHaveLength(1);
+    expect(cfgs[0].interval).toBe(ChartIntervalKey.TWO_DAY);
+    expect(cfgs[0].indicators.map((i) => i.type)).toEqual([
+      StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
+    ]);
+  });
+
+  it('calendar range presets count 2D bars (~126/year)', () => {
+    mockUiState.chartLayout.set(ChartLayout.SINGLE);
+    toolbarState.setInterval('TWO_DAY');
+    toolbarState.setRange('1y');
+    fixture.detectChanges();
+    expect(charts()[0].config().visibleBars).toBe(126);
+
+    toolbarState.setRange('5y');
+    fixture.detectChanges();
+    expect(charts()[0].config().visibleBars).toBe(630);
+  });
+
+  it('2D click in triple flips to single — 2D has no triple cell, the click must show what was picked', () => {
+    mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+    expect(mockUiState.chartLayout()).toBe(ChartLayout.SINGLE);
+    expect(charts()).toHaveLength(1);
+    expect(charts()[0].chartData()?.interval).toBe('TWO_DAY');
   });
 });
 

@@ -10,8 +10,10 @@ import { CommonModule } from '@angular/common';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { ChartLayout } from '../../../../core/services/ui-state.service';
 import { IndicatorOption, ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartInterval } from '../../../shared/components/flex-chart/flex-chart.types';
 import { IndicatorMenuComponent } from '../indicator-menu/indicator-menu.component';
 import { ZONE_MARKER_VISIBILITIES, type ZoneMarkerVisibility } from '../../utils/chart-indicators';
+import { intervalBadge } from '../../utils/chart-indicators/base-indicators';
 import { LogScalePillComponent } from '../log-scale-pill/log-scale-pill.component';
 
 @Component({
@@ -25,15 +27,19 @@ export class ChartToolbarComponent {
   /** Exposed for template comparisons — Angular templates cannot reference imported enums directly. */
   readonly BarsInterval = BarsInterval;
   readonly ChartLayout = ChartLayout;
+  /** Badge text for the active chart interval — shared helper so both
+   *  toolbars render identical badges (#1826). */
+  protected readonly intervalBadge = intervalBadge;
 
-  /** Currently selected chart interval (D/W/M). Controls which interval button appears active. */
-  selectedInterval = input.required<BarsInterval>();
+  /** The interval displayed as active (D/2D/W/M) — drives both the pill
+   *  highlight and the indicator-menu badge. The host passes the
+   *  layout-aware `ChartToolbarStateService.activeInterval` so the pills
+   *  follow the rendered chart (single) / last-clicked cell (triple). */
+  activeInterval = input.required<FlexChartInterval>();
   /** Currently selected time-range preset. Controls which range button appears active. */
   selectedRange = input.required<ChartRange>();
   /** Whether the Syncfusion zoom/pan toolbar is currently visible. */
   showZoomToolbar = input.required<boolean>();
-  /** Interval of the chart whose indicator menu badge is highlighted as active. */
-  activeChartInterval = input.required<BarsInterval>();
   /** Current chart layout mode — controls visibility of the layout toggle button icon. */
   layout = input.required<ChartLayout>();
   /** Whether the view is currently in fullscreen mode. */
@@ -58,8 +64,8 @@ export class ChartToolbarComponent {
     return v === 'both' ? 'Both' : v === 'suppressed' ? 'Supp' : 'Emit';
   }
 
-  /** Emits the chosen interval when the user clicks a D/W/M button. */
-  intervalChange = output<BarsInterval>();
+  /** Emits the chosen interval when the user clicks a D/2D/W/M button. */
+  intervalChange = output<FlexChartInterval>();
   /** Emits the chosen range preset when the user clicks a range button. */
   rangeChange = output<ChartRange>();
   /** Emits when the user clicks the zoom/pan toolbar toggle button. */

@@ -2,10 +2,9 @@
   <div class="signal-detail">
     @if (showToolbar()) {
     <app-chart-toolbar
-      [selectedInterval]="selectedInterval()"
+      [activeInterval]="activeInterval()"
       [selectedRange]="activeRange()"
       [showZoomToolbar]="showZoomToolbar()"
-      [activeChartInterval]="activeChartInterval()"
       [layout]="uiStateService.chartLayout()"
       [fullscreen]="uiStateService.fullscreen()"
       [logScale]="logScale()"

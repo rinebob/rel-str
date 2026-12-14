@@ -8,10 +8,9 @@
     </div>
     <app-chart-toolbar
       class="page-toolbar"
-      [selectedInterval]="toolbarState.selectedInterval()"
+      [activeInterval]="toolbarState.activeInterval()"
       [selectedRange]="toolbarState.activeRange()"
       [showZoomToolbar]="toolbarState.showZoomToolbar()"
-      [activeChartInterval]="toolbarState.activeChartInterval()"
       [layout]="uiStateService.chartLayout()"
       [fullscreen]="uiStateService.fullscreen()"
       [logScale]="toolbarState.logScale()"

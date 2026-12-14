@@ -58,10 +58,9 @@ class MockSignalDetailComponent {
  *  bindings, not the chrome. */
 @Component({ selector: 'app-chart-toolbar', standalone: true, template: '' })
 class MockChartToolbarComponent {
-  @Input() selectedInterval: unknown;
+  @Input() activeInterval: unknown;
   @Input() selectedRange: unknown;
   @Input() showZoomToolbar = false;
-  @Input() activeChartInterval: unknown;
   @Input() layout: unknown;
   @Input() fullscreen = false;
   @Input() logScale = true;
@@ -544,7 +543,7 @@ describe('SymbolReviewComponent', () => {
     // The service instance the page binds is the same one the embedded
     // signal-detail injects (page-scoped provider).
     const state = fixture.debugElement.injector.get(ChartToolbarStateService);
-    expect(tb!.selectedInterval).toBe(state.selectedInterval());
+    expect(tb!.activeInterval).toBe(state.activeInterval());
     expect(tb!.logScale).toBe(state.logScale());
     expect(tb!.zoneVisibility).toBe(state.zoneMarkerVisibility());
   });

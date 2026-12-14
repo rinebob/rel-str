@@ -3,7 +3,7 @@
   <app-indicator-menu
     [options]="indicatorOptions()"
     [selectedIds]="selectedIndicatorIds()"
-    [activeChartBadge]="activeChartInterval() === BarsInterval.WEEKLY ? 'W' : activeChartInterval() === BarsInterval.MONTHLY ? 'M' : 'D'"
+    [activeChartBadge]="intervalBadge(activeInterval())"
     (toggle)="indicatorToggle.emit($event)">
   </app-indicator-menu>
 
@@ -48,13 +48,15 @@
   <!-- Center: caller-projected content (e.g., symbol list actions). -->
   <ng-content select="[chartToolbarCenter]"></ng-content>
 
-  <!-- Right: D/W/M, range, layout, fullscreen -->
+  <!-- Right: D/2D/W/M, range, layout, fullscreen -->
   <span class="pill-group flat">
-    <button type="button" class="pill" [class.active]="selectedInterval() === BarsInterval.DAILY"
+    <button type="button" class="pill" [class.active]="activeInterval() === BarsInterval.DAILY"
       (click)="intervalChange.emit(BarsInterval.DAILY)">D</button>
-    <button type="button" class="pill" [class.active]="selectedInterval() === BarsInterval.WEEKLY"
+    <button type="button" class="pill" [class.active]="activeInterval() === 'TWO_DAY'"
+      (click)="intervalChange.emit('TWO_DAY')">2D</button>
+    <button type="button" class="pill" [class.active]="activeInterval() === BarsInterval.WEEKLY"
       (click)="intervalChange.emit(BarsInterval.WEEKLY)">W</button>
-    <button type="button" class="pill" [class.active]="selectedInterval() === BarsInterval.MONTHLY"
+    <button type="button" class="pill" [class.active]="activeInterval() === BarsInterval.MONTHLY"
       (click)="intervalChange.emit(BarsInterval.MONTHLY)">M</button>
   </span>
   <span class="pill-group flat">

@@ -4,7 +4,7 @@
  * Detail panel for the review interface.
  *
  * Supports two chart layouts:
- * - Single: one D/W/M chart controlled by `selectedInterval`.
+ * - Single: one D/2D/W/M chart controlled by `selectedInterval`.
  * - Triple: D/W/M charts stacked, with a shared crosshair for visual alignment.
  *
  * HTF-derived indicators (weekly zone windows on daily, monthly zone windows on weekly,
@@ -53,6 +53,7 @@ import {
   ST_IV30_OVERLAY_INDICATOR,
 } from '../../utils/chart-indicators';
 import type { DotDisposition } from '../../utils/chart-indicators';
+import { aggregateDailyPriceBarsToTwoDay } from '../../../shared/components/flex-chart/two-day-bars';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { IvSeriesStore } from '../../stores/iv-series.store';
 import { SymbolHistoryStore } from '../../stores/symbol-history.store';
@@ -66,6 +67,8 @@ const WEEKS_PER_YEAR = 52;           /** Calendar weeks per year. */
 const MONTHS_PER_YEAR = 12;          /** Calendar months per year. */
 const TRADING_DAYS_PER_MONTH = 21;   /** ~21 trading sessions per calendar month. */
 const WEEKS_PER_MONTH = 4.33;        /** Average calendar weeks per month (52/12). */
+const TWO_DAY_BARS_PER_YEAR = 126;   /** ~126 2-trading-day pairs per calendar year (#1826). */
+const TWO_DAY_BARS_PER_MONTH = 10.5; /** ~10.5 2-trading-day pairs per calendar month (#1826). */
 const ALL_BARS_MAX = 99999;          /** Sentinel passed to visibleBars to show all available bars. */
 
 @Component({
@@ -85,14 +88,16 @@ export class SignalDetailComponent {
    *  Numeric members ('25'|'50'|'100') are literal bar counts on every interval;
    *  calendar presets multiply calendar units by the average bars-per-period.
    */
-  private static rangeBarsFor(interval: BarsInterval, range: ChartRange): number {
+  private static rangeBarsFor(interval: FlexChartInterval, range: ChartRange): number {
     const literalBars = Number(range);
     if (!Number.isNaN(literalBars)) return literalBars;
 
-    const barsPerYear = interval === BarsInterval.WEEKLY ? WEEKS_PER_YEAR
+    const barsPerYear = interval === 'TWO_DAY' ? TWO_DAY_BARS_PER_YEAR
+      : interval === BarsInterval.WEEKLY ? WEEKS_PER_YEAR
       : interval === BarsInterval.MONTHLY ? MONTHS_PER_YEAR
       : TRADING_DAYS_PER_YEAR;
-    const barsPerMonth = interval === BarsInterval.WEEKLY ? WEEKS_PER_MONTH
+    const barsPerMonth = interval === 'TWO_DAY' ? TWO_DAY_BARS_PER_MONTH
+      : interval === BarsInterval.WEEKLY ? WEEKS_PER_MONTH
       : interval === BarsInterval.MONTHLY ? 1
       : TRADING_DAYS_PER_MONTH;
 
@@ -140,7 +145,7 @@ export class SignalDetailComponent {
    *  control dependency tracking — no hidden signal reads inside this function.
    */
   private static tripleChartConfig(
-    interval: BarsInterval,
+    interval: FlexChartInterval,
     indicators: IndicatorConfig[],
     rangeBars: number,
     showZoomToolbar: boolean,
@@ -343,6 +348,7 @@ export class SignalDetailComponent {
   readonly activeRange = this.toolbarState.activeRange;
   readonly showZoomToolbar = this.toolbarState.showZoomToolbar;
   readonly activeChartInterval = this.toolbarState.activeChartInterval;
+  readonly activeInterval = this.toolbarState.activeInterval;
   readonly logScale = this.toolbarState.logScale;
   private readonly selectedIdsByInterval = this.toolbarState.selectedIdsByInterval;
   private readonly indicatorScope = this.toolbarState.indicatorScope;
@@ -387,11 +393,17 @@ export class SignalDetailComponent {
 
   /** Dataset for the single-chart view — switches between daily/weekly/monthly bars
    *  as `selectedInterval` changes. Not used in triple mode (each chart has its own input).
-   */
+   *  'TWO_DAY' folds the FULL loaded daily series via the shared fold (#1826) —
+   *  never a viewport slice — and stamps 'TWO_DAY' so payloads carry the real
+   *  interval. */
   activeChartData = computed<ChartDataset | null>(() => {
     const interval = this.selectedInterval();
     if (interval === BarsInterval.WEEKLY) return this.chartDataWeekly();
     if (interval === BarsInterval.MONTHLY) return this.chartDataMonthly();
+    if (interval === 'TWO_DAY') {
+      const daily = this.chartData();
+      return daily ? { ...daily, interval: 'TWO_DAY', bars: aggregateDailyPriceBarsToTwoDay(daily.bars) } : null;
+    }
     return this.chartData();
   });
 
@@ -404,7 +416,9 @@ export class SignalDetailComponent {
       ? this.dailyIndicators()
       : interval === BarsInterval.WEEKLY
         ? this.weeklyIndicators()
-        : this.monthlyIndicators();
+        : interval === 'TWO_DAY'
+          ? this.twoDayIndicators()
+          : this.monthlyIndicators();
     return {
       ...SignalDetailComponent.tripleChartConfig(
         interval, indicators, this.rangeBars(), this.showZoomToolbar(), this.logScale(),
@@ -569,6 +583,19 @@ export class SignalDetailComponent {
         : undefined,
     });
   });
+
+  /** #1826 — 2D indicator configs: the base ST set only. The callable
+   *  response carries no 2D interval data and the menu offers no extras on
+   *  TWO_DAY (dot joins land in #1827), so no response/bars args — the
+   *  injector legs short-circuit on undefined. */
+  private twoDayIndicators = computed<IndicatorConfig[]>(() =>
+    SignalDetailComponent.baseIndicatorsFor(
+      ChartIntervalKey.TWO_DAY,
+      this.selectedIdsByInterval()[ChartIntervalKey.TWO_DAY],
+      undefined,
+      undefined,
+    )
+  );
 
   /** Monthly chart indicator configs — base only, no HTF extras (monthly is the highest timeframe). */
   private monthlyIndicators = computed<IndicatorConfig[]>(() =>

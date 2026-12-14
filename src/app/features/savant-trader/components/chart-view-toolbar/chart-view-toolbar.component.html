@@ -22,7 +22,7 @@
   <app-indicator-menu
     [options]="toolbarState.activeChartIndicatorOptions()"
     [selectedIds]="toolbarState.activeSelectedIndicatorIds()"
-    [activeChartBadge]="toolbarState.activeChartInterval() === BarsInterval.WEEKLY ? 'W' : toolbarState.activeChartInterval() === BarsInterval.MONTHLY ? 'M' : 'D'"
+    [activeChartBadge]="intervalBadge(toolbarState.activeInterval())"
     (toggle)="toolbarState.applyIndicatorToggle($event)">
   </app-indicator-menu>
 
@@ -74,11 +74,13 @@
     }
 
     <span class="pill-group flat">
-      <button type="button" class="pill" [class.active]="toolbarState.selectedInterval() === BarsInterval.DAILY"
+      <button type="button" class="pill" [class.active]="toolbarState.activeInterval() === BarsInterval.DAILY"
         (click)="toolbarState.setInterval(BarsInterval.DAILY)">D</button>
-      <button type="button" class="pill" [class.active]="toolbarState.selectedInterval() === BarsInterval.WEEKLY"
+      <button type="button" class="pill" [class.active]="toolbarState.activeInterval() === 'TWO_DAY'"
+        (click)="toolbarState.setInterval('TWO_DAY')">2D</button>
+      <button type="button" class="pill" [class.active]="toolbarState.activeInterval() === BarsInterval.WEEKLY"
         (click)="toolbarState.setInterval(BarsInterval.WEEKLY)">W</button>
-      <button type="button" class="pill" [class.active]="toolbarState.selectedInterval() === BarsInterval.MONTHLY"
+      <button type="button" class="pill" [class.active]="toolbarState.activeInterval() === BarsInterval.MONTHLY"
         (click)="toolbarState.setInterval(BarsInterval.MONTHLY)">M</button>
     </span>
     <span class="pill-group flat">

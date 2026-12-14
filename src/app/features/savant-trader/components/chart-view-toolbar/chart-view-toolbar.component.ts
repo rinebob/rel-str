@@ -21,6 +21,7 @@ import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-a
 import { isScanSource, type SymbolListFilter } from '../../common/constants';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import { ZONE_MARKER_VISIBILITIES, type ZoneMarkerVisibility } from '../../utils/chart-indicators';
+import { intervalBadge } from '../../utils/chart-indicators/base-indicators';
 
 const LIST_SENTINEL: RhSelectOption<SymbolListFilter>[] = [
   { value: 'ALL', label: 'All' }];
@@ -55,6 +56,9 @@ export class ChartViewToolbarComponent {
    *  out of the indicator-menu dropdown, QA #1770). The shared const
    *  keeps the row in step with the `markerVisibility` param def. */
   readonly zoneVisibilityOptions = ZONE_MARKER_VISIBILITIES;
+  /** Badge text for the active chart interval — shared helper so both
+   *  toolbars render identical badges (#1826). */
+  protected readonly intervalBadge = intervalBadge;
   zoneVisibilityLabel(v: ZoneMarkerVisibility): string {
     return v === 'both' ? 'Both' : v === 'suppressed' ? 'Supp' : 'Emit';
   }

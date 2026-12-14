@@ -232,6 +232,24 @@ describe('ChartViewToolbarComponent', () => {
     expect(pill('W')?.classList.contains('active')).toBe(true);
   });
 
+  it('the 2D pill selects TWO_DAY through the service and lights while active (#1826)', () => {
+    const btn = pill('2D');
+    expect(btn).not.toBeNull();
+    btn!.click();
+    fixture.detectChanges();
+    expect(toolbarState.selectedInterval()).toBe('TWO_DAY');
+    expect(toolbarState.activeChartInterval()).toBe('TWO_DAY');
+    expect(pill('2D')?.classList.contains('active')).toBe(true);
+    expect(pill('D')?.classList.contains('active')).toBe(false);
+  });
+
+  it('the indicator-menu badge reads 2D while the active chart is TWO_DAY (#1826)', () => {
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+    const menu = fixture.debugElement.query(By.directive(IndicatorMenuComponent));
+    expect(menu.componentInstance.activeChartBadge()).toBe('2D');
+  });
+
   it('indicator menu toggles apply through the service', () => {
     const spy = jest.spyOn(toolbarState, 'applyIndicatorToggle');
     const menu = fixture.debugElement.query(By.directive(IndicatorMenuComponent));

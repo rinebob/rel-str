@@ -5,7 +5,7 @@ import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ChartToolbarComponent } from './chart-toolbar.component';
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { ChartLayout } from '../../../../core/services/ui-state.service';
-import type { ChartRange } from '../../../shared/components/flex-chart/flex-chart.types';
+import type { ChartRange, FlexChartInterval } from '../../../shared/components/flex-chart/flex-chart.types';
 
 describe('ChartToolbarComponent', () => {
   let fixture: ComponentFixture<ChartToolbarComponent>;
@@ -20,10 +20,9 @@ describe('ChartToolbarComponent', () => {
     fixture = TestBed.createComponent(ChartToolbarComponent);
     component = fixture.componentRef.instance;
 
-    fixture.componentRef.setInput('selectedInterval', BarsInterval.DAILY);
+    fixture.componentRef.setInput('activeInterval', BarsInterval.DAILY);
     fixture.componentRef.setInput('selectedRange', '50');
     fixture.componentRef.setInput('showZoomToolbar', false);
-    fixture.componentRef.setInput('activeChartInterval', BarsInterval.DAILY);
     fixture.componentRef.setInput('layout', ChartLayout.SINGLE);
     fixture.componentRef.setInput('fullscreen', false);
     fixture.componentRef.setInput('logScale', true);
@@ -56,6 +55,38 @@ describe('ChartToolbarComponent', () => {
     const btn = fixture.debugElement.query(By.css('.log-scale-pill'));
     btn.nativeElement.click();
     expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('interval pill group renders D 2D W M in ascending-duration order (#1826)', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const group = root.querySelectorAll('.pill-group.flat')[0];
+    const labels = Array.from(group.querySelectorAll<HTMLButtonElement>('.pill'))
+      .map((b) => b.textContent?.trim());
+    expect(labels).toEqual(['D', '2D', 'W', 'M']);
+  });
+
+  it('clicking 2D emits intervalChange with TWO_DAY; the pill follows the activeInterval input (#1826)', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const group = root.querySelectorAll('.pill-group.flat')[0];
+    const pills = Array.from(group.querySelectorAll<HTMLButtonElement>('.pill'));
+    const twoDay = pills.find((b) => b.textContent?.trim() === '2D')!;
+
+    const emitted: FlexChartInterval[] = [];
+    component.intervalChange.subscribe((v) => emitted.push(v));
+    twoDay.click();
+    expect(emitted).toEqual(['TWO_DAY']);
+
+    fixture.componentRef.setInput('activeInterval', 'TWO_DAY');
+    fixture.detectChanges();
+    expect(twoDay.classList.contains('active')).toBe(true);
+  });
+
+  it('the indicator-menu badge reads 2D while the active chart is TWO_DAY (#1826)', () => {
+    fixture.componentRef.setInput('activeInterval', 'TWO_DAY');
+    fixture.detectChanges();
+    const badge = fixture.debugElement.query(By.css('app-indicator-menu'))
+      .componentInstance.activeChartBadge();
+    expect(badge).toBe('2D');
   });
 
   it('range pill group renders exactly 25 50 100 6M 1Y 5Y All — Recent is gone', () => {
