@@ -1,4 +1,5 @@
 import { BarsInterval } from '../../core/models/partner.types';
+import type { FlexChartInterval } from '../shared/components/flex-chart/flex-chart.types';
 
 export interface HeatmapChartQuery {
   baseline: string;
@@ -25,7 +26,10 @@ export interface HeatmapChartViewModel {
 export interface ChartDataset {
   baseline: string;
   symbol: string;
-  interval: BarsInterval;
+  /** D/W/M store datasets plus 'TWO_DAY' — signal-detail's single-mode 2D
+   *  chart folds the daily dataset client-side and stamps it honestly so
+   *  chart payloads carry the real interval (#1826). */
+  interval: FlexChartInterval;
   bars: PriceBar[];
   dateRange: { from: string; to: string };
 }

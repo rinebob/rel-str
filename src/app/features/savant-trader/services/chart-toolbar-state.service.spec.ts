@@ -91,6 +91,61 @@ describe('ChartToolbarStateService', () => {
       expect(service.selectedInterval()).toBe(BarsInterval.WEEKLY);
       expect(service.activeChartInterval()).toBe(BarsInterval.WEEKLY);
     });
+
+    it('#1826 — TWO_DAY flows through: both signals take the client-folded key', () => {
+      service.setInterval('TWO_DAY');
+      expect(service.selectedInterval()).toBe('TWO_DAY');
+      expect(service.activeChartInterval()).toBe('TWO_DAY');
+    });
+  });
+
+  describe('TWO_DAY (#1826)', () => {
+    it('single mode: scope is [TWO_DAY] and range writes land in the TWO_DAY slot', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      service.setInterval('TWO_DAY');
+      service.setRange('100');
+      expect(service.indicatorScope()).toEqual([ChartIntervalKey.TWO_DAY]);
+      expect(service.rangesByInterval()[ChartIntervalKey.TWO_DAY]).toBe('100');
+      expect(service.activeRange()).toBe('100');
+    });
+
+    it('menu offers only the base 4 on 2D — dots/HTF/opt-ins wait for #1827', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      service.setInterval('TWO_DAY');
+      const ids = service.activeChartIndicatorOptions().map((o) => o.id);
+      expect(ids).toEqual([
+        StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
+      ]);
+      expect(ids).not.toContain(ST_SIGNAL_DOTS_INDICATOR.id);
+    });
+
+    it('an indicator toggled on 2D stays off the other intervals', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      service.setInterval('TWO_DAY');
+      service.applyIndicatorToggle([StIndicator.ZONE]);
+      const sel = service.selectedIdsByInterval();
+      expect(sel[ChartIntervalKey.TWO_DAY].has(StIndicator.ZONE)).toBe(false);
+      expect(sel[ChartIntervalKey.DAILY].has(StIndicator.ZONE)).toBe(true);
+    });
+
+    it('clicking 2D in TRIPLE switches to SINGLE — 2D has no triple cell (#1826)', () => {
+      mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+      service.setInterval('TWO_DAY');
+      expect(mockUiState.chartLayout()).toBe(ChartLayout.SINGLE);
+      expect(service.activeChartInterval()).toBe('TWO_DAY');
+    });
+
+    it('clicking a cell-mapped interval in TRIPLE keeps TRIPLE — pills act as cell selects', () => {
+      mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+      service.setInterval(BarsInterval.WEEKLY);
+      expect(mockUiState.chartLayout()).toBe(ChartLayout.TRIPLE);
+    });
+
+    it('clicking 2D while already SINGLE stays SINGLE — no accidental flip', () => {
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      service.setInterval('TWO_DAY');
+      expect(mockUiState.chartLayout()).toBe(ChartLayout.SINGLE);
+    });
   });
 
   describe('setActiveChart', () => {
@@ -98,6 +153,35 @@ describe('ChartToolbarStateService', () => {
       service.setActiveChart(BarsInterval.MONTHLY);
       expect(service.activeChartInterval()).toBe(BarsInterval.MONTHLY);
       expect(service.selectedInterval()).toBe(BarsInterval.DAILY);
+    });
+  });
+
+  describe('activeInterval — the pill/badge display key (#1826 QA)', () => {
+    it('triple mode: a cell click moves the interval the pills highlight', () => {
+      mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+      service.setActiveChart(BarsInterval.WEEKLY);
+      expect(service.activeInterval()).toBe(BarsInterval.WEEKLY);
+      service.setActiveChart(BarsInterval.MONTHLY);
+      expect(service.activeInterval()).toBe(BarsInterval.MONTHLY);
+    });
+
+    it('single mode: the pills follow the rendered chart even after a diverged cell click', () => {
+      // Cell-click M in triple (selectedInterval stays DAILY), toggle to
+      // single — the D chart renders, so the D pill must be the active one.
+      mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+      service.setActiveChart(BarsInterval.MONTHLY);
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      expect(service.activeInterval()).toBe(BarsInterval.DAILY);
+      // ...and the menu scopes to the rendered chart too, not the stale cell.
+      expect(service.indicatorScope()).toEqual([ChartIntervalKey.DAILY]);
+    });
+
+    it('triple→single→triple keeps single-mode memory intact', () => {
+      service.setInterval(BarsInterval.WEEKLY); // W becomes the single-mode pick
+      mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+      service.setActiveChart(BarsInterval.MONTHLY);
+      mockUiState.chartLayout.set(ChartLayout.SINGLE);
+      expect(service.activeInterval()).toBe(BarsInterval.WEEKLY);
     });
   });
 
@@ -186,7 +270,7 @@ describe('ChartToolbarStateService', () => {
 
     it('is only the active interval in single layout', () => {
       mockUiState.chartLayout.set(ChartLayout.SINGLE);
-      service.setActiveChart(BarsInterval.WEEKLY);
+      service.setInterval(BarsInterval.WEEKLY);
       expect(service.indicatorScope()).toEqual([ChartIntervalKey.WEEKLY]);
     });
   });
@@ -203,7 +287,7 @@ describe('ChartToolbarStateService', () => {
 
     it('does not touch intervals outside the scope (single layout)', () => {
       mockUiState.chartLayout.set(ChartLayout.SINGLE);
-      service.setActiveChart(BarsInterval.DAILY);
+      service.setInterval(BarsInterval.DAILY);
       service.applyIndicatorToggle([StIndicator.ZONE]);
       const sel = service.selectedIdsByInterval();
       expect(sel[ChartIntervalKey.DAILY].has(StIndicator.ZONE)).toBe(false);
@@ -242,7 +326,7 @@ describe('ChartToolbarStateService', () => {
     it('reports an id checked only when on in ALL in-scope intervals that support it', () => {
       // Turn ZONE off on daily only by narrowing scope first.
       mockUiState.chartLayout.set(ChartLayout.SINGLE);
-      service.setActiveChart(BarsInterval.DAILY);
+      service.setInterval(BarsInterval.DAILY);
       service.applyIndicatorToggle([StIndicator.ZONE]);
       mockUiState.chartLayout.set(ChartLayout.TRIPLE);
 
@@ -253,7 +337,7 @@ describe('ChartToolbarStateService', () => {
     it('excludes ids unsupported by every in-scope interval', () => {
       // Monthly-only scope can't surface signal dots (not in monthly's list).
       mockUiState.chartLayout.set(ChartLayout.SINGLE);
-      service.setActiveChart(BarsInterval.MONTHLY);
+      service.setInterval(BarsInterval.MONTHLY);
       expect(service.activeSelectedIndicatorIds().has(ST_SIGNAL_DOTS_INDICATOR.id)).toBe(false);
     });
   });

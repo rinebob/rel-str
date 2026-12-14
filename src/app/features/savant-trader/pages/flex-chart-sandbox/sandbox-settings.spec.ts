@@ -114,6 +114,15 @@ describe('loadSandboxSettings — field validation', () => {
     expect(loadSandboxSettings(blank, OPTIONS).symbol).toBe(defaultSandboxSettings().symbol);
   });
 
+  it('#1826 — every persisted ChartIntervalKey survives the widened union (2D included)', () => {
+    // Iterates the live enum so a future interval addition self-extends
+    // the pin: whatever was storable must load back unchanged.
+    for (const iv of Object.values(ChartIntervalKey)) {
+      const raw = JSON.stringify({ ...defaultSandboxSettings(), interval: iv });
+      expect(loadSandboxSettings(raw, OPTIONS).interval).toBe(iv);
+    }
+  });
+
   it.each([
     ['interval', 'yearly'],
     ['dataMode', 'pretend'],

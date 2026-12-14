@@ -19,7 +19,7 @@ import { Injectable, inject, signal, computed } from '@angular/core';
 
 import { BarsInterval } from '../../../core/models/partner.types';
 import { UiStateService, ChartLayout } from '../../../core/services/ui-state.service';
-import type { IndicatorOption, ChartRange } from '../../shared/components/flex-chart/flex-chart.types';
+import type { FlexChartInterval, IndicatorOption, ChartRange } from '../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey, StIndicator } from '../../shared/components/flex-chart/flex-chart.types';
 import { chartIntervalKey } from '../utils/chart-indicators';
 import { ST_INDICATOR_OPTIONS } from '../../shared/components/flex-chart/indicators/indicator-registry';
@@ -75,8 +75,7 @@ export const INDICATOR_MENU_BY_INTERVAL: Record<ChartIntervalKey, string[]> = {
   [ChartIntervalKey.MONTHLY]: [
     StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
   ],
-  // Not selectable here yet (the interval switch is BarsInterval D/W/M
-  // until #1826 wires 2D) — present to keep the Record exhaustive.
+  // Base ST set only — dots/extras land when #1827 wires the 2D data path.
   [ChartIntervalKey.TWO_DAY]: [
     StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
   ],
@@ -102,8 +101,9 @@ function defaultSelection(key: ChartIntervalKey): Set<string> {
 export class ChartToolbarStateService {
   private readonly uiStateService = inject(UiStateService);
 
-  /** The interval currently rendered in single-chart mode. */
-  readonly selectedInterval = signal<BarsInterval>(BarsInterval.DAILY);
+  /** The interval currently rendered in single-chart mode — D/W/M plus
+   *  'TWO_DAY', the client-folded interval (#1826). */
+  readonly selectedInterval = signal<FlexChartInterval>(BarsInterval.DAILY);
   /** Selected time-range preset PER CHART — keyed by ChartIntervalKey,
    *  same pattern as `selectedIdsByInterval`. Each chart owns its range;
    *  `setRange` writes the active chart only. Defaults: '50' on every
@@ -112,30 +112,33 @@ export class ChartToolbarStateService {
     [ChartIntervalKey.DAILY]:   '50',
     [ChartIntervalKey.WEEKLY]:  '50',
     [ChartIntervalKey.MONTHLY]: '50',
-    // Not selectable until #1826 wires the prod picker — present to keep
-    // the Record exhaustive.
     [ChartIntervalKey.TWO_DAY]: '50',
   });
+  /** The interval the toolbar displays as active — `selectedInterval` in
+   *  single mode (the rendered chart), `activeChartInterval` in triple
+   *  (the last-clicked cell). The pill highlight, menu badge, range
+   *  target, and single-mode indicator scope all read this so every
+   *  display follows the chart the user actually has in front of them. */
+  readonly activeInterval = computed(() =>
+    this.uiStateService.chartLayout() === ChartLayout.SINGLE
+      ? this.selectedInterval()
+      : this.activeChartInterval(),
+  );
   /** The interval key the range pills display/affect. Single mode renders
    *  `selectedInterval`; triple mode renders all three, and the active chart
    *  is the last-clicked cell — `activeChartInterval`. `activeChartInterval`
    *  alone can't key both layouts: a triple-mode cell click moves it without
    *  touching `selectedInterval`, so after a triple→single toggle the pills
    *  would write a chart that isn't on screen. */
-  private readonly activeRangeKey = computed(() =>
-    chartIntervalKey(
-      this.uiStateService.chartLayout() === ChartLayout.SINGLE
-        ? this.selectedInterval()
-        : this.activeChartInterval(),
-    ),
-  );
+  private readonly activeRangeKey = computed(() => chartIntervalKey(this.activeInterval()));
   /** The range the pills display/affect — the active chart's selection. */
   readonly activeRange = computed(() => this.rangesByInterval()[this.activeRangeKey()]);
   /** Whether the Syncfusion zoom/pan toolbar is visible on all charts. */
   readonly showZoomToolbar = signal(false);
-  /** The chart interval whose indicator-menu badge reads 'active' — tracks
-   *  `selectedInterval` in single mode, last-clicked chart in triple. */
-  readonly activeChartInterval = signal<BarsInterval>(BarsInterval.DAILY);
+  /** The last-clicked triple cell's interval (also set by every pill
+   *  click). In triple mode it IS the active interval; in single mode
+   *  `activeInterval` reads `selectedInterval` instead. */
+  readonly activeChartInterval = signal<FlexChartInterval>(BarsInterval.DAILY);
   /** Price-axis scale mode shared across all charts — defaults to log. */
   readonly logScale = signal(true);
 
@@ -164,7 +167,7 @@ export class ChartToolbarStateService {
     if (this.uiStateService.chartLayout() === ChartLayout.TRIPLE) {
       return [ChartIntervalKey.DAILY, ChartIntervalKey.WEEKLY, ChartIntervalKey.MONTHLY];
     }
-    return [chartIntervalKey(this.activeChartInterval())];
+    return [chartIntervalKey(this.activeInterval())];
   });
 
   /** Indicator options visible in the menu — union of all in-scope intervals. */
@@ -188,15 +191,21 @@ export class ChartToolbarStateService {
     );
   });
 
-  /** D/W/M pill click — updates both `selectedInterval` (single-mode data)
-   *  and `activeChartInterval` (toolbar badge). */
-  setInterval(interval: BarsInterval): void {
+  /** Interval pill click (D/W/M/2D) — updates both `selectedInterval`
+   *  (single-mode data) and `activeChartInterval` (toolbar badge).
+   *  'TWO_DAY' has no triple-mode cell, so in TRIPLE it also flips the
+   *  layout to SINGLE — the click must actually show what the user picked
+   *  (#1826). D/W/M keep cell-select semantics in triple. */
+  setInterval(interval: FlexChartInterval): void {
     this.selectedInterval.set(interval);
     this.activeChartInterval.set(interval);
+    if (interval === 'TWO_DAY' && this.uiStateService.chartLayout() === ChartLayout.TRIPLE) {
+      this.uiStateService.chartLayout.set(ChartLayout.SINGLE);
+    }
   }
 
   /** Triple-mode chart-cell click — moves the badge only. */
-  setActiveChart(interval: BarsInterval): void {
+  setActiveChart(interval: FlexChartInterval): void {
     this.activeChartInterval.set(interval);
   }
 

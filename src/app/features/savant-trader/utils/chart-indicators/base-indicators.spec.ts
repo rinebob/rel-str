@@ -1,8 +1,11 @@
+import { BarsInterval } from '../../../../core/models/partner.types';
+import type { FlexChartInterval } from '../../../shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey, StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import {
   addChartExtras,
   buildBaseIndicators,
   buildConfigForId,
+  chartIntervalKey,
 } from './base-indicators';
 import type { ChartScatterPoint } from './base-indicators';
 import {
@@ -20,6 +23,17 @@ import {
   ST_UPTICK_DOT_COLORS,
 } from '@flex-chart/indicator-visuals';
 import { buildDefaultConfig } from '../../../shared/components/flex-chart/indicators/indicator-registry';
+
+describe('chartIntervalKey — prod interval key mapping (#1826)', () => {
+  it.each<[FlexChartInterval, ChartIntervalKey]>([
+    [BarsInterval.DAILY, ChartIntervalKey.DAILY],
+    [BarsInterval.WEEKLY, ChartIntervalKey.WEEKLY],
+    [BarsInterval.MONTHLY, ChartIntervalKey.MONTHLY],
+    ['TWO_DAY', ChartIntervalKey.TWO_DAY],
+  ])('maps %s → %s', (interval, expected) => {
+    expect(chartIntervalKey(interval)).toBe(expected);
+  });
+});
 
 describe('base-indicators — ST Anchored VWAP is opt-in only', () => {
   it.each([ChartIntervalKey.DAILY, ChartIntervalKey.WEEKLY, ChartIntervalKey.MONTHLY])(

@@ -5,7 +5,7 @@
  * and quick-charts panels, plus the helpers that attach HTF zone windows,
  * signal dots, and ST Trend Rider dots to an existing indicator list.
  */
-import type { IndicatorConfig, IndicatorOption } from '../../../../features/shared/components/flex-chart/flex-chart.types';
+import type { FlexChartInterval, IndicatorConfig, IndicatorOption } from '../../../../features/shared/components/flex-chart/flex-chart.types';
 import { ChartIntervalKey, StIndicator } from '../../../../features/shared/components/flex-chart/flex-chart.types';
 import { buildIvOverlayConfig } from './iv-overlay';
 import type { EarningsMarkerInput } from '../../../../features/shared/components/flex-chart/indicators/earnings-markers.indicator';
@@ -46,16 +46,29 @@ export function zoneMarkerSets(vis: ZoneMarkerVisibility): { emitted: boolean; s
   return { emitted: vis !== 'suppressed', suppressed: vis !== 'emitted' };
 }
 
-/** Maps a `BarsInterval` to its corresponding `ChartIntervalKey` enum value —
- *  used wherever the two enums must be bridged (config building, indicator
- *  scope lookups). BarsInterval is D/W/M-only here; anything else falls
- *  through to DAILY. */
-export function chartIntervalKey(interval: BarsInterval): ChartIntervalKey {
-  return interval === BarsInterval.WEEKLY
-    ? ChartIntervalKey.WEEKLY
-    : interval === BarsInterval.MONTHLY
-      ? ChartIntervalKey.MONTHLY
-      : ChartIntervalKey.DAILY;
+/** Maps a prod chart interval (`FlexChartInterval` — D/W/M plus the
+ *  client-folded 'TWO_DAY', #1826) to its `ChartIntervalKey` — used wherever
+ *  the two keys must be bridged (config building, indicator scope lookups). */
+export function chartIntervalKey(interval: FlexChartInterval): ChartIntervalKey {
+  return interval === 'TWO_DAY'
+    ? ChartIntervalKey.TWO_DAY
+    : interval === BarsInterval.WEEKLY
+      ? ChartIntervalKey.WEEKLY
+      : interval === BarsInterval.MONTHLY
+        ? ChartIntervalKey.MONTHLY
+        : ChartIntervalKey.DAILY;
+}
+
+/** Indicator-menu badge text for a prod chart interval — 'D'/'2D'/'W'/'M'.
+ *  Shared so both toolbar surfaces render identical badges (#1826). */
+export function intervalBadge(interval: FlexChartInterval): string {
+  return interval === 'TWO_DAY'
+    ? '2D'
+    : interval === BarsInterval.WEEKLY
+      ? 'W'
+      : interval === BarsInterval.MONTHLY
+        ? 'M'
+        : 'D';
 }
 
 // ---------------------------------------------------------------------------
@@ -67,9 +80,8 @@ const INDICATORS_BY_INTERVAL: Record<ChartIntervalKey, StIndicator[]> = {
   [ChartIntervalKey.DAILY]:   [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
   [ChartIntervalKey.WEEKLY]:  [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
   [ChartIntervalKey.MONTHLY]: [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
-  // Not yet selectable in prod — 2D is sandbox-only until #1826 wires the
-  // prod picker; the entry pre-stages the indicator list for Record
-  // exhaustiveness (#1820 contract promotion).
+  // Selectable in prod since #1826 — the base ST set only; dots/extras
+  // land when #1827 wires the 2D data path.
   [ChartIntervalKey.TWO_DAY]: [StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2],
 };
 
