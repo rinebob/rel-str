@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-14]
+
+### Added
+- [Gallery Order Ticket View] 743-1952_FE-IMPL-GALLERY-VIEW: session-scoped papered state (Thread #1935, Blueprint #1949) — `cardMintKey(card)` pure helper (`signalDedupeKey` of `occurrences[0]`, newest VISIBLE — same pick `paperCard` mints; null on zero-occurrence); `gallery-card` `papered` input → `paperDisabled` + `Already papered — cohort minted this session` tooltip (Trade/Reject unaffected); `gallery-group` `mintedKeys` input (mirrors `busyKeys` precedent); `gallery-view` binds `actions.mintedSignalIds()` on all three card sites (flat grid, group expando, actioned section); reload clears the set → re-click adopts via server dedupe → set repopulates → disables; 155/155 touched specs green
+- [Gallery Order Ticket View] 743-1952_DOCS-GALLERY-VIEW: Task #1952 docs — CODE-REVIEW (PASS — 3 axes; nit fixed in-gate: util header names `cardMintKey` + marks the deliberate `occurrences[0]` exception; LOW-1 head-shift mid-mint accepted by design — server dedupe is the floor), UAT (Complete, QA #1966 — S1–S8 green) + changelog
+
 ## [2026-12-13]
 
 ### Fixed
