@@ -2,9 +2,13 @@
 
 ## [2026-12-13]
 
+### Fixed
+- [Data Pipeline Maintenance] 1937-1955_BE-BUG-DATA-PIPELINE: `normalizeBar` zero-value guard — reject `c < 0.01` (was `c <= 0`) so SA `0.0001` placeholder bars can no longer merge into stored `symbol-data` docs; `ac` rescue (raw `c` preferred for intra-bar basis; `ac` used when `c` unpriceable — fixes `c ?? ac` shadowing a valid adjusted close; live XLK probe rescues 11 placeholder months to real prices); partial-placeholder `o/h/l` fields fall back to `c`; `sds_worker_bars_dropped`/`symbol_data_backfill_bars_dropped` warn logs distinguish placeholder-only upstream responses from real no-data; 19 absorbed placeholder bars purged from prod docs (ANAB/BKNG/CRWD/CVNA/FDX/KLAC)
+
 ### Added
 - [Gallery Order Ticket View] 743-1951_FE-IMPL-GALLERY-VIEW: `paperCard` rewired to the cohort mint (Thread #1935, Blueprint #1949) — SignalPick {symbol, signalType, signalBarDate} from `occurrences[0]` → `generatePaperSignalTrades$`; `liv_` stage/send path removed; session-scoped `mintedSignalIds` set fed by created/deduped (seed for #1952's Paper-disable); snackbars split backdated-fill vs same-day-staged, deduped → "already papered" adopt; guard spine preserved (run/card/rejected/busy + stale-snapshot equity recheck); `GALLERY_MANUAL_PAPER_ENABLED` → true — Paper button visible again (hidden since #762); +12 rewritten specs incl. pap_* non-sinking pin; 110/110 green
 - [Gallery Order Ticket View] 743-1951_DOCS-GALLERY-VIEW: Task #1951 docs — IMPL/TEST-FE (Complete), CODE-REVIEW (PASS — 3 axes; major fixed in-gate: mintedSignalIds comment overclaim; dead import/mock removed; F9 forwarded to #1952), UAT (Complete, QA #1956 — S1–S10 green) + changelog
+- [Data Pipeline Maintenance] 1937-1955_DOCS-DATA-PIPELINE: Task #1955 docs — CODE-REVIEW (PASS — 3 axes; 2 majors fixed in-gate: `c ?? ac` shadowing a valid adjusted close, finite `0.0001` o/h/l stored verbatim; rs-symbol-cache bypass → #1965), UAT (Complete, QA #1961 — S1–S4 + S6 green; S5 post-deploy deferred) + changelog
 
 ## [2026-12-12]
 
