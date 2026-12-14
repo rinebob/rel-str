@@ -10,6 +10,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, output } from '@angular/core';
 import { SignalTimeframe } from '../../common/constants';
 import { GalleryGroup } from '../../utils/gallery-cards.util';
+import { cardMintKey } from '../../utils/gallery-card-actions.util';
 import { GalleryCardAction, GalleryCardComponent } from '../gallery-card/gallery-card.component';
 
 @Component({
@@ -40,6 +41,12 @@ export class GalleryGroupComponent {
   /** Card keys with an action in flight — disables that card's buttons
    *  while the stage/send resolves (#755). */
   readonly busyKeys = input<ReadonlySet<string>>(new Set<string>());
+  /** Session-minted signal dedupe keys — a card whose mint key is in the
+   *  set renders Paper disabled (#1952). */
+  readonly mintedKeys = input<ReadonlySet<string>>(new Set<string>());
+  /** Card → the dedupe key its mint writes — exposed for the template's
+   *  per-card papered binding. */
+  protected readonly cardMintKey = cardMintKey;
   /** Card decision actions re-emitted for the page to dispatch. */
   readonly cardAction = output<GalleryCardAction>();
 

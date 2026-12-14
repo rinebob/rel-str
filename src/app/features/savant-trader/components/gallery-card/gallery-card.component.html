@@ -97,6 +97,7 @@
     @if (manualPaperEnabled) {
       <button class="action-btn action-paper"
               [disabled]="paperDisabled()"
+              [title]="papered() ? 'Already papered — cohort minted this session' : null"
               (click)="action.emit({ type: 'paper', card: card() })">
         Paper
       </button>

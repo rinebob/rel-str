@@ -49,6 +49,7 @@
               [card]="card"
               [actionsDisabled]="!actions.isActionableRun()"
               [actionBusy]="actions.busyCardKeys().has(card.key)"
+              [papered]="actions.mintedSignalIds().has(cardMintKey(card) ?? '')"
               (action)="onCardAction($event)" />
           }
         </div>
@@ -61,6 +62,7 @@
             [expanded]="expandedMap[group.key] ?? false"
             [actionsDisabled]="!actions.isActionableRun()"
             [busyKeys]="actions.busyCardKeys()"
+            [mintedKeys]="actions.mintedSignalIds()"
             (expandedChange)="facade.setGroupExpanded(group.key, $event)"
             (cardAction)="onCardAction($event)">
           </app-gallery-group>
@@ -85,6 +87,7 @@
                   [card]="card"
                   [actionsDisabled]="!actions.isActionableRun()"
                   [actionBusy]="actions.busyCardKeys().has(card.key)"
+                  [papered]="actions.mintedSignalIds().has(cardMintKey(card) ?? '')"
                   (action)="onCardAction($event)" />
               }
             </div>

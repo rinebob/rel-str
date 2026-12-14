@@ -30,6 +30,7 @@
           [card]="card"
           [actionsDisabled]="actionsDisabled()"
           [actionBusy]="busyKeys().has(card.key)"
+          [papered]="mintedKeys().has(cardMintKey(card) ?? '')"
           (action)="cardAction.emit($event)" />
       }
     </div>

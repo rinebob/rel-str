@@ -22,6 +22,7 @@ import { GalleryGroupComponent } from '../../components/gallery-group/gallery-gr
 import { GalleryCardAction, GalleryCardComponent } from '../../components/gallery-card/gallery-card.component';
 import { GalleryTicketDialogComponent, OptionTabSeed } from '../../components/gallery-ticket-dialog/gallery-ticket-dialog.component';
 import { GalleryCard } from '../../utils/gallery-cards.util';
+import { cardMintKey } from '../../utils/gallery-card-actions.util';
 import { scheduleIdle, cancelIdle } from '../../../shared/utils/schedule-idle.util';
 
 @Component({
@@ -34,6 +35,9 @@ import { scheduleIdle, cancelIdle } from '../../../shared/utils/schedule-idle.ut
 export class GalleryViewComponent implements OnInit {
   readonly facade = inject(GalleryFacade);
   readonly actions = inject(GalleryCardActionsService);
+  /** Card → mint dedupe key — the template's per-card papered binding
+   *  (#1952). */
+  protected readonly cardMintKey = cardMintKey;
   private readonly cardCharts = inject(GalleryCardChartStore);
   private readonly dialog = inject(DsDialogService);
 

@@ -116,6 +116,19 @@ describe('GalleryGroupComponent', () => {
     expect(text).toContain('↓ 1');
   });
 
+  it('forwards mintedKeys membership to each card — minted card Paper-disabled, others enabled (#1952)', () => {
+    fixture.componentRef.setInput('mintedKeys', new Set(['AAPL_RS_RISE_2026-08-25']));
+    fixture.detectChanges();
+
+    const cardEls = (fixture.nativeElement as HTMLElement).querySelectorAll('app-gallery-card');
+    const aaplPaper = cardEls[0].querySelector('.action-paper') as HTMLButtonElement;
+    const msftPaper = cardEls[1].querySelector('.action-paper') as HTMLButtonElement;
+    expect(aaplPaper.disabled).toBe(true);
+    expect(msftPaper.disabled).toBe(false);
+    // The disable is Paper-only — Trade stays live on the minted card.
+    expect((cardEls[0].querySelector('.action-trade') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('renders the card grid inside the panel', () => {
     const cardEls = (fixture.nativeElement as HTMLElement).querySelectorAll('app-gallery-card');
     expect(cardEls).toHaveLength(2);

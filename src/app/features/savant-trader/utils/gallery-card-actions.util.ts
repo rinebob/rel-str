@@ -7,12 +7,15 @@
  * The ticket/status half of the gallery card model, split from
  * gallery-cards.util so each file stays one concept: that file aggregates,
  * filters, and groups; this one answers "what is this card's lifecycle
- * status, which tickets status it, and what can the user do next."
+ * status, which tickets status it, what can the user do next, and which
+ * mint dedupe key identifies it" (`cardMintKey`, #1952).
  *
- * Every reader here takes the card's FULL occurrence set
+ * Every STATUS reader here takes the card's FULL occurrence set
  * (`allOccurrences`), never the timeframe-trimmed `occurrences` — a
  * decision or ticket on a leg the filter hides must still status,
- * timestamp, and match the card (#819 r2).
+ * timestamp, and match the card (#819 r2). `cardMintKey` is the deliberate
+ * exception: it reads `occurrences[0]` because the disable must track the
+ * signal the card displays — the same pick `paperCard` mints.
  */
 import {
   InstrumentType,
@@ -29,6 +32,7 @@ import {
   GalleryCard,
   GalleryCardStatus,
 } from './gallery-cards.util';
+import { signalDedupeKey } from '@paper-trading/ids';
 
 /**
  * Enrich filtered cards with action status (#755): the signal-staged ticket
@@ -151,6 +155,16 @@ function deriveCardStatus(
  *  Kept as a kill switch: set false to hide the button without touching
  *  the service. */
 export const GALLERY_MANUAL_PAPER_ENABLED = true;
+
+/** The dedupe key a cohort mint writes for this card — `signalDedupeKey`
+ *  of `occurrences[0]` (barDate-descending, timeframe-trimmed: the newest
+ *  VISIBLE signal, matching `paperCard`'s pick). Null on a zero-occurrence
+ *  card. Membership of this key in `mintedSignalIds` is the papered
+ *  disable (#1952). */
+export function cardMintKey(card: GalleryCard): string | null {
+  const occ = card.occurrences[0];
+  return occ ? signalDedupeKey(occ.symbol, occ.signalType, occ.barDate) : null;
+}
 
 const ACTIONED_STATUSES: ReadonlySet<GalleryCardStatus> = new Set(['settled', 'failed', 'rejected']);
 

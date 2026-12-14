@@ -65,6 +65,10 @@ export class GalleryCardComponent {
   /** When true, a Trade/Paper/Reject is in flight on this card — the
    *  buttons stay disabled until it resolves (no double-stage/send). */
   actionBusy = input(false, { transform: booleanAttribute });
+  /** This card's newest signal was paper-minted this session — Paper
+   *  alone disables (Trade/Reject stay live; #1952). Session-scoped:
+   *  a reload clears it and a re-click adopts via the callable's dedupe. */
+  papered = input(false, { transform: booleanAttribute });
 
   action = output<GalleryCardAction>();
 
@@ -107,7 +111,7 @@ export class GalleryCardComponent {
    *  diverges (#819 r2). Reached only when manualPaperEnabled renders
    *  the button. */
   readonly paperDisabled = computed(
-    () => this.actionsDisabled() || this.actionBusy() || !GALLERY_MANUAL_PAPER_ENABLED || !canTradeCard(this.card()),
+    () => this.actionsDisabled() || this.actionBusy() || this.papered() || !GALLERY_MANUAL_PAPER_ENABLED || !canTradeCard(this.card()),
   );
   readonly rejectDisabled = computed(
     () => this.actionsDisabled() || this.actionBusy() || !canRejectCard(this.card()),

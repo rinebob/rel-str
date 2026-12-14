@@ -99,6 +99,7 @@ describe('GalleryViewComponent', () => {
   let actionsMock: {
     isActionableRun: ReturnType<typeof signal<boolean>>;
     busyCardKeys: ReturnType<typeof signal<ReadonlySet<string>>>;
+    mintedSignalIds: ReturnType<typeof signal<ReadonlySet<string>>>;
     config: ReturnType<typeof signal<null>>;
     activeRunId: ReturnType<typeof signal<string | null>>;
     warmConfig: jest.Mock;
@@ -134,7 +135,7 @@ describe('GalleryViewComponent', () => {
       groups: signal<GalleryGroup[]>([]),
       ungrouped: signal(false),
       flatCards: signal<GalleryCard[]>([]),
-    actionedCards: signal<GalleryCard[]>([]),
+      actionedCards: signal<GalleryCard[]>([]),
       actionedGroups: signal<
         { status: GalleryCardStatus; label: string; cards: GalleryCard[] }[]
       >([]),
@@ -156,6 +157,7 @@ describe('GalleryViewComponent', () => {
     actionsMock = {
       isActionableRun: signal(true),
       busyCardKeys: signal<ReadonlySet<string>>(new Set()),
+      mintedSignalIds: signal<ReadonlySet<string>>(new Set()),
       config: signal(null),
       activeRunId: signal<string | null>('run-1'),
       warmConfig: jest.fn(),
@@ -497,5 +499,38 @@ describe('GalleryViewComponent', () => {
     expect(
       groupEl.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it('papered (#1952): a card whose mint key is in mintedSignalIds renders Paper disabled — Trade stays enabled', () => {
+    const cards = [card('AAPL', 'buy'), card('MSFT', 'buy')];
+    facadeMock.cards.set(cards);
+    facadeMock.visibleCards.set(cards);
+    facadeMock.ungrouped.set(true);
+    facadeMock.flatCards.set(cards);
+    facadeMock.groups.set([]);
+    actionsMock.mintedSignalIds.set(new Set(['AAPL_RS_RISE_2026-08-25']));
+    fixture.detectChanges();
+
+    const [aapl, msft] = cardEls();
+    const aaplPaper = aapl.querySelector('.action-paper') as HTMLButtonElement;
+    expect(aaplPaper.disabled).toBe(true);
+    expect((aapl.querySelector('.action-trade') as HTMLButtonElement).disabled).toBe(false);
+    expect((msft.querySelector('.action-paper') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('papered (#1952): grouped cards honor mintedSignalIds through the group expando', () => {
+    const cards = [card('AAPL', 'buy'), card('MSFT', 'buy')];
+    facadeMock.cards.set(cards);
+    facadeMock.visibleCards.set(cards);
+    facadeMock.ungrouped.set(false);
+    facadeMock.groups.set([{ key: 'sector:Tech', label: 'Tech', cards }]);
+    facadeMock.expandedGroups.set({ 'sector:Tech': true });
+    actionsMock.mintedSignalIds.set(new Set(['MSFT_RS_RISE_2026-08-25']));
+    fixture.detectChanges();
+
+    const groupEl = fixture.nativeElement.querySelector('app-gallery-group')!;
+    const cardElsInGroup = groupEl.querySelectorAll('app-gallery-card');
+    expect((cardElsInGroup[0].querySelector('.action-paper') as HTMLButtonElement).disabled).toBe(false);
+    expect((cardElsInGroup[1].querySelector('.action-paper') as HTMLButtonElement).disabled).toBe(true);
   });
 });

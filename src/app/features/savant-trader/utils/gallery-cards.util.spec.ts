@@ -19,9 +19,11 @@ import {
   canRejectCard,
   canRequeueCard,
   canTradeCard,
+  cardMintKey,
   enrichGalleryCards,
   isActionedCard,
 } from './gallery-card-actions.util';
+import { signalDedupeKey } from '@paper-trading/ids';
 import { StSignalItem, StSymbolProfile } from '../services/types';
 import { buildStOccurrenceDecisionId } from '../services/firestore-helpers';
 import {
@@ -770,5 +772,38 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
   it('empty prev passes next through untouched', () => {
     const next = buildGalleryCards(profiles, signalsBySymbol);
     expect(retainGalleryCards([], next)).toBe(next);
+  });
+});
+
+describe('cardMintKey (#1952) — the dedupe key a mint would write for this card', () => {
+  it('returns signalDedupeKey of occurrences[0] — the newest visible signal', () => {
+    const [c] = buildGalleryCards([profile('AAPL')], {
+      AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)],
+    });
+    expect(cardMintKey(c)).toBe(signalDedupeKey('AAPL', 'RS_RISE', '2026-08-25'));
+    expect(cardMintKey(c)).toBe('AAPL_RS_RISE_2026-08-25');
+  });
+
+  it('reads occurrences[0], not allOccurrences — the key tracks the timeframe-trimmed head', () => {
+    const [c] = buildGalleryCards([profile('AAPL')], {
+      AAPL: [
+        signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
+        signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, {
+          barDate: '2026-08-22',
+          signalType: 'RS_FALL',
+        }),
+      ],
+    });
+    // A timeframe/direction trim drops the head — the key follows the
+    // visible head, matching paperCard's pick.
+    const trimmed = { ...c, occurrences: [c.allOccurrences[1]] };
+    expect(cardMintKey(trimmed)).toBe('AAPL_RS_FALL_2026-08-22');
+  });
+
+  it('returns null on a zero-occurrence card', () => {
+    const [c] = buildGalleryCards([profile('AAPL')], {
+      AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)],
+    });
+    expect(cardMintKey({ ...c, occurrences: [] })).toBeNull();
   });
 });

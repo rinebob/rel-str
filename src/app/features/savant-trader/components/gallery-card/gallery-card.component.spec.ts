@@ -263,6 +263,18 @@ describe('GalleryCardComponent', () => {
     expect(btn.textContent).toContain('Paper');
   });
 
+  it('disables Paper when the `papered` input is set — Trade/Reject unaffected (#1952)', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    fixture.componentRef.setInput('papered', true);
+    fixture.detectChanges();
+
+    const paper = el.querySelector('.action-paper') as HTMLButtonElement;
+    expect(paper.disabled).toBe(true);
+    expect(paper.title).toContain('papered');
+    expect((el.querySelector('.action-trade') as HTMLButtonElement).disabled).toBe(false);
+    expect((el.querySelector('.action-reject') as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('shows Restore on a rejected actioned card', () => {
     fixture.componentRef.setInput('card', { ...card(), status: 'rejected' });
     fixture.detectChanges();
