@@ -45,6 +45,10 @@ export interface SymbolIndicatorSeriesResponse {
     daily?: IntervalData;
     weekly?: IntervalData;
     monthly?: IntervalData;
+    /** 2D production interval (#1824) — present only when the request
+     *  listed `ChartInterval.TWO_DAY`; every `d` is a pair END date.
+     *  Consumption wiring lands in #1827. */
+    twoDay?: IntervalData;
   };
 }
 
