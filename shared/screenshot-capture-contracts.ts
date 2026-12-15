@@ -21,8 +21,12 @@
  * Canonical chart interval for the data pipeline. Previously declared
  * identically in `functions/src/st-cloud-function/indicator-computation.ts`
  * and `src/app/features/savant-trader/common/indicator.types.ts` — both now
- * re-export this. Wire values are lowercase to match the existing
- * indicator-series API (`computeSymbolIndicatorSeries`).
+ * re-export this. Wire values equal the `intervals.*` response keys —
+ * `filterResponse` indexes `response.intervals[interval]` — so `twoDay`
+ * is camelCase while the single-word siblings stay lowercase. The FE's
+ * UI-side twin `ChartIntervalKey` spells the same interval `'two-day'`
+ * (flex-chart.types.ts) — a deliberate split: UI key vs wire key; the
+ * #1827 adapter bridges them.
  *
  * Known residual duplicate: `ChartIntervalKey` in flex-chart.types.ts is a
  * pre-existing UI-layer twin; merging it is a separate refactor.
@@ -31,6 +35,9 @@ export enum ChartInterval {
   DAILY = 'daily',
   WEEKLY = 'weekly',
   MONTHLY = 'monthly',
+  /** 2D production interval (#1824) — opt-in request member; its wire value
+   *  is the `intervals.twoDay` response key `filterResponse` indexes by. */
+  TWO_DAY = 'twoDay',
 }
 
 /** Intervals the capture pipeline supports — monthly is out of scope for
