@@ -6,7 +6,7 @@
 signal-selection review contracts — `SIGNAL_REVIEW_CONFIG_DOC`, the
 `signalPickFromReviewOccurrence` mapper, the occurrence-id layout, and
 the `signalDedupeKey` vs `stSignalOccurrenceId` non-interchangeability
-the server-side join exists to prevent.
+the claims join exists to prevent.
 
 **Mode:** read-only contract checks — no env, no Firestore, safe in
 `run-all`.

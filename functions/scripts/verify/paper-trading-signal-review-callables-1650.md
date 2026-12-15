@@ -2,17 +2,17 @@
 
 **Task:** #1650 — BE-IMPL: signal-review callables (queue + bundle) (Thread #1117)
 
-**What it verifies:** `handleGetSignalReviewBundle` +
-`handleGetSignalReviewQueue` end-to-end through the real handlers —
-occurrence reshaping, the `signalDedupeKey` ledger join (incl. the
-swapped-layout and accept-flow-decisionId hazards), read-then-stamp
-review-state semantics, error mapping, and the PRIMARY ∪ SECONDARY
-queue union with `ownerUid` resolution.
+**What it verifies:** `handleGetSignalReviewQueue` end-to-end through
+the real handler — the PRIMARY ∪ SECONDARY dedupe union,
+`lastDailySignalDate`/`lastOpenedAt` merges, and missing `ownerUid` →
+`failed-precondition`. The legacy `handleGetSignalReviewBundle` seam
+was retired at #1768 — its occurrence-join and stamp checks went with
+it; the queue is the surviving surface here.
 
 **Mode:** DRY uses fixture deps — no env, safe in `run-all`. LIVE
-(`--live`) exercises `signalReviewProdDeps` against real Firestore;
-it performs the designed `st-config/signalReview` stamp write for one
-member symbol.
+(`--live`) exercises `signalReviewProdDeps` against real Firestore —
+read-only: it resolves `ownerUid` and fetches real list members. No
+writes on either stage.
 
 ## Usage
 
@@ -24,15 +24,10 @@ npx tsx scripts/verify/paper-trading-signal-review-callables-1650.ts --live   # 
 
 ## Pass
 
-Exit 0 — every check prints `OK`. DRY ends `=== 14 passed, 0 failed ===`;
+Exit 0 — every check prints `OK`. DRY ends `=== 4 passed, 0 failed ===`;
 LIVE adds the prod-deps block.
 
 ## Fail
 
-Any `FAIL` line names the broken seam — a join-key layout drift, a
-missed stamp, a wrong error code, or a queue merge regression.
-
-## Cleanup
-
-LIVE stamps `st-config/signalReview.lastOpenedAt[symbol]` — the
-callable's designed side effect; idempotent, no cleanup needed.
+Any `FAIL` line names the broken seam — a queue merge regression, a
+wrong error code, or ownerUid resolution drift.

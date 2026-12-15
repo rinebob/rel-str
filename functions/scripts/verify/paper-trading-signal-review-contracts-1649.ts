@@ -4,9 +4,13 @@
  * Verifies the runtime-verifiable surface of the review-pane contracts:
  * the `st-config` doc id, the `signalPickFromReviewOccurrence` mapper
  * (the single site guarding the barDate/signalBarDate rename across the
- * seam), and — the hazard the server-side join exists to prevent — that
+ * seam), and — the hazard the claims join exists to prevent — that
  * `signalDedupeKey` and `stSignalOccurrenceId` produce DIFFERENT
  * non-interchangeable layouts for the same logical occurrence.
+ *
+ * #1768 retirement: the persisted `SignalReviewOccurrence` + bundle
+ * request/response contracts are gone; fixtures ride the live computed
+ * row shape (`SignalReviewComputedOccurrence`, #1759).
  *
  * Pure contract surface: read-only, no env, no Firestore.
  *
@@ -15,15 +19,15 @@
 
 import {
   signalPickFromReviewOccurrence,
+  PaperTradeStatus,
   type SignalPick,
-  type SignalReviewOccurrence,
+  type SignalReviewComputedOccurrence,
   type SignalReviewStateDoc,
-  type GetSignalReviewBundleResponse,
+  type OpenSignalReviewResponse,
 } from '../../../shared/paper-trading-contracts';
 import { signalDedupeKey } from '../../../shared/paper-trading-ids';
 import { stSignalOccurrenceId } from '../../../shared/st-ids';
 import { SIGNAL_REVIEW_CONFIG_DOC } from '../../../shared/st-collections';
-import { TradeSide } from '../../../shared/common';
 
 let passed = 0;
 let failed = 0;
@@ -37,17 +41,17 @@ function check(name: string, ok: boolean, detail = '') {
   }
 }
 
-const OCC: SignalReviewOccurrence = {
+const OCC: SignalReviewComputedOccurrence = {
   occurrenceId: 'AAPL_2024-03-11_D_ST_TREND_RIDER_V1_LONG',
   symbol: 'AAPL',
   signalType: 'D_ST_TREND_RIDER_V1_LONG',
   signalBarDate: '2024-03-11',
-  signalTimeframe: 'D',
-  direction: TradeSide.LONG,
-  signalStatus: 'CONFIRMED',
-  signalIndicators: { sma20: 172.4 },
-  sourceRunId: 'run-1',
+  direction: 'long',
+  version: 'V1',
+  suppressed: false,
+  mintable: true,
   checked: true,
+  rejected: false,
   tradeId: '240311-sig-AAPL-EQV1L',
 };
 
@@ -85,7 +89,7 @@ check(
   OCC.occurrenceId,
 );
 
-console.log('— the layout trap the server-side join prevents —');
+console.log('— the layout trap the claims join prevents —');
 const dedupe = signalDedupeKey('AAPL', OCC.signalType, OCC.signalBarDate);
 const occurrence = stSignalOccurrenceId('AAPL', OCC.signalBarDate, OCC.signalType);
 check(
@@ -110,14 +114,15 @@ check(
 
 console.log('— response shape sanity (type-level round trip) —');
 const state: SignalReviewStateDoc = { lastOpenedAt: { AAPL: '2026-11-20T18:00:00Z' } };
-const bundle: GetSignalReviewBundleResponse = {
+const opened: OpenSignalReviewResponse = {
   symbol: 'AAPL',
   previousOpenedAt: null,
   openedAt: state.lastOpenedAt['AAPL'],
-  occurrences: [OCC],
+  claims: [{ signalId: dedupe, tradeId: '240311-sig-AAPL-EQV1L', status: PaperTradeStatus.OPEN }],
+  rejections: [],
 };
-check('first-visit previousOpenedAt is null', bundle.previousOpenedAt === null);
-const unchecked: SignalReviewOccurrence = { ...OCC, checked: false };
+check('first-visit previousOpenedAt is null', opened.previousOpenedAt === null);
+const unchecked: SignalReviewComputedOccurrence = { ...OCC, checked: false };
 delete unchecked.tradeId;
 check(
   'mapper ignores join fields — unchecked occurrence → identical pick',
