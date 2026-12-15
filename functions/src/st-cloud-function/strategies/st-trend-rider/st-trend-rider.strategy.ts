@@ -1,11 +1,13 @@
 /**
  * ST Trend Rider Strategy
  *
- * Detects ST Trend Rider long/short signals on both daily and weekly timeframes.
+ * Detects ST Trend Rider long/short signals on daily, 2-day, and weekly
+ * timeframes (2D folds the loaded daily series — #1823).
  * Long signals fire when the same-timeframe zone is above zero and Zone V1 or V2 upticks from above zero.
  * Short signals are the reverse: same-timeframe zone below zero and Zone V1 or V2 downticks from below zero.
  *
  * Daily signals: daily zone V1/V2 vs daily zone V1/V2 window context
+ * 2D signals: folded-pair zone V1/V2 vs folded-pair window context
  * Weekly signals: weekly zone V1/V2 vs weekly zone V1/V2 window context
  *
  * Returns an array of signals — multiple can fire per symbol per run.
@@ -15,6 +17,8 @@ import { computeStZone } from '@st/zone';
 import { computeStZoneV2 } from '@st/zone-v2';
 import { computeStTrendBands } from '@st/trend-bands';
 import type { OHLCV } from '@st/trend-bands';
+import { aggregateDailyToTwoDay } from '@st/two-day-bars';
+import type { StDetectTimeframe } from '@st/signal-detect';
 import type {
   StrategyMetadata,
   StrategyInput,
@@ -33,11 +37,11 @@ export const metadata: StrategyMetadata = {
   id: 'st-trend-rider',
   name: 'ST Trend Rider',
   description:
-    'ST Trend Rider: long signals fire when Zone V2 is above zero and Zone V1 or V2 upticks from above zero; short signals are the reverse. Uses V1 and V2 zone classifications on daily and weekly timeframes.',
+    'ST Trend Rider: long signals fire when Zone V2 is above zero and Zone V1 or V2 upticks from above zero; short signals are the reverse. Uses V1 and V2 zone classifications on daily, 2-day, and weekly timeframes.',
   category: 'trend',
   defaultConfig: {},
   minBarsRequired: 45,
-  supportedTimeframes: ['1d', '1w'],
+  supportedTimeframes: ['1d', '2d', '1w'],
   version: '1.0.0',
   author: 'system',
   configSchema: {
@@ -77,8 +81,11 @@ export const metadata: StrategyMetadata = {
  * o/h/l fields fall back to the close (same semantics as the
  * symbol-data normalizeBar guard, #1955/#1965).
  */
-export function normalizeBars(bars: any[]): OHLCV[] {
-  const out: OHLCV[] = [];
+/** normalizeBars output carries a stamped `.date` that `OHLCV` doesn't declare. */
+export type DatedOHLCV = OHLCV & { date?: string };
+
+export function normalizeBars(bars: any[]): DatedOHLCV[] {
+  const out: DatedOHLCV[] = [];
   for (const b of bars) {
     const rawClose = Number(b?.close ?? b?.c);
     const close = isValidPrice(rawClose) ? rawClose : Number(b?.ac);
@@ -106,7 +113,7 @@ function lastBarDate(bars: any[]): string {
 }
 
 // =============================================================================
-// 4. MAIN EXECUTION
+// 3. MAIN EXECUTION
 // =============================================================================
 
 /**
@@ -127,94 +134,85 @@ export function ibsFilterFromConfig(config: StrategyConfig): IbsFilterContext {
 
 /**
  * Execute the ST Trend Rider strategy for the given input.
- * Produces daily and weekly signals gated by the same-timeframe Zone V2 context.
+ * Produces daily, 2-day, and weekly signals gated by the same-timeframe
+ * zone context. The 2D arm folds the loaded daily series via shared
+ * `aggregateDailyToTwoDay` (start-anchored on the first bar, end-dated
+ * pairs — the #1820 conformance contract) and runs identical detection
+ * with timeframe '2D' (#1823).
  */
 export function execute(input: StrategyInput, config: StrategyConfig): StrategyOutput[] {
   const { bars, weeklyBars = [] } = input;
   const ibs = ibsFilterFromConfig(config);
   const signals: StrategyOutput[] = [];
 
-  // --- Daily ST Trend Rider signals ---
-  if (bars.length >= 45) {
-    const dailyOhlcv = normalizeBars(bars);
-    const dailyBarDate = lastBarDate(bars);
-
-    const dailyBands = computeStTrendBands(dailyOhlcv);
-    const dailyZoneV1 = computeStZone(dailyOhlcv, dailyBands);
-    const dailyZoneV2 = computeStZoneV2(dailyOhlcv, dailyBands);
-
-    // V1 daily signal — same-timeframe Zone V1 context, no HTF cross-zone check
-    const v1Daily = detectLastBarSignals(
-      dailyZoneV1.zone, dailyZoneV1.zone, dailyOhlcv, 'V1', 'D', ibs
-    );
-    if (v1Daily) {
-      signals.push({
-        action: v1Daily.action,
-        confidence: 0,
-        reason: v1Daily.reason,
-        signalType: v1Daily.signalType,
-        barDate: dailyBarDate,
-        indicators: v1Daily.indicators,
-      });
-    }
-
-    // V2 daily signal — same-timeframe Zone V2 context, no HTF cross-zone check
-    const v2Daily = detectLastBarSignals(
-      dailyZoneV2.zone, dailyZoneV2.zone, dailyOhlcv, 'V2', 'D', ibs
-    );
-    if (v2Daily) {
-      signals.push({
-        action: v2Daily.action,
-        confidence: 0,
-        reason: v2Daily.reason,
-        signalType: v2Daily.signalType,
-        barDate: dailyBarDate,
-        indicators: v2Daily.indicators,
-      });
-    }
-  }
-
-  // --- Weekly ST Trend Rider signals ---
-  if (weeklyBars.length >= 45) {
-    const weeklyOhlcv = normalizeBars(weeklyBars);
-    const weeklyBarDate = lastBarDate(weeklyBars);
-
-    const weeklyBands = computeStTrendBands(weeklyOhlcv);
-    const weeklyZoneV1 = computeStZone(weeklyOhlcv, weeklyBands);
-    const weeklyZoneV2 = computeStZoneV2(weeklyOhlcv, weeklyBands);
-
-    // V1 weekly signal — same-timeframe Zone V1 context, no HTF cross-zone check
-    const v1Weekly = detectLastBarSignals(
-      weeklyZoneV1.zone, weeklyZoneV1.zone, weeklyOhlcv, 'V1', 'W', ibs
-    );
-    if (v1Weekly) {
-      signals.push({
-        action: v1Weekly.action,
-        confidence: 0,
-        reason: v1Weekly.reason,
-        signalType: v1Weekly.signalType,
-        barDate: weeklyBarDate,
-        indicators: v1Weekly.indicators,
-      });
-    }
-
-    // V2 weekly signal — same-timeframe Zone V2 context, no HTF cross-zone check
-    const v2Weekly = detectLastBarSignals(
-      weeklyZoneV2.zone, weeklyZoneV2.zone, weeklyOhlcv, 'V2', 'W', ibs
-    );
-    if (v2Weekly) {
-      signals.push({
-        action: v2Weekly.action,
-        confidence: 0,
-        reason: v2Weekly.reason,
-        signalType: v2Weekly.signalType,
-        barDate: weeklyBarDate,
-        indicators: v2Weekly.indicators,
-      });
-    }
-  }
+  emitTimeframeSignals(signals, normalizeBars(bars), 'D', ibs);
+  emitTimeframeSignals(signals, normalizeBars(weeklyBars), 'W', ibs);
+  // 2D: fold the FULL input series field-mapped — count-preserving, so
+  // pairing is identical to the raw full-series fold the FE and the #1824
+  // response path share (#1820 conformance). Degenerate pairs drop in
+  // normalizeBars AFTER the merge, so a bad bar can kill its own pair but
+  // can never shift subsequent pairing the way a pre-fold drop would.
+  emitTimeframeSignals(signals, normalizeBars(foldToTwoDay(bars)), '2D', ibs);
 
   return signals;
+}
+
+/** One input-bar union member ({open…} long-form or raw OhlcBar {d,o,h,l,c}). */
+type InputBar = StrategyInput['bars'][number];
+
+/**
+ * Field-map heterogeneous input bars ({open…} or raw OhlcBar {d,o,h,l,c})
+ * to OhlcLike for the fold. Count-preserving by design — every input bar
+ * produces a fold slot; NaN fields surface as degenerate pairs downstream.
+ */
+function foldToTwoDay(bars: InputBar[]) {
+  return aggregateDailyToTwoDay(
+    bars.map(b => ({
+      // d/date/t are all date fields, but a numeric 't' on a malformed row
+      // would throw downstream in stSignalOccurrenceId — string-guard it.
+      d: [b.d, b.date, b.t].find(v => typeof v === 'string' && v) ?? '',
+      o: b.o ?? b.open ?? NaN,
+      h: b.h ?? b.high ?? NaN,
+      l: b.l ?? b.low ?? NaN,
+      c: b.c ?? b.close ?? NaN,
+      v: b.v ?? b.volume,
+    }))
+  );
+}
+
+/**
+ * Run V1 and V2 last-bar detection on one timeframe's series and append any
+ * fired signals. Gate: ≥45 NORMALIZED bars of that timeframe's grain
+ * (45 daily ≈ 45 folded-2D ≈ honest zones, the #1088 precondition) — bars
+ * normalizeBars can't rescue don't count toward the precondition;
+ * same-timeframe zone window context, no HTF cross-zone check.
+ */
+function emitTimeframeSignals(
+  signals: StrategyOutput[],
+  ohlcv: DatedOHLCV[],
+  timeframe: StDetectTimeframe,
+  ibs: IbsFilterContext,
+): void {
+  if (ohlcv.length < 45) return;
+  const bands = computeStTrendBands(ohlcv);
+  const barDate = lastBarDate(ohlcv);
+  const zones: Array<['V1' | 'V2', number[]]> = [
+    ['V1', computeStZone(ohlcv, bands).zone],
+    ['V2', computeStZoneV2(ohlcv, bands).zone],
+  ];
+  for (const [version, zone] of zones) {
+    const sig = detectLastBarSignals(zone, zone, ohlcv, version, timeframe, ibs);
+    if (sig) {
+      signals.push({
+        action: sig.action,
+        confidence: 0,
+        reason: sig.reason,
+        signalType: sig.signalType,
+        barDate,
+        indicators: sig.indicators,
+      });
+    }
+  }
 }
 
 // =============================================================================

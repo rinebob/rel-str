@@ -186,6 +186,8 @@ export interface StSymbol {
   // Denormalized signal gate fields (written by worker on each signal)
   lastDailySignalDate?: string;   // YYYY-MM-DD
   lastWeeklySignalDate?: string;  // YYYY-MM-DD
+  lastTwoDaySignalDate?: string;  // YYYY-MM-DD — folded-pair end date (#1823)
+  lastTwoDaySignalDirection?: string;
   // Zone-window statuses (written by worker every run — sign of latest HTF
   // zoneV2; the FE derives "Zone window" virtual lists from these fields)
   weeklyZoneWindow?: 'long' | 'short' | 'neutral';

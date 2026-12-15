@@ -231,3 +231,35 @@ describe('SignalDateWriter st-signals writes (#1000/#1019)', () => {
     assert.equal(committedOps.length, 0, 'commit() never ran');
   });
 });
+
+describe('SignalDateWriter gate-date families (#1823)', () => {
+  const TWO_DAY_SHORT: StSignalEntry = {
+    ...DAILY_LONG,
+    signalType: '2D_ST_TREND_RIDER_V1_SHORT',
+    timeframe: '2D',
+    direction: StSignalDirection.SHORT,
+  };
+
+  it('a 2D entry stamps lastTwoDay* fields and never touches lastDaily*', async () => {
+    const { db, stored } = createFakeDb();
+    await writerFor(db).persistBarDate('run-1', '2026-10-14', [TWO_DAY_SHORT]);
+
+    const sym = stored('st-symbols/ADPT') as Record<string, unknown>;
+    assert.equal(sym.lastTwoDaySignalDate, '2026-10-14');
+    assert.equal(sym.lastTwoDaySignalDirection, StSignalDirection.SHORT);
+    assert.equal(sym.lastDailySignalDate, undefined, '2D must not clobber the daily gate');
+    assert.equal(sym.lastDailySignalDirection, undefined);
+    assert.ok(stored('st-signals/ADPT_2026-10-14_2D_ST_TREND_RIDER_V1_SHORT'));
+  });
+
+  it('D + 2D same-barDate batch: each gate field reflects its own family', async () => {
+    const { db, stored } = createFakeDb();
+    await writerFor(db).persistBarDate('run-1', '2026-10-14', [DAILY_LONG, TWO_DAY_SHORT]);
+
+    const sym = stored('st-symbols/ADPT') as Record<string, unknown>;
+    assert.equal(sym.lastDailySignalDate, '2026-10-14');
+    assert.equal(sym.lastDailySignalDirection, StSignalDirection.LONG);
+    assert.equal(sym.lastTwoDaySignalDate, '2026-10-14');
+    assert.equal(sym.lastTwoDaySignalDirection, StSignalDirection.SHORT);
+  });
+});

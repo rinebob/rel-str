@@ -159,10 +159,14 @@ export class SignalDateWriter {
       if (entry.timeframe === 'W') {
         updates['lastWeeklySignalDate'] = entry.barDate;
         updates['lastWeeklySignalDirection'] = entry.direction;
+      } else if (entry.timeframe === '2D') {
+        // #1823: 2D occurrences get their own gate pair — a pair-bar must
+        // never overwrite the daily family's fields (it can fire on a night
+        // the daily arm stayed silent, and even same-night it is a
+        // different timeframe's signal).
+        updates['lastTwoDaySignalDate'] = entry.barDate;
+        updates['lastTwoDaySignalDirection'] = entry.direction;
       } else {
-        // '2D' lands here today (else-daily) — stamping a pair-bar onto the
-        // daily gate conflates families. #1823 must decide whether 2D
-        // occurrences may overwrite same-day D gate fields before emitting.
         updates['lastDailySignalDate'] = entry.barDate;
         updates['lastDailySignalDirection'] = entry.direction;
       }

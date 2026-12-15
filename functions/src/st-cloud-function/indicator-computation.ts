@@ -718,8 +718,8 @@ export function computeSymbolIndicatorSeries(
   const indicators = computeIndicatorSeries(dailyBars, weeklyBars, monthlyBars);
   // 2D block (#1824): fold the FULL loaded daily series — start-anchored
   // pairing means a mid-series slice would fold out of phase (#1820
-  // conformance contract). `computeIndicatorSeries` itself is untouched:
-  // the worker's nightly doc writes stay D/W/M until #1823. The fold +
+  // conformance contract). `computeIndicatorSeries` itself stays D/W/M —
+  // nightly 2D emission lives on the strategy path (#1823). The fold +
   // compute runs only when the caller wants the block — the callable
   // passes `includeTwoDay` from the request's intervals so unrequested
   // calls pay nothing; offline callers (scripts, tests) default to true.
