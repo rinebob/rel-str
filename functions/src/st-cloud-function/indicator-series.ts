@@ -77,7 +77,10 @@ export const stGetSymbolIndicatorSeriesV2 = onCall<GetIndicatorSeriesRequest, Pr
         throw new HttpsError('failed-precondition', `Insufficient daily bars for ${symbol}: ${daily.length}`);
       }
 
-      const result = computeSymbolIndicatorSeries(symbol, daily, weekly, monthly);
+      // 2D compute is opt-in at the source (#1824): the fold + indicator
+      // pass only run when the request lists ChartInterval.TWO_DAY —
+      // unrequested calls pay nothing, filterResponse discloses the block.
+      const result = computeSymbolIndicatorSeries(symbol, daily, weekly, monthly, undefined, requestedIntervals.includes(ChartInterval.TWO_DAY));
       result.marketDate = resolvedMarketDate;
 
       const dotCounts = {
@@ -87,10 +90,14 @@ export const stGetSymbolIndicatorSeriesV2 = onCall<GetIndicatorSeriesRequest, Pr
         weeklyV1: result.intervals.weekly?.dotMarkers?.zoneV1?.emitted?.length ?? 0,
         weeklyV2: result.intervals.weekly?.dotMarkers?.zoneV2?.emitted?.length ?? 0,
         weeklyTs: result.intervals.weekly?.dotMarkers?.trendStrength?.length ?? 0,
+        twoDayV1: result.intervals.twoDay?.dotMarkers?.zoneV1?.emitted?.length ?? 0,
+        twoDayV2: result.intervals.twoDay?.dotMarkers?.zoneV2?.emitted?.length ?? 0,
+        twoDayTs: result.intervals.twoDay?.dotMarkers?.trendStrength?.length ?? 0,
       };
       const htfCounts = {
         dailyWeekly: result.intervals.daily?.htfWindows?.weekly?.length ?? 0,
         weeklyMonthly: result.intervals.weekly?.htfWindows?.monthly?.length ?? 0,
+        twoDayWeekly: result.intervals.twoDay?.htfWindows?.weekly?.length ?? 0,
       };
       logger.info('st_indicator_series_v2_computed', { symbol, dotCounts, htfCounts });
 

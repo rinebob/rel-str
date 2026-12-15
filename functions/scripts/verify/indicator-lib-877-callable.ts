@@ -60,7 +60,9 @@ async function main(): Promise<void> {
     [ChartInterval.MONTHLY]: monthlyBars,
   } as const;
 
-  for (const interval of [ChartInterval.DAILY, ChartInterval.WEEKLY, ChartInterval.MONTHLY]) {
+  // `as const` keeps each element its enum-member literal — indexing
+  // `byInterval`/`intervals` (keyed by D/W/M, no TWO_DAY slot) stays typed.
+  for (const interval of [ChartInterval.DAILY, ChartInterval.WEEKLY, ChartInterval.MONTHLY] as const) {
     const bars = byInterval[interval];
     const data = full.intervals[interval]!;
     const pts = data.indicators.triggerBands ?? [];

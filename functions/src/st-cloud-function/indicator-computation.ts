@@ -8,6 +8,7 @@
 import { computeStTrendBands } from '@st/trend-bands';
 import { computeStZone } from '@st/zone';
 import { computeStZoneV2 } from '@st/zone-v2';
+import { aggregateDailyToTwoDay } from '@st/two-day-bars';
 import { computeStTrendStrength } from '../indicators/st-trend-strength';
 import { computeStTriggerBands } from '../indicators/st-trigger-bands';
 import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/signal-detect';
@@ -167,6 +168,12 @@ export interface SymbolIndicatorSeriesResponse {
     daily?: IntervalData;
     weekly?: IntervalData;
     monthly?: IntervalData;
+    /** 2D production interval (#1824) — folded from the same daily series;
+     *  every point/marker `d` is a pair END date. Present only when the
+     *  caller opts in: `computeSymbolIndicatorSeries`'s `includeTwoDay`
+     *  (callable wires it to `ChartInterval.TWO_DAY` in the request);
+     *  `filterResponse` then discloses it for that request only. */
+    twoDay?: IntervalData;
   };
 }
 
@@ -615,48 +622,61 @@ function attachZoneSignals(
   };
 }
 
+/** One interval's compute inputs for `generateSymbolSignals` — folded
+ *  intervals (2D) arrive pre-folded; the fold must always run on the FULL
+ *  loaded series (start-anchored contract, #1820). */
+interface SignalIntervalInput {
+  data: IndicatorIntervalData;
+  bars: OhlcBar[];
+}
+
+type SignalIntervalKey = 'daily' | 'weekly' | 'monthly' | 'twoDay';
+
+/** Zone-attach plan — one row per (interval, higher-timeframe) pair.
+ *  Monthly has no HTF so it gets no row; 2D's HTF context is weekly (the
+ *  chain D→W→M reads naturally with 2D between D and W). The gate is
+ *  uniform: ≥45 LTF bars for honest zones + ≥30 HTF bars for the window —
+ *  for 2D that's ≥45 folded (≈90 daily, the #1088 precondition). `htf`
+ *  names both the source input and the htfWindows slot. */
+const ZONE_ATTACH_PLAN: {
+  key: 'daily' | 'weekly' | 'twoDay';
+  timeframe: StDetectTimeframe;
+  htf: 'weekly' | 'monthly';
+}[] = [
+  { key: 'daily', timeframe: 'D', htf: 'weekly' },
+  { key: 'weekly', timeframe: 'W', htf: 'monthly' },
+  { key: 'twoDay', timeframe: '2D', htf: 'weekly' },
+];
+
 function generateSymbolSignals(
-  daily: IndicatorIntervalData,
-  weekly: IndicatorIntervalData,
-  monthly: IndicatorIntervalData,
-  dailyBars: OhlcBar[],
-  weeklyBars: OhlcBar[],
-  monthlyBars: OhlcBar[],
+  inputs: Record<SignalIntervalKey, SignalIntervalInput>,
   ibsCtx?: IbsFilterContext,
-): {
-  daily: SignalIntervalData;
-  weekly: SignalIntervalData;
-  monthly: SignalIntervalData;
-} {
-  const dailySignals = emptySignalInterval();
-  const weeklySignals = emptySignalInterval();
-  const monthlySignals = emptySignalInterval();
-
-  dailySignals.trendStrength = detectTrendStrengthSignals(daily);
-  weeklySignals.trendStrength = detectTrendStrengthSignals(weekly);
-  monthlySignals.trendStrength = detectTrendStrengthSignals(monthly);
-
-  dailySignals.dotMarkers = {
-    trendStrength: generateTrendStrengthDotMarkers(dailySignals.trendStrength, daily),
-  };
-  weeklySignals.dotMarkers = {
-    trendStrength: generateTrendStrengthDotMarkers(weeklySignals.trendStrength, weekly),
-  };
-  monthlySignals.dotMarkers = {
-    trendStrength: generateTrendStrengthDotMarkers(monthlySignals.trendStrength, monthly),
+): Record<SignalIntervalKey, SignalIntervalData> {
+  const out: Record<SignalIntervalKey, SignalIntervalData> = {
+    daily: emptySignalInterval(),
+    weekly: emptySignalInterval(),
+    monthly: emptySignalInterval(),
+    twoDay: emptySignalInterval(),
   };
 
-  // Emit zone signals for the daily and weekly intervals (used for chart dots).
-  // IBS-partitioned: emitted markers mirror the strategy path's emitted set;
-  // suppressed candidates persist as the ghost set for the FE (#1680).
-  if (dailyBars.length >= 45 && weeklyBars.length >= 30) {
-    attachZoneSignals(dailySignals, daily, dailyBars, 'D', weekly, 'weekly', ibsCtx);
-  }
-  if (weeklyBars.length >= 45 && monthlyBars.length >= 30) {
-    attachZoneSignals(weeklySignals, weekly, weeklyBars, 'W', monthly, 'monthly', ibsCtx);
+  for (const key of ['daily', 'weekly', 'monthly', 'twoDay'] as const) {
+    out[key].trendStrength = detectTrendStrengthSignals(inputs[key].data);
+    out[key].dotMarkers = {
+      trendStrength: generateTrendStrengthDotMarkers(out[key].trendStrength, inputs[key].data),
+    };
   }
 
-  return { daily: dailySignals, weekly: weeklySignals, monthly: monthlySignals };
+  // Emit zone signals for intervals with a higher-timeframe context (used
+  // for chart dots). IBS-partitioned: emitted markers mirror the strategy
+  // path's emitted set; suppressed candidates persist as the ghost set for
+  // the FE (#1680). The '2D' arm emits 2D_ST_TREND_RIDER_* types (#1824).
+  for (const a of ZONE_ATTACH_PLAN) {
+    if (inputs[a.key].bars.length >= 45 && inputs[a.htf].bars.length >= 30) {
+      attachZoneSignals(out[a.key], inputs[a.key].data, inputs[a.key].bars, a.timeframe, inputs[a.htf].data, a.htf, ibsCtx);
+    }
+  }
+
+  return out;
 }
 
 // =============================================================================
@@ -693,9 +713,27 @@ export function computeSymbolIndicatorSeries(
   weeklyBars: OhlcBar[],
   monthlyBars: OhlcBar[],
   ibsCtx?: IbsFilterContext,
+  includeTwoDay = true,
 ): SymbolIndicatorSeriesResponse {
   const indicators = computeIndicatorSeries(dailyBars, weeklyBars, monthlyBars);
-  const signals = generateSymbolSignals(indicators.daily, indicators.weekly, indicators.monthly, dailyBars, weeklyBars, monthlyBars, ibsCtx);
+  // 2D block (#1824): fold the FULL loaded daily series — start-anchored
+  // pairing means a mid-series slice would fold out of phase (#1820
+  // conformance contract). `computeIndicatorSeries` itself is untouched:
+  // the worker's nightly doc writes stay D/W/M until #1823. The fold +
+  // compute runs only when the caller wants the block — the callable
+  // passes `includeTwoDay` from the request's intervals so unrequested
+  // calls pay nothing; offline callers (scripts, tests) default to true.
+  const twoDayBars = includeTwoDay ? aggregateDailyToTwoDay(dailyBars) : [];
+  const twoDay = includeTwoDay ? computeIndicatorInterval(twoDayBars) : [];
+  const signals = generateSymbolSignals(
+    {
+      daily: { data: indicators.daily, bars: dailyBars },
+      weekly: { data: indicators.weekly, bars: weeklyBars },
+      monthly: { data: indicators.monthly, bars: monthlyBars },
+      twoDay: { data: twoDay, bars: twoDayBars },
+    },
+    ibsCtx,
+  );
 
   const interval = (
     data: IndicatorIntervalData,
@@ -718,6 +756,9 @@ export function computeSymbolIndicatorSeries(
       daily: { ...interval(indicators.daily, signals.daily, dailyBars), htfWindows: signals.daily.htfWindows },
       weekly: { ...interval(indicators.weekly, signals.weekly, weeklyBars), htfWindows: signals.weekly.htfWindows },
       monthly: interval(indicators.monthly, signals.monthly, monthlyBars),
+      ...(includeTwoDay
+        ? { twoDay: { ...interval(twoDay, signals.twoDay, twoDayBars), htfWindows: signals.twoDay.htfWindows } }
+        : {}),
     },
   };
 }

@@ -92,6 +92,7 @@ const scripts = [
   'strat-manage-settlement-1714.ts',
   'strat-manage-exit-scan-1715.ts',
   'indicator-lib-1821-fold-conformance.ts',
+  'indicator-lib-1824-twoday-response.ts',
   'options-enabled-symbol-fields-1862.ts',
   'options-enabled-symbols-rules-1863.ts',
   'options-enabled-sync-1865.ts',
