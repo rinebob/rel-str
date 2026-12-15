@@ -83,24 +83,28 @@ export function signalDedupeKey(symbol: string, signalType: string, barDate: str
 
 /**
  * Trade-id desc for an auto-papered signal: `EQ{Vn}{L|S}` derived from the
- * `D_ST_TREND_RIDER_V{n}_{LONG|SHORT}` signalType shape (e.g. V1 long → EQV1L).
+ * `D_ST_TREND_RIDER_V{n}_{LONG|SHORT}` signalType shape (e.g. V1 long → EQV1L);
+ * the two-day family (`2D_*`, #1823/#1825) appends a `2D` suffix
+ * (`2D_…_V1_LONG` → `EQV1L2D`) so a pair bar end-dated on the same daily bar
+ * as its D twin mints a distinct tradeId.
  * Keeps the same symbol/day distinct per signal type so tradeId doubles as a
  * doc-existence dedupe key.
  *
- * Trend-rider daily signals only: a `W_`/`M_`-prefixed type, or a different
- * daily strategy, would map onto the same desc and silently collide on
+ * Trend-rider D/2D signals only: a `W_`/`M_`-prefixed type, or a different
+ * strategy, would map onto an existing desc and silently collide on
  * tradeId — both throw here. New strategies/timeframes joining auto-paper
  * must extend the desc to stay distinct (e.g. a strategy or timeframe char).
  */
 /** The signalType shape the mint path accepts — `signalTradeDesc`'s exact
  *  test. FE review rows flag `mintable` with it so a non-trend-rider
- *  candidate lists but its checkbox disables instead of erroring. */
-export const MINTABLE_SIGNAL_TYPE_RE = /^D_ST_TREND_RIDER_V(\d+)_(LONG|SHORT)$/;
+ *  candidate lists but its checkbox disables instead of erroring.
+ *  m[1]=timeframe prefix, m[2]=V#, m[3]=side. */
+export const MINTABLE_SIGNAL_TYPE_RE = /^(D|2D)_ST_TREND_RIDER_V(\d+)_(LONG|SHORT)$/;
 
 export function signalTradeDesc(signalType: string): string {
   const m = MINTABLE_SIGNAL_TYPE_RE.exec(signalType);
   if (!m) throw new Error(`signalTradeDesc: unsupported signal type '${signalType}'`);
-  return `EQV${m[1]}${m[2] === 'LONG' ? 'L' : 'S'}`;
+  return `EQV${m[2]}${m[3] === 'LONG' ? 'L' : 'S'}${m[1] === '2D' ? '2D' : ''}`;
 }
 
 /** Spread desc `{CODE}-{DELTA3}-{DTE2}` — e.g. CSP-020-30 for 20Δ 30-DTE. */

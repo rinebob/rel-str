@@ -107,6 +107,7 @@ const scripts = [
   'data-pipeline-1941-weekly-dedup.ts',
   'data-pipeline-1965-rs-cache-placeholders.ts',
   'paper-trading-1950-options-gate.ts',
+  'paper-trading-1825-2d-ingest-whitelist.ts',
 ];
 
 let passed = 0;

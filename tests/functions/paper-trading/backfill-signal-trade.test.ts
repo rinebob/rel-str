@@ -600,6 +600,18 @@ describe('backfillSignalTrade', () => {
     assert.equal(trade.order?.side, TradeSide.SHORT);
   });
 
+  it('doc-free mint derives timeframe from the signalType prefix — 2D pick stamps 2D (#1825)', async () => {
+    const pick: SignalPick = { symbol: SYM, signalBarDate: BAR_DATE, signalType: '2D_ST_TREND_RIDER_V1_LONG' };
+    const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)] });
+    const res = await backfillSignalTrade(pick, deps);
+    assert.equal(res.status, 'created');
+    const trade = store.trades.get(tradeIdFor(pick))!;
+    assert.equal(trade.signalTimeframe, '2D');
+    assert.equal(trade.order?.side, TradeSide.LONG);
+    // Desc stays distinct from the D twin — same barDate, different tradeId.
+    assert.equal(trade.id!.endsWith('-EQV1L2D'), true, `got ${trade.id}`);
+  });
+
   it('doc-free mint threads pick.ibs into signalIndicators', async () => {
     const pick: SignalPick = { ...PICK, ibs: 0.42 };
     const { deps, store } = makeDeps({ signal: null, bars: [bar(BAR_DATE, 100), bar('2026-01-06', 101)] });

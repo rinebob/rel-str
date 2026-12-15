@@ -184,9 +184,30 @@ describe('signalTradeDesc and signalDedupeKey (Thread #904)', () => {
     expect(() => signalTradeDesc('D_MEAN_REVERT_V1_LONG')).toThrow();
   });
 
+  it.each([
+    ['2D_ST_TREND_RIDER_V1_LONG', 'EQV1L2D'],
+    ['2D_ST_TREND_RIDER_V1_SHORT', 'EQV1S2D'],
+    ['2D_ST_TREND_RIDER_V2_LONG', 'EQV2L2D'],
+    ['2D_ST_TREND_RIDER_V2_SHORT', 'EQV2S2D'],
+  ])('maps 2D %s → %s (#1825)', (signalType, desc) => {
+    expect(signalTradeDesc(signalType)).toBe(desc);
+  });
+
+  it('gives D and 2D twins distinct tradeIds on the same symbol/day (#1825)', () => {
+    const d = buildTradeId(DAY, 'sig', 'AAPL', signalTradeDesc('D_ST_TREND_RIDER_V1_LONG'));
+    const twoD = buildTradeId(DAY, 'sig', 'AAPL', signalTradeDesc('2D_ST_TREND_RIDER_V1_LONG'));
+    expect(d).not.toBe(twoD);
+    // The 2D desc round-trips through parseTradeId like every sibling.
+    expect(parseTradeId(twoD)).toEqual({
+      date: '260924', origin: 'sig', symbol: 'AAPL', desc: 'EQV1L2D', suffix: undefined,
+    });
+  });
+
   it('dedupe key is SYMBOL_SIGNALTYPE_BARDATE, symbol uppercased', () => {
     expect(signalDedupeKey('aapl', 'D_ST_TREND_RIDER_V1_LONG', '2026-10-08'))
       .toBe('AAPL_D_ST_TREND_RIDER_V1_LONG_2026-10-08');
+    expect(signalDedupeKey('aapl', '2D_ST_TREND_RIDER_V1_LONG', '2026-10-08'))
+      .toBe('AAPL_2D_ST_TREND_RIDER_V1_LONG_2026-10-08');
   });
 });
 

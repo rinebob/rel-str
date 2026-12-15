@@ -157,7 +157,7 @@ describe('resolveAutoPaperScope', () => {
     assert.deepEqual(scope.lists, ['PRIMARY']);
   });
 
-  it('defaults signalTypes to the four trend-rider daily types', () => {
+  it('defaults signalTypes to the trend-rider daily + two-day types (#1825)', () => {
     const scope = resolveAutoPaperScope(ENABLED);
     assert.deepEqual(scope.signalTypes, [...AUTO_PAPER_DEFAULT_SIGNAL_TYPES]);
     assert.deepEqual(AUTO_PAPER_DEFAULT_SIGNAL_TYPES, [
@@ -165,6 +165,10 @@ describe('resolveAutoPaperScope', () => {
       'D_ST_TREND_RIDER_V1_SHORT',
       'D_ST_TREND_RIDER_V2_LONG',
       'D_ST_TREND_RIDER_V2_SHORT',
+      '2D_ST_TREND_RIDER_V1_LONG',
+      '2D_ST_TREND_RIDER_V1_SHORT',
+      '2D_ST_TREND_RIDER_V2_LONG',
+      '2D_ST_TREND_RIDER_V2_SHORT',
     ]);
   });
 
@@ -302,6 +306,30 @@ describe('runAutoPaperIngestFill', () => {
     assert.equal(fills[0].tradeId !== fills[1].tradeId, true);
     assert.equal(fills[0].order.side, 'long');
     assert.equal(fills[1].order.side, 'short');
+  });
+
+  it('2D_* signals mint — D + 2D same barDate produce two DISTINCT trades (#1825)', async () => {
+    const TD_V1L = '2D_ST_TREND_RIDER_V1_LONG';
+    const scope: AutoPaperScope = { global: false, lists: ['PRIMARY'], signalTypes: [V1L, TD_V1L] };
+    const { deps, fills } = fillDeps({
+      listCandidates: async () => ['AAPL'],
+      listMembers: async () => ['AAPL'],
+      getSignals: async () => ({
+        [V1L]: entry(),
+        // Same barDate as the daily firing — the pair end-date IS a
+        // daily bar date, so only the desc keeps the tradeIds distinct.
+        [TD_V1L]: entry({ signalType: TD_V1L, timeframe: '2D' }),
+      }),
+      getEquityQuotes: async () => quotesFor({ AAPL: 250 }),
+    });
+    const summary = await runAutoPaperIngestFill({ runId: 'r1', marketDate: TODAY }, scope, deps);
+    assert.equal(summary.created, 2, 'D and 2D twins must not dedupe-collide');
+    const td = fills.find((f) => f.tradeOverrides.signalType === TD_V1L)!;
+    assert.equal(td.tradeId.endsWith('-EQV1L2D'), true, `2D desc on tradeId — got ${td.tradeId}`);
+    assert.equal(td.tradeOverrides.signalTimeframe, '2D');
+    assert.equal(td.dims.signalId, `AAPL_${TD_V1L}_${BARDATE}`);
+    const d = fills.find((f) => f.tradeOverrides.signalType === V1L)!;
+    assert.equal(d.tradeId.endsWith('-EQV1L'), true);
   });
 
   it('list membership filters candidates; global admits all', async () => {

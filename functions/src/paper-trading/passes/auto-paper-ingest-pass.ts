@@ -18,8 +18,8 @@
  *
  * Scope resolution: `lists` names symbol-list keys (user-scoped
  * `{uid}_{KEY}` docs); a `'*'` entry flips to global capture — config-only
- * change, no redeploy. `signalTypes` defaults to the four daily
- * trend-rider types.
+ * change, no redeploy. `signalTypes` defaults to the eight trend-rider
+ * types (4 daily + 4 two-day — the 2D family joined in #1825).
  */
 
 import {
@@ -83,12 +83,19 @@ const logger = createLogger('AutoPaperIngestPass');
 const logEvent = (event: string, fields: Record<string, unknown>) =>
   logger.info(`${event} ${JSON.stringify(fields)}`);
 
-/** Default signal-type allowlist — daily trend-rider V1 + V2, both sides. */
+/** Default signal-type allowlist — daily + two-day trend-rider V1 + V2,
+ *  both sides (2D family joined in #1825; the folded pair end-dates on a
+ *  daily bar so a same-day D/2D twin pair mints two distinct trades via
+ *  the `2D` desc suffix). */
 export const AUTO_PAPER_DEFAULT_SIGNAL_TYPES: readonly string[] = [
   StSignalType.D_ST_TREND_RIDER_V1_LONG,
   StSignalType.D_ST_TREND_RIDER_V1_SHORT,
   StSignalType.D_ST_TREND_RIDER_V2_LONG,
   StSignalType.D_ST_TREND_RIDER_V2_SHORT,
+  StSignalType.TWO_D_ST_TREND_RIDER_V1_LONG,
+  StSignalType.TWO_D_ST_TREND_RIDER_V1_SHORT,
+  StSignalType.TWO_D_ST_TREND_RIDER_V2_LONG,
+  StSignalType.TWO_D_ST_TREND_RIDER_V2_SHORT,
 ];
 
 /** Resolved ingest scope — what #918's selection step consumes. */

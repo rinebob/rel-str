@@ -117,6 +117,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1941 | `data-pipeline-1941-weekly-dedup.ts` | SDS weekly/monthly dedup — seam self-test (merge → dedupByPeriod collapse, FAIL-loud), then prod audit + in-memory replay of the new write sequence on real `weekly`/`monthly/all` docs (one bar per period, latest-dated survivor; dup count may read 0 post-intraday sweep — informational; needs ADC, read-only) | [data-pipeline-1941-weekly-dedup.md](data-pipeline-1941-weekly-dedup.md) |
 | #1965 | `data-pipeline-1965-rs-cache-placeholders.ts` | rs-symbol-cache zero-value guard — seam self-test (rs-bars helpers, FAIL-loud), then prod audit of `rs-symbol-cache/{marketDate}/symbols/{symbol}` bars + replay of the fetch-time drop predicate (no placeholder survives; placeholder count is informational — purge is a separate decision; needs ADC, read-only; collection may be empty between runs) | [data-pipeline-1965-rs-cache-placeholders.md](data-pipeline-1965-rs-cache-placeholders.md) |
 | #1950 | `paper-trading-1950-options-gate.ts` | signal-cohort mint options-enabled gate — seam replay (stock-only vs full fan-out vs dep-absent), then prod audit of `st-config/optionsEnabledSymbols` (exists, uppercase/deduped `symbols[]`; needs ADC, read-only) + static wiring pin | [paper-trading-1950-options-gate.md](paper-trading-1950-options-gate.md) |
+| #1825 | `paper-trading-1825-2d-ingest-whitelist.ts` | auto-paper 2D allowlist — default scope + `EQV*2D` desc distinctness (no D/2D tradeId collision), D+2D same-barDate end-to-end mint, live `autoPaper` override mask check; post-deploy artifact scan for `*2D` trades (needs ADC, read-only) | [paper-trading-1825-2d-ingest-whitelist.md](paper-trading-1825-2d-ingest-whitelist.md) |
 
 ## Order across tasks
 
@@ -201,6 +202,7 @@ npx tsx scripts/verify/{script-name}.ts
 85. **#1950** — `paper-trading-1950-options-gate.ts` (mint options-enabled gate: stock-only seam replay → prod audit of `st-config/optionsEnabledSymbols` → static wiring pin; needs ADC, read-only)
 86. **#1824** — `indicator-lib-1824-twoday-response.ts` (twoDay response block on live symbol-data: folded index alignment + pair end-dates, zone gate ⇒ partitioned 2D_* dotMarkers, weekly HTF window, filterResponse opt-in; needs ADC, read-only)
 87. **#1823** — `indicator-lib-1823-twoday-emission.ts` (nightly 2D emission via the worker's real execute(): ≥45-folded gate, 2D_* type/date pins, last-pair-only subset check; post-deploy st-signals timeframe=2D audit; needs ADC, read-only)
+88. **#1825** — `paper-trading-1825-2d-ingest-whitelist.ts` (auto-paper 2D allowlist: default scope + distinct EQV*2D descs, D+2D same-day mint pair, live autoPaper override check; post-deploy *2D trade scan; needs ADC, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

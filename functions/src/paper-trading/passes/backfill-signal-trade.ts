@@ -583,8 +583,8 @@ export async function backfillSignalTrade(
  * Build the StSignal-shaped payload a doc-free mint stamps on the trade —
  * the symbol-review pane's contract is that a computed candidate IS the
  * signal (#1767). Every field the mint consumes is derivable from the
- * pick: direction from the `_LONG|_SHORT` suffix, timeframe from the `D_`
- * prefix (MINTABLE_SIGNAL_TYPE_RE already gates both), status CONFIRMED
+ * pick: direction from the `_LONG|_SHORT` suffix, timeframe from the
+ * `D_`/`2D_` prefix (MINTABLE_SIGNAL_TYPE_RE already gates both), status CONFIRMED
  * (stored-bar mints are closed-period by construction), and the
  * 'symbol-review' runId marks pane provenance — it can't collide with a
  * real run id. The pick's ibs carries through to signalIndicators when
@@ -602,8 +602,9 @@ function synthesizeComputedSignal(item: SignalPick): StSignal {
     signalType: item.signalType,
     barDate: item.signalBarDate,
     marketDate: item.signalBarDate,
-    direction: m[2] === 'LONG' ? TradeSide.LONG : TradeSide.SHORT,
-    timeframe: 'D',
+    direction: m[3] === 'LONG' ? TradeSide.LONG : TradeSide.SHORT,
+    // m[1] is 'D' | '2D' — the #1825 regex carries the timeframe group.
+    timeframe: m[1] as StSignal['timeframe'],
     indicators: item.ibs != null ? { ibs: item.ibs } : {},
     status: 'CONFIRMED',
     sourceRunId: 'symbol-review',
