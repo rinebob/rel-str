@@ -44,11 +44,11 @@ import {
   type CancelPaperTradeRequest,
   type CancelPaperTradeResponse,
   signalPickFromReviewOccurrence,
-  type SignalReviewOccurrence,
+  type SignalReviewComputedOccurrence,
   type SignalReviewStateDoc,
   type SignalReviewQueueRow,
   type GetSignalReviewQueueResponse,
-  type GetSignalReviewBundleResponse,
+  type OpenSignalReviewResponse,
 } from './paper-trading-contracts';
 import { OptionType, OptionQuoteSource, StrategyFrequency } from './options-common';
 import { TradeSide } from './common';
@@ -495,28 +495,31 @@ describe('curated signal-trade contracts (Thread #906)', () => {
 });
 
 describe('signal-selection review contracts (Thread #1117)', () => {
-  const checkedOccurrence: SignalReviewOccurrence = {
+  // Live row shape post-#1768 — the computed occurrence (#1759), not the
+  // retired persisted `SignalReviewOccurrence`.
+  const checkedOccurrence: SignalReviewComputedOccurrence = {
     occurrenceId: 'AAPL_2024-03-11_D_ST_TREND_RIDER_V1_LONG',
     symbol: 'AAPL',
     signalType: 'D_ST_TREND_RIDER_V1_LONG',
     signalBarDate: '2024-03-11',
-    signalTimeframe: 'D',
-    direction: TradeSide.LONG,
-    signalStatus: 'CONFIRMED',
-    signalIndicators: { sma20: 172.4 },
-    sourceRunId: 'run-1',
+    direction: 'long',
+    version: 'V1',
+    suppressed: false,
+    mintable: true,
     checked: true,
+    rejected: false,
     tradeId: '240311-sig-AAPL-EQV1L',
     tradeStatus: PaperTradeStatus.OPEN,
   };
-  const uncheckedOccurrence: SignalReviewOccurrence = {
+  const uncheckedOccurrence: SignalReviewComputedOccurrence = {
     ...checkedOccurrence,
     occurrenceId: 'AAPL_2024-02-28_D_ST_TREND_RIDER_V1_SHORT',
     signalType: 'D_ST_TREND_RIDER_V1_SHORT',
     signalBarDate: '2024-02-28',
-    direction: TradeSide.SHORT,
-    signalStatus: 'INTERIM',
+    direction: 'short',
     checked: false,
+    tradeId: undefined,
+    tradeStatus: undefined,
   };
 
   it('signalPickFromReviewOccurrence maps {symbol, signalBarDate, signalType} exactly', () => {
@@ -542,20 +545,20 @@ describe('signal-selection review contracts (Thread #1117)', () => {
     });
   });
 
-  it('bundle response: previousOpenedAt is string|null (null = first visit, all-new divider)', () => {
-    const firstVisit: GetSignalReviewBundleResponse = {
+  it('open response: previousOpenedAt is string|null (null = first visit, all-new divider)', () => {
+    const firstVisit: OpenSignalReviewResponse = {
       symbol: 'AAPL',
       previousOpenedAt: null,
       openedAt: '2026-11-20T18:00:00Z',
-      occurrences: [uncheckedOccurrence],
+      claims: [],
+      rejections: [],
     };
-    const revisit: GetSignalReviewBundleResponse = {
+    const revisit: OpenSignalReviewResponse = {
       ...firstVisit,
       previousOpenedAt: '2026-11-19T18:00:00Z',
     };
     expect(firstVisit.previousOpenedAt).toBeNull();
     expect(revisit.previousOpenedAt).toBe('2026-11-19T18:00:00Z');
-    expect(firstVisit.occurrences[0].checked).toBe(false);
   });
 
   it('review-state doc + queue rows carry the documented shapes', () => {

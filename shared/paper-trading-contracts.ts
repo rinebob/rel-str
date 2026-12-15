@@ -687,19 +687,20 @@ export interface DeletePaperTradesResponse {
 
 // ── Signal selection review (Thread #1117) ─────────────────────────────────
 //
-// The /signals/symbol-review pane's wire surface: a per-symbol BUNDLE of
-// st-signals occurrences joined server-side to the ledger, and a QUEUE of
-// PRIMARY ∪ SECONDARY members for the picker. Checkbox state IS ledger
-// membership — the join arrives computed. The FE does build
-// signalDedupeKey today (#1759's occurrence join + #1805's rejection
-// key verification) — the layout warning on MintResult.signalId still
-// stands for mint items, which take the pick fields, never the key.
+// The /signals/symbol-review pane's wire surface: a QUEUE of PRIMARY ∪
+// SECONDARY members for the picker, and a slim per-symbol OPEN seam
+// (stamps + claims + rejections, no st-signals read — #1765). Occurrence
+// rows come from the computed indicator payload; checkbox state IS ledger
+// membership, joined FE-side by signalDedupeKey (#1759's computed join +
+// #1805's rejection key verification). The layout warning on
+// MintResult.signalId still stands for mint items, which take the pick
+// fields, never the key.
 
 /** `st-config/signalReview` — per-symbol pane-visit stamps. One doc;
  *  ~288 list members' ISO strings fit trivially. Doc id constant:
  *  `SIGNAL_REVIEW_CONFIG_DOC` (@st/collections). */
 export interface SignalReviewStateDoc {
-  /** symbol → ISO timestamp of the most recent bundle read for it. */
+  /** symbol → ISO timestamp of the most recent open for it. */
   lastOpenedAt: Record<string, string>;
 }
 
@@ -721,59 +722,13 @@ export interface GetSignalReviewQueueResponse {
   rows: SignalReviewQueueRow[];
 }
 
-/** One occurrence row — a `st-signals` doc reshaped plus the server-side
- *  ledger join. `checked` = a signal-scoped PaperTrade claims this
- *  occurrence; `tradeId`/`tradeStatus` are the delete target and its
- *  lifecycle state (paired — present only when `checked`). */
-export interface SignalReviewOccurrence {
-  /** stSignalOccurrenceId — `{SYM}_{barDate}_{signalType}` (doc id). */
-  occurrenceId: string;
-  symbol: string;
-  /** e.g. D_ST_TREND_RIDER_V1_LONG. */
-  signalType: string;
-  /** YYYY-MM-DD — maps to SignalPick.signalBarDate. */
-  signalBarDate: string;
-  /** 'D' only in practice — the bundle query filters daily. Carried for
-   *  forward-compat if the pane later widens. */
-  signalTimeframe: StSignalTimeframe;
-  direction: TradeSide;
-  signalStatus: StSignalStatus;
-  /** Scalar indicator snapshot at fire time, verbatim. */
-  signalIndicators: Record<string, number | string | null>;
-  /** Run that first wrote this occurrence. */
-  sourceRunId: string;
-  checked: boolean;
-  tradeId?: string;
-  tradeStatus?: PaperTradeStatus;
-}
-
-/**
- * `getSignalReviewBundle` — everything the pane needs for one symbol in
- * one call: the full daily occurrence log, the ledger join, and the
- * "new since last visit" divider anchor. The read itself stamps
- * `lastOpenedAt[symbol]` — `previousOpenedAt` is the value BEFORE this
- * read stamped (the divider position for this render); `openedAt` is
- * the new stamp (what the next read will report as previousOpenedAt, so
- * the divider is stable across re-fetches within a session).
- */
-export interface GetSignalReviewBundleRequest {
-  symbol: string;
-}
-export interface GetSignalReviewBundleResponse {
-  symbol: string;
-  /** `null` on the symbol's first open → every occurrence is "new". */
-  previousOpenedAt: string | null;
-  openedAt: string;
-  /** Newest barDate first. */
-  occurrences: SignalReviewOccurrence[];
-}
-
 /**
  * `openSignalReview` — the slim per-symbol open seam (#1759/#1765): the
  * divider stamps + the curation ledger's claims for one symbol, with no
  * `st-signals` read — the pane's list source is the computed indicator
- * payload, not persisted occurrence docs. `getSignalReviewBundle` stays
- * deployed for compat; the pane stops calling it.
+ * payload, not persisted occurrence docs. The legacy
+ * `getSignalReviewBundle` request/response + `SignalReviewOccurrence`
+ * contracts were retired at #1768.
  */
 export interface OpenSignalReviewRequest {
   symbol: string;
@@ -888,7 +843,7 @@ export interface SignalReviewComputedOccurrence {
  *  is stripping — `occurrenceId` (a different, non-interchangeable id
  *  layout) and the join fields can never leak into a mint item the way
  *  a type cast would carry them. Accepts any row carrying the three pick
- *  fields — persisted `SignalReviewOccurrence` or computed
+ *  fields — any review row carrying the pick fields, e.g. a computed
  *  `SignalReviewComputedOccurrence` (#1759). */
 export function signalPickFromReviewOccurrence(
   occ: Pick<SignalPick, 'symbol' | 'signalBarDate' | 'signalType'> & { ibs?: number | null },

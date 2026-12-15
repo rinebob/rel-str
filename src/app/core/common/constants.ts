@@ -229,10 +229,6 @@ export enum CallableName {
   CANCEL_PAPER_TRADE = 'cancelPaperTrade',
   /** Paper trading: symbol queue for the signal-review pane (#553/#1117) */
   GET_SIGNAL_REVIEW_QUEUE = 'getSignalReviewQueue',
-  /** Paper trading: per-symbol occurrence bundle + openedAt stamp (#553/#1117).
-   *  Retained — the callable stays deployed for compat, but post-#1759 the
-   *  pane calls openSignalReview; no FE caller remains. */
-  GET_SIGNAL_REVIEW_BUNDLE = 'getSignalReviewBundle',
   /** Paper trading: per-symbol open seam — stamps + curation claims +
    *  rejections, no st-signals read (#553/#1117, task #1765) */
   OPEN_SIGNAL_REVIEW = 'openSignalReview',

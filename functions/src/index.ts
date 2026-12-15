@@ -178,11 +178,10 @@ export {
   generatePaperSignalTrades,
   deletePaperTrades,
 } from './paper-trading/signal-trade-callables';
-// Signal-selection review pane (#1650, #1765) — queue picker + per-symbol
-// bundle (legacy) + slim open seam (stamps + claims, no st-signals read)
+// Signal-selection review pane (#1650, #1765) — queue picker + slim open
+// seam (stamps + claims, no st-signals read)
 export {
   getSignalReviewQueue,
-  getSignalReviewBundle,
   openSignalReview,
   setSignalRejection,
 } from './paper-trading/signal-review-callables';
