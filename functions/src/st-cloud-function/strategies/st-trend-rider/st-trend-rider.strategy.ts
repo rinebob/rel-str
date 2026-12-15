@@ -23,6 +23,7 @@ import type {
   StrategyAdapter,
 } from '../base-strategy';
 import { detectLastBarSignals, type IbsFilterContext } from '../signal-detection';
+import { isValidPrice } from '../../../common/market-data-types';
 
 // =============================================================================
 // 1. METADATA
@@ -71,16 +72,31 @@ export const metadata: StrategyMetadata = {
 /**
  * Normalize cached bar format to OHLCV.
  * Cached bars may use various field names.
+ * Bars with no usable close are dropped — SA's 0.0001 placeholder rows
+ * carry no data; a real `ac` rescues the close, and sub-penny/missing
+ * o/h/l fields fall back to the close (same semantics as the
+ * symbol-data normalizeBar guard, #1955/#1965).
  */
-function normalizeBars(bars: any[]): OHLCV[] {
-  return bars.map(b => ({
-    open: b.open ?? b.o ?? 0,
-    high: b.high ?? b.h ?? 0,
-    low: b.low ?? b.l ?? 0,
-    close: b.close ?? b.c ?? 0,
-    volume: b.volume ?? b.v ?? 0,
-    date: b.d ?? b.date ?? b.t ?? '',
-  }));
+export function normalizeBars(bars: any[]): OHLCV[] {
+  const out: OHLCV[] = [];
+  for (const b of bars) {
+    const rawClose = Number(b?.close ?? b?.c);
+    const close = isValidPrice(rawClose) ? rawClose : Number(b?.ac);
+    if (!isValidPrice(close)) continue;
+    const pickOhl = (long: unknown, short: unknown): number => {
+      const v = Number(long ?? short);
+      return isValidPrice(v) ? v : close;
+    };
+    out.push({
+      open: pickOhl(b.open, b.o),
+      high: pickOhl(b.high, b.h),
+      low: pickOhl(b.low, b.l),
+      close,
+      volume: b.volume ?? b.v ?? 0,
+      date: b.d ?? b.date ?? b.t ?? '',
+    } as OHLCV);
+  }
+  return out;
 }
 
 /** Extract the date string from the last bar, supporting multiple cached bar formats. */

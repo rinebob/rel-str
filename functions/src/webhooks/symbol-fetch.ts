@@ -4,6 +4,8 @@ import { callPartnerTimeSeries, type PartnerInterval } from '../partner-proxy';
 import { persistWarning } from '../logging/warn';
 import { ENABLE_CONSOLE_LOGGING, RsCloudFunctionName, RS_SYMBOL_CACHE_COLLECTION, RS_SYMBOL_CACHE_SYMBOLS_SUBCOL } from './webhooks-config';
 import { db } from '../firebase-admin-init';
+import { isValidPrice } from '../common/market-data-types';
+import { effectiveClose, findPrevTradingBar, isWeekendDay } from './rs-bars';
 
 export type PartnerBar = {
   d?: string;
@@ -44,7 +46,16 @@ async function sleep(ms: number): Promise<void> {
   return new Promise((res) => setTimeout(res, ms));
 }
 
-export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOptions): Promise<PartnerBar[]> {
+export interface FetchDailyBarsDeps {
+  fetcher?: typeof callPartnerTimeSeries;
+  warn?: typeof persistWarning;
+}
+
+export async function fetchDailyBarsRange(
+  symbol: string,
+  opts: FetchRangeOptions,
+  deps?: FetchDailyBarsDeps,
+): Promise<PartnerBar[]> {
   const interval: PartnerInterval = opts.interval ?? 'DAILY';
 
   // Call partner API for the explicit [from,to] window provided by the caller.
@@ -61,7 +72,7 @@ export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOption
 
   let data: any;
   try {
-    data = await callPartnerTimeSeries(req);
+    data = await (deps?.fetcher ?? callPartnerTimeSeries)(req);
   } catch (e: any) {
     logger.error('callPartnerTimeSeries_failed', {
       symbol,
@@ -113,19 +124,17 @@ export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOption
       );
     }
     try {
-    //   let anomalies = 0;
       for (const b of bars as any[]) {
         const day = String(b?.d || '');
         if (!day) continue;
-        const todayClose = Number(b?.ac ?? b?.c ?? 0);
+        const todayClose = effectiveClose(b);
         const cp = Number(b?.cp);
         const issues: string[] = [];
-        if (!(Number.isFinite(todayClose) && todayClose > 0)) issues.push('close_nonpositive_or_nonfinite');
-        if (!Number.isFinite(cp) && Number.isFinite(todayClose) && todayClose > 0) issues.push('cp_nonfinite');
+        if (!isValidPrice(todayClose)) issues.push('close_nonpositive_or_nonfinite');
+        if (!Number.isFinite(cp) && isValidPrice(todayClose)) issues.push('cp_nonfinite');
         if (issues.length) {
-        //   anomalies++;
           try {
-            await persistWarning('sa_bar_anomaly', {
+            await (deps?.warn ?? persistWarning)('sa_bar_anomaly', {
               function: RsCloudFunctionName.PROCESS_DATA_READY,
               symbol,
               day,
@@ -135,7 +144,6 @@ export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOption
           } catch {}
         }
       }
-      // if (anomalies > 0) logger.info('partner_timeseries_bar_anomalies', { symbol, anomalies });
     } catch {}
 
     try {
@@ -163,29 +171,23 @@ export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOption
     });
   }
 
-  // Apply DAILY normalization 
-  if (interval === 'DAILY' && bars.length > 0) {
-    const isWeekend = (dayStr?: string) => {
-      if (!dayStr) return false;
-      const dow = new Date(dayStr + 'T00:00:00.000Z').getUTCDay();
-      return dow === 0 || dow === 6;
-    };
+  // Positional scans (prev-close, pct-by-day) are order-dependent — sort
+  // for every interval, not just DAILY (#1965 review).
+  if (bars.length > 0) {
     bars.sort((a: any, b: any) => String(a?.d || '').localeCompare(String(b?.d || '')));
+  }
+
+  // Apply DAILY normalization
+  if (interval === 'DAILY' && bars.length > 0) {
     let derivedCount = 0;
     for (let i = 0; i < bars.length; i++) {
       const curr = bars[i] as any;
       const day = String(curr?.d || '');
-      if (!day || isWeekend(day)) continue;
-      let j = i - 1;
-      let prev: any | undefined;
-      while (j >= 0 && !prev) {
-        const pd = String(bars[j]?.d || '');
-        if (pd && !isWeekend(pd)) prev = bars[j];
-        j--;
-      }
-      const todayClose = Number(curr?.ac ?? curr?.c ?? 0);
-      const prevClose = Number(prev?.ac ?? prev?.c ?? 0);
-      if (Number.isFinite(todayClose) && todayClose > 0 && Number.isFinite(prevClose) && prevClose > 0) {
+      if (!day || isWeekendDay(day)) continue;
+      const prev = findPrevTradingBar(bars, i);
+      const todayClose = effectiveClose(curr);
+      const prevClose = effectiveClose(prev);
+      if (isValidPrice(todayClose) && isValidPrice(prevClose)) {
         if (!Number.isFinite(Number(curr?.cp))) {
           curr.cp = Number((((todayClose - prevClose) / prevClose) * 100).toFixed(6));
           derivedCount++;
@@ -201,7 +203,25 @@ export async function fetchDailyBarsRange(symbol: string, opts: FetchRangeOption
     if (derivedCount > 0) logger.info('partner_timeseries_derived_cp', { symbol, interval, derivedCount });
   }
 
-  return bars as PartnerBar[];
+  // Drop bars with no usable close AND no usable intraday price — SA's
+  // 0.0001 placeholder rows carry no data (#1965). A real `ac` or `ip`
+  // rescues the bar (same rescue semantics as normalizeBar, #1955);
+  // effectiveClose checks ac and c independently so a placeholder `ac`
+  // can't shadow a real `c`.
+  const usable = (bars as PartnerBar[]).filter(
+    (b) => isValidPrice(effectiveClose(b)) || isValidPrice(b?.ip),
+  );
+  if (usable.length !== bars.length) {
+    logger.warn('symbol_fetch_bars_dropped', {
+      symbol,
+      interval,
+      from: fromIso,
+      to: toIso,
+      dropped: bars.length - usable.length,
+    });
+  }
+
+  return usable;
 }
 
 /**

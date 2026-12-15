@@ -5,7 +5,7 @@
  * share the same normalization, merging, and period-deduplication logic without
  * creating a circular dependency between the two modules.
  */
-import type { OhlcBar } from '../common/market-data-types';
+import { isValidPrice, type OhlcBar } from '../common/market-data-types';
 
 /**
  * Convert a raw SA partner bar to our compact OhlcBar.
@@ -30,7 +30,7 @@ export function normalizeBar(raw: any): OhlcBar | null {
   // internally consistent. Fall back to the adjusted close only when `c`
   // isn't a real price (placeholder months carry c=0.0001 with a real
   // `ac`); `??` alone would shadow a valid `ac` whenever `c` is zero (#1955).
-  const ok = (x: number) => Number.isFinite(x) && x >= 0.01;
+  const ok = isValidPrice;
   const c = ok(cRaw) ? cRaw : ac;
   const v = Number(raw?.v);
 

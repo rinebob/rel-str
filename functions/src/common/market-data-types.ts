@@ -18,3 +18,16 @@ export interface OhlcBar {
   v?: number;
   barStatus?: -1 | 0 | 1;  // SA interim/end-of-period flag (-1 opening, 0 interim, 1 final)
 }
+
+/**
+ * Shared sub-penny floor for usable prices. SA serves 0.0001 placeholder
+ * bars where upstream has no data; nothing this app tracks trades below a
+ * cent, so a close under this is "no data", not a price (#1955/#1965).
+ */
+export const MIN_VALID_PRICE = 0.01;
+
+/** Whether a raw field value is a usable (finite, >= MIN_VALID_PRICE) price. */
+export function isValidPrice(x: unknown): boolean {
+  const n = Number(x);
+  return Number.isFinite(n) && n >= MIN_VALID_PRICE;
+}

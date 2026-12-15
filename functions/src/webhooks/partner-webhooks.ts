@@ -56,6 +56,7 @@ import { runCanonicalRsEngineForPair, type PhaseSeriesPointWithMetrics } from '.
 import type { ActivityEvent } from '../types/signal.types';
 import { RsPhase } from '../types/partner';
 import { persistWarning } from '../logging/warn';
+import { isValidPrice } from '../common/market-data-types';
 
 // Firebase Admin and Firestore are initialized in ../firebase-admin-init
 // Shared constants and enums have been moved to ./webhooks-config
@@ -385,7 +386,7 @@ export async function processPairLive(
       const latestDay = String(latest?.day || '').trim();
       const latestTargetClose = Number(latest?.targetClose);
 
-      if (!Number.isFinite(latestTargetClose) || latestTargetClose <= 0) {
+      if (!isValidPrice(latestTargetClose)) {
         throw new Error(`latest target price missing/invalid for pair=${pairId} day=${latestDay}`);
       }
 

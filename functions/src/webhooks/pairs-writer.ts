@@ -7,6 +7,8 @@ import { logger } from 'firebase-functions/v2';
 import { RsCloudFunctionName, SILENCE_MISSING_POST_TIME } from './webhooks-config';
 import { persistWarning } from '../logging/warn';
 import { Interval } from '../types/signal.types';
+import { isValidPrice } from '../common/market-data-types';
+import { effectiveClose, findPrevTradingBar, lastPctWindow, pctByDay } from './rs-bars';
 
 /**
  * Write unified RS series for a pair into Firestore (pairs-data schema).
@@ -76,22 +78,6 @@ export async function writeUnifiedSeries(
     if (d) targetIndexByDay.set(d, i);
   }
 
-  const isWeekend = (dayStr?: string) => {
-    if (!dayStr) return false;
-    const dow = new Date(dayStr + 'T00:00:00.000Z').getUTCDay();
-    return dow === 0 || dow === 6;
-  };
-  function findPrevTradingBar(bars: PartnerBar[], idx?: number): PartnerBar | undefined {
-    if (idx === undefined || idx <= 0) return undefined;
-    let j = idx - 1;
-    while (j >= 0) {
-      const d = bars[j]?.d;
-      if (d && !isWeekend(d)) return bars[j];
-      j--;
-    }
-    return undefined;
-  }
-
   // Frontend V1-inspired RS rank calculation
   // COMPARISON_MATRICES from FE (rs.constants.ts)
   const COMPARISON_MATRICES: string[] = [
@@ -101,30 +87,8 @@ export async function writeUnifiedSeries(
     '11000','11001','11010','11011','11100','11101','11110','11111',
   ];
 
-  // Build day->percentChange map anchored to prior-day post-close for both base and target
-  const pctByDay = (bars: PartnerBar[]): Map<string, number> => {
-    const out = new Map<string, number>();
-    for (let i = 0; i < bars.length; i++) {
-      const b = bars[i];
-      const d = b?.d;
-      if (!d) continue;
-      // Use adjusted close (ac) when present; fallback to c
-      const today = Number(b?.ac ?? b?.c ?? 0);
-      // Find prior trading day's post-close
-      let prevIdx = i - 1;
-      let prev: PartnerBar | undefined;
-      while (prevIdx >= 0 && !prev) {
-        const pd = bars[prevIdx]?.d;
-        if (pd && !isWeekend(pd)) prev = bars[prevIdx];
-        prevIdx--;
-      }
-      const prevClose = Number(prev?.ac ?? prev?.c ?? 0);
-      const pct = prevClose > 0 ? ((today - prevClose) / prevClose) * 100 : 0;
-      out.set(d, Number(pct.toFixed(6)));
-    }
-    return out;
-  };
-
+  // Day→percentChange maps anchored to prior usable close (rs-bars pctByDay —
+  // sub-penny placeholder bars produce no entry, #1965).
   const basePctByDay = pctByDay(baselineBars);
   const targetPctByDay = pctByDay(targetBars);
 
@@ -138,23 +102,8 @@ export async function writeUnifiedSeries(
     const ti = targetIndexByDay.get(day);
     if (bi === undefined || ti === undefined) return {};
 
-    // Collect last 5 trading days including current if available
-    const collectLast5 = (bars: PartnerBar[], startIdx: number): number[] => {
-      const arr: number[] = [];
-      let idx = startIdx;
-      while (idx >= 0 && arr.length < 5) {
-        const d = bars[idx]?.d;
-        if (d && !isWeekend(d)) {
-          arr.push((bars === baselineBars ? basePctByDay : targetPctByDay).get(d) ?? 0);
-        }
-        idx--;
-      }
-      // reverse to chronological order
-      return arr.reverse();
-    };
-
-    let baseWin = collectLast5(baselineBars, bi);
-    let targWin = collectLast5(targetBars, ti);
+    let baseWin = lastPctWindow(baselineBars, bi, basePctByDay);
+    let targWin = lastPctWindow(targetBars, ti, targetPctByDay);
     if (baseWin.length < 5 || targWin.length < 5) return {}; // insufficient history
 
     // Apply V1 ranking logic
@@ -208,12 +157,12 @@ export async function writeUnifiedSeries(
     const ti = targetIndexByDay.get(e.day);
     const prevBase = findPrevTradingBar(baselineBars, bi);
     const prevTarget = findPrevTradingBar(targetBars, ti);
-    const prevBaseClose = Number(prevBase?.ac || prevBase?.c || 0);
-    const prevTargetClose = Number(prevTarget?.ac || prevTarget?.c || 0);
-    const baseChange = Number.isFinite(prevBaseClose) && prevBaseClose > 0 ? e.baseClose - prevBaseClose : 0;
-    const targetChange = Number.isFinite(prevTargetClose) && prevTargetClose > 0 ? e.targetClose - prevTargetClose : 0;
-    const basePct = Number.isFinite(prevBaseClose) && prevBaseClose > 0 ? (baseChange / prevBaseClose) * 100 : 0;
-    const targetPct = Number.isFinite(prevTargetClose) && prevTargetClose > 0 ? (targetChange / prevTargetClose) * 100 : 0;
+    const prevBaseClose = effectiveClose(prevBase);
+    const prevTargetClose = effectiveClose(prevTarget);
+    const baseChange = isValidPrice(prevBaseClose) ? e.baseClose - prevBaseClose : 0;
+    const targetChange = isValidPrice(prevTargetClose) ? e.targetClose - prevTargetClose : 0;
+    const basePct = isValidPrice(prevBaseClose) ? (baseChange / prevBaseClose) * 100 : 0;
+    const targetPct = isValidPrice(prevTargetClose) ? (targetChange / prevTargetClose) * 100 : 0;
 
     // Calculate RS metrics
     const metrics = calculateMetricsForDay(e.day);

@@ -2,6 +2,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase-admin-init';
 import { WARNINGS_COLLECTION, WARNINGS_CAP_PER_RUN } from '../webhooks/webhooks-config';
 import { logger } from 'firebase-functions/v2';
+import { assertProdWritesAllowed } from '../common/prod-write-guard';
 
 /** Module-scoped counters reset with each cold start (sufficient for per-run/process cap). */
 let warningsPersistedCount = 0;
@@ -99,6 +100,18 @@ export async function persistWarning(
 ): Promise<void> {
   // Track counts by type regardless of whether we drop later
   countsByType.set(type, (countsByType.get(type) || 0) + 1);
+
+  // Prod-write boundary (#1855/#1965): persistWarning is default-reachable
+  // through dep seams (e.g. fetchDailyBarsRange's `deps.warn ?? persistWarning`).
+  // Refuse the write outside Cloud Run but stay best-effort — callers swallow
+  // failures and several call sites are fire-and-forget (`void`), so throwing
+  // would turn a telemetry guard into unhandled rejections / aborted runs.
+  try {
+    assertProdWritesAllowed('persistWarning');
+  } catch (e: any) {
+    logger.warn('persist_warning_skipped_prod_write_guard', { type, message: e?.message });
+    return;
+  }
 
   // Apply per-process cap
   if (warningsPersistedCount >= WARNINGS_CAP_PER_RUN) {

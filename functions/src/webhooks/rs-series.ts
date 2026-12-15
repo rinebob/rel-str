@@ -8,6 +8,8 @@ import type { PartnerBar, PhaseSeriesPoint } from './webhooks-config';
 import { RsPhase } from '../types/partner';
 import { SILENCE_RS_SERIES_INFO, RsCloudFunctionName } from './webhooks-config';
 import { persistWarning } from '../logging/warn';
+import { isValidPrice } from '../common/market-data-types';
+import { effectiveClose, findPrevTradingClose } from './rs-bars';
 
 /** Return day-of-week label (UTC) for a YYYY-MM-DD string. */
 function dowLabelUTC(dayStr: string): string {
@@ -59,12 +61,6 @@ export function buildPhaseSeries(
   logger: any,
   opts?: { from?: string; to?: string }
 ): PhaseSeriesPoint[] {
-  // Helper: weekend check
-  const isWeekend = (dayStr?: string) => {
-    if (!dayStr) return false;
-    const dow = new Date(dayStr + 'T00:00:00.000Z').getUTCDay();
-    return dow === 0 || dow === 6;
-  };
 
   const baseByDay = new Map<string, PartnerBar>();
   for (const b of baselineBars) if (b?.d) baseByDay.set(b.d!, b);
@@ -73,20 +69,6 @@ export function buildPhaseSeries(
   for (let i = 0; i < baselineBars.length; i++) if (baselineBars[i]?.d) baseIndexByDay.set(baselineBars[i]!.d!, i);
   const targIndexByDay = new Map<string, number>();
   for (let i = 0; i < targetBars.length; i++) if (targetBars[i]?.d) targIndexByDay.set(targetBars[i]!.d!, i);
-
-  const findPrevTradingClose = (bars: PartnerBar[], idx: number | undefined): number | undefined => {
-    if (idx === undefined || idx <= 0) return undefined;
-    let j = idx - 1;
-    while (j >= 0) {
-      const d = bars[j]?.d;
-      if (d && !isWeekend(d)) {
-        const c = Number(bars[j]?.ac ?? bars[j]?.c ?? 0);
-        return Number.isFinite(c) && c > 0 ? c : undefined;
-      }
-      j--;
-    }
-    return undefined;
-  };
 
   const rangeFrom = opts?.from ? String(opts.from).slice(0, 10) : undefined;
   const rangeTo = opts?.to ? String(opts.to).slice(0, 10) : undefined;
@@ -156,8 +138,8 @@ export function buildPhaseSeries(
         const ti = targIndexByDay.get(t.d);
         const prevBaseClose = findPrevTradingClose(baselineBars, bi);
         const prevTargetClose = findPrevTradingClose(targetBars, ti);
-        const canDeriveTargetIpc = Number.isFinite(targetIp) && targetIp > 0 && Number.isFinite(prevTargetClose) && (prevTargetClose as number) > 0;
-        const canDeriveBaseIpc = Number.isFinite(baseIp) && baseIp > 0 && Number.isFinite(prevBaseClose) && (prevBaseClose as number) > 0;
+        const canDeriveTargetIpc = isValidPrice(targetIp) && isValidPrice(prevTargetClose);
+        const canDeriveBaseIpc = isValidPrice(baseIp) && isValidPrice(prevBaseClose);
         const targetIpc = Number.isFinite(targetIpcRaw)
           ? targetIpcRaw
           : (canDeriveTargetIpc ? ((targetIp - (prevTargetClose as number)) / (prevTargetClose as number)) * 100 : NaN);
@@ -166,8 +148,8 @@ export function buildPhaseSeries(
           : (canDeriveBaseIpc ? ((baseIp - (prevBaseClose as number)) / (prevBaseClose as number)) * 100 : NaN);
 
         const missing: string[] = [];
-        if (!(Number.isFinite(targetIp) && targetIp > 0)) missing.push('target_ip');
-        if (!(Number.isFinite(baseIp) && baseIp > 0)) missing.push('baseline_ip');
+        if (!isValidPrice(targetIp)) missing.push('target_ip');
+        if (!isValidPrice(baseIp)) missing.push('baseline_ip');
         if (!Number.isFinite(targetIpc)) missing.push('target_ipc_derived');
         if (!Number.isFinite(baseIpc)) missing.push('baseline_ipc_derived');
         if (missing.length > 0) {
@@ -203,14 +185,14 @@ export function buildPhaseSeries(
         const prevBaseClose = findPrevTradingClose(baselineBars, bi);
         const prevTargetClose = findPrevTradingClose(targetBars, ti);
 
-        const todayTargetClose = Number(t.ac ?? t.c ?? 0);
-        const todayBaseClose = Number(base?.ac ?? base?.c ?? 0);
+        const todayTargetClose = effectiveClose(t);
+        const todayBaseClose = effectiveClose(base);
 
         const targetCpRaw = Number(t.cp);
         const baseCpRaw = Number(base?.cp);
 
-        const canDeriveTargetCp = Number.isFinite(todayTargetClose) && todayTargetClose > 0 && Number.isFinite(prevTargetClose) && (prevTargetClose as number) > 0;
-        const canDeriveBaseCp = Number.isFinite(todayBaseClose) && todayBaseClose > 0 && Number.isFinite(prevBaseClose) && (prevBaseClose as number) > 0;
+        const canDeriveTargetCp = isValidPrice(todayTargetClose) && isValidPrice(prevTargetClose);
+        const canDeriveBaseCp = isValidPrice(todayBaseClose) && isValidPrice(prevBaseClose);
 
         const targetCpEff = Number.isFinite(targetCpRaw)
           ? targetCpRaw
@@ -220,8 +202,8 @@ export function buildPhaseSeries(
           : (canDeriveBaseCp ? ((todayBaseClose - (prevBaseClose as number)) / (prevBaseClose as number)) * 100 : NaN);
 
         const missing = [] as string[];
-        if (!(todayTargetClose > 0)) missing.push('target_close');
-        if (!(todayBaseClose > 0)) missing.push('baseline_close');
+        if (!isValidPrice(todayTargetClose)) missing.push('target_close');
+        if (!isValidPrice(todayBaseClose)) missing.push('baseline_close');
         if (!Number.isFinite(targetCpEff)) missing.push('target_cp_derived');
         if (!Number.isFinite(baseCpEff)) missing.push('baseline_cp_derived');
         if (missing.length > 0) {
@@ -258,14 +240,14 @@ export function buildPhaseSeries(
       const prevBaseClose = findPrevTradingClose(baselineBars, bi);
       const prevTargetClose = findPrevTradingClose(targetBars, ti);
 
-      const todayTargetClose = Number(t.ac ?? t.c ?? 0);
-      const todayBaseClose = Number(base?.ac ?? base?.c ?? 0);
+      const todayTargetClose = effectiveClose(t);
+      const todayBaseClose = effectiveClose(base);
 
       const targetCpRaw = Number(t.cp);
       const baseCpRaw = Number(base?.cp);
 
-      const canDeriveTargetCp = Number.isFinite(todayTargetClose) && todayTargetClose > 0 && Number.isFinite(prevTargetClose) && (prevTargetClose as number) > 0;
-      const canDeriveBaseCp = Number.isFinite(todayBaseClose) && todayBaseClose > 0 && Number.isFinite(prevBaseClose) && (prevBaseClose as number) > 0;
+      const canDeriveTargetCp = isValidPrice(todayTargetClose) && isValidPrice(prevTargetClose);
+      const canDeriveBaseCp = isValidPrice(todayBaseClose) && isValidPrice(prevBaseClose);
 
       const targetCpEff = Number.isFinite(targetCpRaw)
         ? targetCpRaw
@@ -275,8 +257,8 @@ export function buildPhaseSeries(
         : (canDeriveBaseCp ? ((todayBaseClose - (prevBaseClose as number)) / (prevBaseClose as number)) * 100 : NaN);
 
       const missing = [] as string[];
-      if (!(todayTargetClose > 0)) missing.push('target_close');
-      if (!(todayBaseClose > 0)) missing.push('baseline_close');
+      if (!isValidPrice(todayTargetClose)) missing.push('target_close');
+      if (!isValidPrice(todayBaseClose)) missing.push('baseline_close');
       if (!Number.isFinite(targetCpEff)) missing.push('target_cp_derived');
       if (!Number.isFinite(baseCpEff)) missing.push('baseline_cp_derived');
       if (missing.length > 0) {
@@ -329,13 +311,15 @@ export function buildPhaseSeries(
       ? Number((target as any)._cp_eff ?? target.cp)
       : (isLatest ? Number((target as any)._ipc_eff ?? target.ipc) : Number((target as any)._cp_eff ?? target.cp));
 
-    // Close inputs by phase (price reference)
+    // Close inputs by phase (price reference). effectiveClose prefers a
+    // valid ac and falls back to a valid c — a placeholder on one field
+    // can't shadow a real price on the other (#1965).
     const bClose = phase === RsPhase.POST
-      ? (Number(base.ac) || Number(base.c) || 0)
-      : (isLatest ? Number(base.ip) : (Number(base.ac) || Number(base.c) || 0));
+      ? effectiveClose(base)
+      : (isLatest ? Number(base.ip) : effectiveClose(base));
     const tClose = phase === RsPhase.POST
-      ? (Number(target.ac) || Number(target.c) || 0)
-      : (isLatest ? Number(target.ip) : (Number(target.ac) || Number(target.c) || 0));
+      ? effectiveClose(target)
+      : (isLatest ? Number(target.ip) : effectiveClose(target));
 
     if (!Number.isFinite(bCp) || !Number.isFinite(tCp)) {
       if (!SILENCE_RS_SERIES_INFO) {
@@ -366,7 +350,7 @@ export function buildPhaseSeries(
       }
       continue;
     }
-    if (!Number.isFinite(bClose) || !Number.isFinite(tClose)) {
+    if (!isValidPrice(bClose) || !isValidPrice(tClose)) {
       if (!SILENCE_RS_SERIES_INFO) {
         logger.info('rs_series_skip_calc_nonfinite_price', {
           day,
@@ -380,33 +364,6 @@ export function buildPhaseSeries(
       if (inRequestedRange(day)) {
         try {
           void persistWarning('rs_series_calc_nonfinite_price', {
-            function: RsCloudFunctionName.WRITE_UNIFIED_SERIES,
-            pairId: `${baselineSymbol}-${targetSymbol}`,
-            baseline: baselineSymbol,
-            target: targetSymbol,
-            phase,
-            day,
-            baseClose,
-            targetClose,
-          });
-        } catch {}
-      }
-      continue;
-    }
-    if (bClose <= 0 || tClose <= 0) {
-      if (!SILENCE_RS_SERIES_INFO) {
-        logger.info('rs_series_skip_calc_nonpositive_price', {
-          day,
-          phase,
-          baseline: baselineSymbol,
-          target: targetSymbol,
-          baseClose,
-          targetClose
-        });
-      }
-      if (inRequestedRange(day)) {
-        try {
-          void persistWarning('rs_series_calc_nonpositive_price', {
             function: RsCloudFunctionName.WRITE_UNIFIED_SERIES,
             pairId: `${baselineSymbol}-${targetSymbol}`,
             baseline: baselineSymbol,

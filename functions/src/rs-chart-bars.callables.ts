@@ -2,6 +2,7 @@ import { onCall } from 'firebase-functions/v2/https';
 import * as logger from 'firebase-functions/logger';
 
 import { fetchDailyBarsRange, PartnerBar } from './webhooks/symbol-fetch';
+import { isValidPrice } from './common/market-data-types';
 
 /**
  * Supported bar intervals for Savant / RS chart OHLC requests.
@@ -46,21 +47,25 @@ export function normalizePartnerDailyBar(b: PartnerBar): PartnerDailyBarDTO {
   const open = Number((b as any)?.o);
   const high = Number((b as any)?.h);
   const low = Number((b as any)?.l);
-  const close = Number((b as any)?.c);
+  // A placeholder `c` carrying a real `ac` rescues the close; a sub-penny
+  // value is never emitted — the FE would draw a candle at ~0 (#1965).
+  const rawClose = Number((b as any)?.c);
+  const close = isValidPrice(rawClose) ? rawClose : Number((b as any)?.ac);
   const volume = Number((b as any)?.v);
 
   const issues: string[] = [];
   if (!date) issues.push('missing_date');
-  if (!Number.isFinite(open)) issues.push('open_nonfinite');
-  if (!Number.isFinite(high)) issues.push('high_nonfinite');
-  if (!Number.isFinite(low)) issues.push('low_nonfinite');
-  if (!Number.isFinite(close)) issues.push('close_nonfinite');
+  if (!isValidPrice(open)) issues.push('open_invalid');
+  if (!isValidPrice(high)) issues.push('high_invalid');
+  if (!isValidPrice(low)) issues.push('low_invalid');
+  if (!isValidPrice(close)) issues.push('close_invalid');
+  if (!isValidPrice(rawClose) && isValidPrice(close)) issues.push('close_rescued_ac');
 
   const base: PartnerDailyBarDTO = { date };
-  if (Number.isFinite(open)) base.open = open;
-  if (Number.isFinite(high)) base.high = high;
-  if (Number.isFinite(low)) base.low = low;
-  if (Number.isFinite(close)) base.close = close;
+  if (isValidPrice(open)) base.open = open;
+  if (isValidPrice(high)) base.high = high;
+  if (isValidPrice(low)) base.low = low;
+  if (isValidPrice(close)) base.close = close;
   if (Number.isFinite(volume) && volume > 0) base.volume = volume;
   if (issues.length) base.issues = issues;
   return base;

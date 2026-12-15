@@ -3,6 +3,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions';
 import { db } from '../firebase-admin-init';
 import { fetchDailyBarsRange, type PartnerBar } from '../webhooks/symbol-fetch';
+import { isValidPrice } from '../common/market-data-types';
 
 interface TradeDoc {
   symbol?: string;
@@ -53,7 +54,7 @@ async function getLatestPriceFromSavant(symbol: string): Promise<{ price: number
   const price = typeof rawPrice === 'number' ? rawPrice : rawPrice != null ? Number(rawPrice) : NaN;
   const t = Number(last?.t);
 
-  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(t)) {
+  if (!isValidPrice(price) || !Number.isFinite(t)) {
     return null;
   }
 

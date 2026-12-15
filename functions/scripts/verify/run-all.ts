@@ -104,6 +104,7 @@ const scripts = [
   'multi-leg-spread-1890-emit-qa.ts',
   'backtest-signal-histogram-1921-generate.ts',
   'data-pipeline-1941-weekly-dedup.ts',
+  'data-pipeline-1965-rs-cache-placeholders.ts',
   'paper-trading-1950-options-gate.ts',
 ];
 
