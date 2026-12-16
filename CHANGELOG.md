@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-16]
+
+### Added
+- [Signal Analytics] 1900-1980_SHARED-IMPL-BACKTEST: artifact v2 contract + `signalTypes` filter dim (Thread #1969, Blueprint #1977) — `SignalHistogramRow.t: string[]` sorted co-fire set (V1+V2 same-day collapses to one row carrying both ids — `dedupeSignals` unions `t` on (s|d|dir)); `SignalHistogramArtifact.signalTypes` readonly registry snapshot + `version` 1→2 (stale v1 assets fail the guard rather than silently lacking the field); `SIGNAL_HISTOGRAM_TYPES` (`D_ST_TREND_RIDER_V1/V2` → `Trend Rider V1/V2`) + `SignalHistogramTypeId` + `signalTypeId()` (strips trailing `_(LONG|SHORT)$` only — TR-family default; mid-string-direction families register explicit ids); `SignalHistogramFilter.signalTypes` OR-within-selection dim gated before `attrsFor` in `aggregateSignalRows` + `aggregateSignalRowsByMember` (empty/undefined = merged view; unregistered ids still filter — registry is display metadata, not a gate); generator emits `t: [signalTypeId(sig.signalType)]` (id from the emitted signalType, not the loop variable); BE emit files ride in the same commit — required `t` makes non-t row literals unconstructable; 58/58 touched specs + 24,381/24,381 full suite
+- [Signal Analytics] 1900-1980_DOCS-BACKTEST: Task #1980 + Thread #1969 docs — PRD (Approved — co-fire `t[]`, interval-namespaced ids, snapshot registry, OR/AND semantics, v1→v2 train), IMPL/TEST ×3 areas (SHARED Complete; BE IMPL carries post-#1980 scope note — emit/merge moved, regen remains), CODE-REVIEW (PASS — dedupe `t`-loss critical + emit gap major fixed in-gate), UAT (Complete, QA #2000 — S1–S6 green, 24/24 tsx checks) + changelog
+
 ## [2026-12-14]
 
 ### Removed
