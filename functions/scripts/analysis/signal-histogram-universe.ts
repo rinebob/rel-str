@@ -11,7 +11,11 @@
  * sector/industry/marketCapTier with UNCLASSIFIED fallbacks.
  * `dedupeSignals` collapses V1+V2 hits on the same (symbol,date,dir).
  */
-import { UNCLASSIFIED, SIGNAL_HISTOGRAM_ARTIFACT_VERSION } from '@st/histogram-artifact';
+import {
+  UNCLASSIFIED,
+  SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
+  SIGNAL_HISTOGRAM_TYPES,
+} from '@st/histogram-artifact';
 import type {
   SignalHistogramArtifact,
   SignalHistogramRow,
@@ -111,15 +115,19 @@ export async function joinSymbolAttrs(
 }
 
 /** A symbol firing V1-uptick and V2-zero-cross on the same day in the same
- *  direction counts once. First occurrence wins; input order preserved. */
+ *  direction counts once — the survivors' `t` carries the union of every
+ *  collapsed row's type ids (sorted for determinism, #1980). First
+ *  occurrence's position wins; input order preserved. */
 export function dedupeSignals(rows: SignalHistogramRow[]): SignalHistogramRow[] {
-  const seen = new Set<string>();
-  return rows.filter((r) => {
+  const byKey = new Map<string, SignalHistogramRow>();
+  for (const r of rows) {
     const key = `${r.s}|${r.d}|${r.dir}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+    const prev = byKey.get(key);
+    byKey.set(key, prev
+      ? { ...prev, t: [...new Set([...prev.t, ...r.t])].sort() }
+      : { ...r, t: [...r.t].sort() });
+  }
+  return [...byKey.values()];
 }
 
 /** Final artifact assembly — contract envelope + rows sorted by (d, s).
@@ -134,6 +142,7 @@ export function assembleArtifact(
   return {
     version: SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
     generatedAt,
+    signalTypes: SIGNAL_HISTOGRAM_TYPES,
     universe,
     symbols,
     signals: [...rows].sort((a, b) => a.d.localeCompare(b.d) || a.s.localeCompare(b.s)),

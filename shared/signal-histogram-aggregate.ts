@@ -4,10 +4,10 @@
  *
  * Pure re-aggregation for the histogram surface: artifact signal rows +
  * the per-symbol attribute table → per-date distinct-symbol buckets,
- * constrained by sector/industry/capTier/list filters. AND across
- * dimensions, OR within a dimension, absent/empty set = unconstrained.
- * Framework-free so it is jestable without Angular and shared by the FE
- * store (and any future BE consumer).
+ * constrained by signal-type and sector/industry/capTier/list filters.
+ * AND across dimensions, OR within a dimension, absent/empty set =
+ * unconstrained. Framework-free so it is jestable without Angular and
+ * shared by the FE store (and any future BE consumer).
  */
 import { UNCLASSIFIED } from './signal-histogram-artifact';
 import type {
@@ -22,6 +22,9 @@ export interface SignalHistogramFilter {
   marketCapTiers?: ReadonlySet<string>;
   /** matches when the symbol's lists[] contains ANY member */
   lists?: ReadonlySet<string>;
+  /** matches when the row's t[] contains ANY member — row-level, not an
+   *  attr; undefined/empty = no type filter (#1980) */
+  signalTypes?: ReadonlySet<string>;
 }
 
 export interface SignalHistogramBucket {
@@ -70,6 +73,13 @@ function attrsFor(
   return symbols[symbol] ?? MISSING_ATTRS;
 }
 
+/** Row-level clause — cheaper than the attr resolve, so it gates first:
+ *  any of the row's fired type ids is selected (OR-within-selection). */
+function typePasses(row: SignalHistogramRow, filter: SignalHistogramFilter): boolean {
+  const sel = filter.signalTypes;
+  return sel === undefined || sel.size === 0 || row.t.some((id) => sel.has(id));
+}
+
 function passes(attrs: SignalHistogramSymbolAttrs, filter: SignalHistogramFilter): boolean {
   const lists = filter.lists;
   return (
@@ -87,6 +97,7 @@ export function aggregateSignalRows(
 ): SignalHistogramBucket[] {
   const byDate = new Map<string, Map<SignalHistogramDirection, Set<string>>>();
   for (const row of signals) {
+    if (!typePasses(row, filter)) continue;
     if (!passes(attrsFor(symbols, row.s), filter)) continue;
     let dirs = byDate.get(row.d);
     if (!dirs) {
@@ -149,6 +160,7 @@ export function aggregateSignalRowsByMember(
     Map<string, Map<SignalHistogramDirection, Set<string>>>
   >();
   for (const row of signals) {
+    if (!typePasses(row, filter)) continue;
     const attrs = attrsFor(symbols, row.s);
     if (!passes(attrs, filter)) continue;
     for (const member of membersOf(attrs, filter, dim)) {

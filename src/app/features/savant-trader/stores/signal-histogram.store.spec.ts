@@ -30,6 +30,10 @@ function fixtureArtifact(): SignalHistogramArtifact {
   return {
     version: SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
     generatedAt: '2026-12-10T12:00:00Z',
+    signalTypes: [
+      { id: 'D_ST_TREND_RIDER_V1', label: 'Trend Rider V1' },
+      { id: 'D_ST_TREND_RIDER_V2', label: 'Trend Rider V2' },
+    ],
     universe: { primary: 2, secondary: 2, optionsEnabled: 1, resolved: 6 },
     symbols: {
       AAPL: { sector: 'TECHNOLOGY', industry: 'SOFTWARE', marketCapTier: 'MEGA', lists: ['PRIMARY', 'OPTIONS_ENABLED'] },
@@ -39,19 +43,20 @@ function fixtureArtifact(): SignalHistogramArtifact {
       PFE: { sector: 'HEALTHCARE', industry: 'PHARMA', marketCapTier: 'LARGE', lists: ['SECONDARY'] },
     },
     // 12 rows on 4 dates — per-date {longs, shorts} hand-counted below.
+    // t[] mixes V1-only / V2-only / co-fired so type-filter specs have teeth.
     signals: [
-      { s: 'AAPL', d: '2026-08-14', dir: 'long' },
-      { s: 'MSFT', d: '2026-08-14', dir: 'long' },
-      { s: 'JNJ', d: '2026-08-14', dir: 'short' },
-      { s: 'AAPL', d: '2026-08-15', dir: 'long' },
-      { s: 'AMD', d: '2026-08-15', dir: 'long' },
-      { s: 'PFE', d: '2026-08-15', dir: 'short' },
-      { s: 'UNK1', d: '2026-08-15', dir: 'long' },
-      { s: 'MSFT', d: '2026-08-16', dir: 'short' },
-      { s: 'JNJ', d: '2026-08-16', dir: 'short' },
-      { s: 'AAPL', d: '2026-08-17', dir: 'long' },
-      { s: 'JNJ', d: '2026-08-17', dir: 'long' },
-      { s: 'UNK1', d: '2026-08-17', dir: 'short' },
+      { s: 'AAPL', d: '2026-08-14', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'MSFT', d: '2026-08-14', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },
+      { s: 'JNJ', d: '2026-08-14', dir: 'short', t: ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'] },
+      { s: 'AAPL', d: '2026-08-15', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'AMD', d: '2026-08-15', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'PFE', d: '2026-08-15', dir: 'short', t: ['D_ST_TREND_RIDER_V2'] },
+      { s: 'UNK1', d: '2026-08-15', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'MSFT', d: '2026-08-16', dir: 'short', t: ['D_ST_TREND_RIDER_V2'] },
+      { s: 'JNJ', d: '2026-08-16', dir: 'short', t: ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'] },
+      { s: 'AAPL', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'JNJ', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'] },
+      { s: 'UNK1', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V1'] },
     ],
   };
 }

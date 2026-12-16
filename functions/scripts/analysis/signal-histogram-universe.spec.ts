@@ -109,19 +109,29 @@ describe('joinSymbolAttrs', () => {
 });
 
 describe('dedupeSignals', () => {
-  it('collapses V1+V2 hits on the same (symbol, date, direction) to one row', () => {
+  it('collapses V1+V2 hits on the same (symbol, date, direction) to one row carrying the type union', () => {
     const rows: SignalHistogramRow[] = [
-      { s: 'AAA', d: '2026-08-17', dir: 'long' },
-      { s: 'AAA', d: '2026-08-17', dir: 'long' },   // V1 + V2 same day/dir → once
-      { s: 'AAA', d: '2026-08-18', dir: 'long' },   // same dir, different date → kept
-      { s: 'AAA', d: '2026-08-17', dir: 'short' },  // same date, different dir → kept
-      { s: 'BBB', d: '2026-08-17', dir: 'long' },   // different symbol → kept
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },   // V1 + V2 same day/dir → once, co-fire union
+      { s: 'AAA', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },   // same dir, different date → kept
+      { s: 'AAA', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V1'] },  // same date, different dir → kept
+      { s: 'BBB', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },   // different symbol → kept
     ];
     expect(dedupeSignals(rows)).toEqual([
-      { s: 'AAA', d: '2026-08-17', dir: 'long' },
-      { s: 'AAA', d: '2026-08-18', dir: 'long' },
-      { s: 'AAA', d: '2026-08-17', dir: 'short' },
-      { s: 'BBB', d: '2026-08-17', dir: 'long' },
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'] },
+      { s: 'AAA', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'AAA', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'BBB', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },
+    ]);
+  });
+
+  it('merges unsorted and duplicate type ids into a sorted union', () => {
+    const rows: SignalHistogramRow[] = [
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V2', 'D_ST_TREND_RIDER_V1'] },
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+    ];
+    expect(dedupeSignals(rows)).toEqual([
+      { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'] },
     ]);
   });
 
@@ -137,9 +147,9 @@ describe('assembleArtifact', () => {
     const u = await resolveUniverse(DB);
     const attrs = await joinSymbolAttrs(DB, u.symbolLists);
     const rows: SignalHistogramRow[] = [
-      { s: 'BBB', d: '2026-08-18', dir: 'long' },
-      { s: 'AAA', d: '2026-08-18', dir: 'long' },
-      { s: 'AAA', d: '2026-08-17', dir: 'short' },
+      { s: 'BBB', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },
+      { s: 'AAA', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'AAA', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V1'] },
     ];
     const a = assembleArtifact(rows, attrs, COUNTS, '2026-12-10T00:00:00Z');
     expect(a.version).toBe(SIGNAL_HISTOGRAM_ARTIFACT_VERSION);
@@ -155,8 +165,8 @@ describe('assembleArtifact', () => {
 
   it('does not mutate the input rows', () => {
     const rows: SignalHistogramRow[] = [
-      { s: 'B', d: '2026-01-02', dir: 'long' },
-      { s: 'A', d: '2026-01-01', dir: 'long' },
+      { s: 'B', d: '2026-01-02', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'A', d: '2026-01-01', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
     ];
     const copy = rows.map((r) => ({ ...r }));
     assembleArtifact(rows, {}, COUNTS);

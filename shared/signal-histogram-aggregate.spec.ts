@@ -28,16 +28,19 @@ const ATTRS: Record<string, SignalHistogramSymbolAttrs> = {
   // DDD deliberately absent — attr-table miss exercises the UNCLASSIFIED fallback
 };
 
+const V1 = 'D_ST_TREND_RIDER_V1';
+const V2 = 'D_ST_TREND_RIDER_V2';
+
 const SIGNALS: SignalHistogramRow[] = [
-  { s: 'AAA', d: '2026-08-17', dir: 'long' },
-  { s: 'BBB', d: '2026-08-17', dir: 'long' },
-  { s: 'CCC', d: '2026-08-17', dir: 'short' },
-  { s: 'AAA', d: '2026-08-18', dir: 'long' },
-  { s: 'DDD', d: '2026-08-18', dir: 'long' },   // attr miss
-  { s: 'EEE', d: '2026-08-18', dir: 'long' },
-  { s: 'BBB', d: '2026-08-18', dir: 'short' },
-  { s: 'AAA', d: '2026-08-19', dir: 'long' },
-  { s: 'AAA', d: '2026-08-19', dir: 'long' },   // dup row — defensive dedupe
+  { s: 'AAA', d: '2026-08-17', dir: 'long', t: [V1] },
+  { s: 'BBB', d: '2026-08-17', dir: 'long', t: [V2] },
+  { s: 'CCC', d: '2026-08-17', dir: 'short', t: [V1, V2] },   // co-fired
+  { s: 'AAA', d: '2026-08-18', dir: 'long', t: [V1] },
+  { s: 'DDD', d: '2026-08-18', dir: 'long', t: [V1] },   // attr miss
+  { s: 'EEE', d: '2026-08-18', dir: 'long', t: [V2] },
+  { s: 'BBB', d: '2026-08-18', dir: 'short', t: [V2] },
+  { s: 'AAA', d: '2026-08-19', dir: 'long', t: [V1] },
+  { s: 'AAA', d: '2026-08-19', dir: 'long', t: [V1] },   // dup row — defensive dedupe
 ];
 
 describe('aggregateSignalRows', () => {
@@ -128,6 +131,64 @@ describe('aggregateSignalRows', () => {
     const b = aggregateSignalRows(SIGNALS, ATTRS, {});
     expect(a).toEqual(b);
   });
+
+  describe('signalTypes filter (#1980)', () => {
+    it('selecting V1 keeps V1-only and co-fired rows, drops V2-only', () => {
+      const buckets = aggregateSignalRows(SIGNALS, ATTRS, { signalTypes: new Set([V1]) });
+      expect(buckets).toEqual([
+        { date: '2026-08-17', longs: 1, shorts: 1, longSymbols: ['AAA'], shortSymbols: ['CCC'] },
+        { date: '2026-08-18', longs: 2, shorts: 0, longSymbols: ['AAA', 'DDD'], shortSymbols: [] },
+        { date: '2026-08-19', longs: 1, shorts: 0, longSymbols: ['AAA'], shortSymbols: [] },
+      ]);
+    });
+
+    it('selecting V2 keeps V2-only and co-fired rows, drops V1-only', () => {
+      const buckets = aggregateSignalRows(SIGNALS, ATTRS, { signalTypes: new Set([V2]) });
+      expect(buckets.map((b) => [b.date, b.longs, b.shorts])).toEqual([
+        ['2026-08-17', 1, 1],
+        ['2026-08-18', 1, 1],
+      ]);
+    });
+
+    it('both types selected reproduces the unfiltered totals — co-fired symbols count once', () => {
+      expect(aggregateSignalRows(SIGNALS, ATTRS, { signalTypes: new Set([V1, V2]) }))
+        .toEqual(aggregateSignalRows(SIGNALS, ATTRS, {}));
+    });
+
+    it('empty set is a no-op, not exclude-all', () => {
+      expect(aggregateSignalRows(SIGNALS, ATTRS, { signalTypes: new Set() }))
+        .toEqual(aggregateSignalRows(SIGNALS, ATTRS, {}));
+    });
+
+    it('ANDs with the member dimensions', () => {
+      const buckets = aggregateSignalRows(SIGNALS, ATTRS, {
+        signalTypes: new Set([V1]),
+        sectors: new Set(['Technology']),
+      });
+      expect(buckets.map((b) => [b.date, b.longs, b.shorts])).toEqual([
+        ['2026-08-17', 1, 0],
+        ['2026-08-18', 1, 0],
+        ['2026-08-19', 1, 0],
+      ]);
+    });
+
+    it('excludes everything when no row type intersects', () => {
+      expect(
+        aggregateSignalRows(SIGNALS, ATTRS, { signalTypes: new Set(['D_TRIGGER_BANDS']) }),
+      ).toEqual([]);
+    });
+
+    it('a row carrying an unregistered type id still filters by that id — the registry is display metadata, not a gate', () => {
+      const rows: SignalHistogramRow[] = [
+        { s: 'AAA', d: '2026-08-17', dir: 'long', t: ['D_TRIGGER_BANDS'] },
+      ];
+      expect(
+        aggregateSignalRows(rows, ATTRS, { signalTypes: new Set(['D_TRIGGER_BANDS']) }),
+      ).toEqual([
+        { date: '2026-08-17', longs: 1, shorts: 0, longSymbols: ['AAA'], shortSymbols: [] },
+      ]);
+    });
+  });
 });
 
 describe('aggregateSignalRowsByMember', () => {
@@ -195,5 +256,19 @@ describe('aggregateSignalRowsByMember', () => {
     expect(
       aggregateSignalRowsByMember(SIGNALS, ATTRS, { sectors: new Set(['Health Care']) }, 'sectors'),
     ).toEqual([]);
+  });
+
+  it('applies the signalTypes filter before member mapping (#1980)', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      signalTypes: new Set([V1]),
+    }, 'sectors');
+    // V1 rows: AAA×4 (Technology), CCC (Financials, co-fired), DDD (unclassified)
+    expect(slim(out)).toEqual([
+      ['2026-08-17', 'Financials', 0, 1],
+      ['2026-08-17', 'Technology', 1, 0],
+      ['2026-08-18', 'Technology', 1, 0],
+      ['2026-08-18', 'unclassified', 1, 0],
+      ['2026-08-19', 'Technology', 1, 0],
+    ]);
   });
 });

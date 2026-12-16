@@ -45,6 +45,7 @@ import type {
   HistogramListTag,
   SignalHistogramRow,
 } from './signal-histogram-universe';
+import { signalTypeId } from '@st/histogram-artifact';
 import {
   assembleArtifact,
   dedupeSignals,
@@ -94,7 +95,10 @@ async function main(): Promise<void> {
       for (const version of ['V1', 'V2'] as const) {
         const sets = generateZoneSignals(dData, dailyBars, version, 'D');
         for (const sig of sets.emitted) {
-          rows.push({ s: symbol, d: sig.d, dir: sig.direction });
+          // Type id flows from the emitted signalType, not the loop
+          // variable — a future detector slotting into this loop tags
+          // correctly for free (#1980).
+          rows.push({ s: symbol, d: sig.d, dir: sig.direction, t: [signalTypeId(sig.signalType)] });
         }
       }
       processed++;
