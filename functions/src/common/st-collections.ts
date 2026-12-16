@@ -42,6 +42,7 @@ export {
   stRunJobDocPath,
   stPaperTradingItemsPath,
   stPaperTradingDocPath,
+  assertStDocId,
   stPortfolioItemsPath,
   stPortfolioDocPath,
   ST_SCANNER_ROOT,

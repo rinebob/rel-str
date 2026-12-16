@@ -218,8 +218,30 @@ export function stPaperTradingItemsPath(kind: StPaperTradingPathKind): string {
   return `${ST_PAPER_TRADING_ROOT}/${stPaperTradingAnchor(kind)}/items`;
 }
 
+/** Doc-id floor for items paths (#1774): stored docs never persist `id`
+ *  (it's the doc id), so every path builder interpolates a caller-supplied
+ *  value — an undefined/empty input mints a literal 'undefined' doc.
+ *  Refuse at the path boundary rather than writing garbage: non-strings,
+ *  blank/whitespace ids, '/'-bearing ids (even-segment violation), and the
+ *  stringified-garbage literals `String()` produces for undefined/null/
+ *  NaN/{}. */
+export function assertStDocId(id: unknown): asserts id is string {
+  if (
+    typeof id !== 'string' ||
+    id.trim() === '' ||
+    id === 'undefined' ||
+    id === 'null' ||
+    id === 'NaN' ||
+    id === '[object Object]' ||
+    id.includes('/')
+  ) {
+    throw new Error(`unusable doc id '${String(id)}' — refusing to build an items path`);
+  }
+}
+
 /** Document path for a paper-trading record (even segments). */
 export function stPaperTradingDocPath(kind: StPaperTradingPathKind, id: string): string {
+  assertStDocId(id);
   return `${stPaperTradingItemsPath(kind)}/${id}`;
 }
 

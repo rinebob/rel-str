@@ -202,7 +202,9 @@ export async function appendFill(
     if (!snap.exists) {
       throw new Error(`paper trade ${tradeId} not found`);
     }
-    const fills = [...((snap.data() as PaperTrade).fills ?? []), fill];
+    // Stored docs never persist `id` — stamp it (#1774 invariant).
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
+    const fills = [...(trade.fills ?? []), fill];
     txn.update(ref, { fills, updatedAt: now });
   });
 }
@@ -224,7 +226,8 @@ export async function updateVariantRun(
     if (!snap.exists) {
       throw new Error(`paper trade ${tradeId} not found`);
     }
-    const trade = snap.data() as PaperTrade;
+    // Stored docs never persist `id` — stamp it (#1774 invariant).
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     const idx = trade.variantRuns.findIndex((r) => r.variantKey === run.variantKey);
     if (idx === -1) {
       throw new Error(`variant run ${run.variantKey} not found on ${tradeId}`);

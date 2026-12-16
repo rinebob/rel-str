@@ -202,6 +202,21 @@ describe('st-paper-trading anchored paths', () => {
       'st-paper-trading/trades/items/ADPT-260927-sig-EQ-01',
     );
   });
+
+  it('refuses unusable doc ids — no literal-undefined/garbage docs can be built (#1774)', () => {
+    // Stored docs never persist `id` — every path interpolates a caller
+    // value; an undefined one minted the real 'undefined' trades doc.
+    for (const bad of [
+      undefined, null, '', '   ', 'undefined', 'null', 'NaN', '[object Object]', 'a/b',
+    ] as const) {
+      expect(() =>
+        stPaperTradingDocPath(StPaperTradingKind.TRADE, bad as string),
+      ).toThrow(/unusable doc id/);
+    }
+    expect(() =>
+      stPaperTradingDocPath(StPaperTradingKind.TRADE, 'doc-1'),
+    ).not.toThrow();
+  });
 });
 
 describe('st-portfolio anchored paths', () => {

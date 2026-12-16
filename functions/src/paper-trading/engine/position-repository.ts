@@ -362,7 +362,8 @@ export async function markPositionLegs(
     if (!snap.exists) {
       throw new Error(`position ${positionId} not found`);
     }
-    const trade = snap.data() as PaperTrade;
+    // Stored docs never persist `id` — stamp it (#1774 invariant).
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     const marks = { ...(trade.marks ?? {}) };
     marks[rawQuote.date] = {
       ...marks[rawQuote.date],
@@ -404,7 +405,11 @@ export async function markPositionSettled(
     if (!snap.exists) {
       throw new Error(`position ${positionId} not found`);
     }
-    const trade = snap.data() as PaperTrade;
+    // Stored docs never carry `id` (setItem strips it — the doc id IS the
+    // id); stamp it from snap like readTrade does (#1774 — an id-less
+    // trade built the carrier path 'trades/items/undefined'). snap.id
+    // lands last so a hypothetical stored `id` can never shadow it.
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     settledTrade = trade;
     // OPEN only — every caller enumerates OPEN populations, and settlement
     // is not idempotent: a second call would re-book premium/strike cash.
@@ -538,7 +543,7 @@ export async function markPositionSettled(
     // Account bookkeeping mirrors applyExitFill: cash/equity/counts change in
     // the same txn as the close. Missing account → warn, don't fail the close.
     if (acctSnap?.exists) {
-      const acct = acctSnap.data() as PaperAccount;
+      const acct = { ...(acctSnap.data() as object), id: acctSnap.id } as PaperAccount;
       txn.update(acctSnap.ref, {
         cash: acct.cash + cashDelta,
         equity: acct.equity + cashDelta - markedValue + shareValue,
@@ -593,7 +598,8 @@ export async function markHeldSharesPosition(
     if (!snap.exists) {
       throw new Error(`position ${positionId} not found`);
     }
-    const trade = snap.data() as PaperTrade;
+    // Stored docs never persist `id` — stamp it (#1774 invariant).
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     const marks = { ...(trade.marks ?? {}) };
     marks[dailyUpdate.date] = {
       ...marks[dailyUpdate.date],

@@ -16,14 +16,16 @@
 
 import type { CollectionReference, DocumentReference, Firestore } from 'firebase-admin/firestore';
 import { PaperTradingKind } from '@paper-trading/contracts';
-import { stPaperTradingItemsPath } from '../common/st-collections';
+import { assertStDocId, stPaperTradingItemsPath } from '../common/st-collections';
 
 /**
  * Routed document path as a string — for callers that embed a doc path
  * as provenance (screenshot-lifecycle's position carrier) rather than a
- * DocumentReference.
+ * DocumentReference. The id floor is the same `stPaperTradingDocPath`
+ * enforces (#1774 — an undefined id minted a literal 'undefined' doc).
  */
 export function paperTradingDocPathFor(kind: PaperTradingKind, id: string): string {
+  assertStDocId(id);
   return `${stPaperTradingItemsPath(kind)}/${id}`;
 }
 
