@@ -94,6 +94,11 @@ _Avoid_: rejected (that's a user decision, not a fill verdict), dead (informal),
 A signal accept through `generatePaperSignalTrades` whose symbol is not in `st-config/optionsEnabledSymbols` — the callable emits only the Position Group and the governing stock trade, skipping the signal-expression `pap_*` tickets that would otherwise mint and settle `unfillable` (no_chain/no_match). The check lives server-side so every accept surface gets the same behavior.
 _Avoid_: partial accept (the stock leg fills normally — nothing is partial), gated accept (the accept isn't gated — only the expression emission is)
 
+## Entry Basis
+
+Which bar's marks a minted paper trade enters at — the `entryAsOf` instruction on a `SignalPick` (`shared/paper-trading-contracts.ts`, #2004, Thread #1946). `'signal-bar'` (absent/default) = entry at `signalBarDate` marks with marks backfilled from stored bars — symbol-review's backdated mints. `'action-day'` = entry at the action day's marks with no back history — the gallery lookback's mint. Request-only, never persisted: the trade doc's `signalBarDate` + entry fill date already carry the truth.
+_Avoid_: backfill mode, entry date — the basis is a two-state instruction, not a mode flag or a single date
+
 ## Standing Exit Authorization
 
 Permission to perform predefined risk-reducing actions when an exit policy condition occurs, including managing a protective stop and exiting a position.
