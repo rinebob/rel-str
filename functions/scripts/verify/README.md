@@ -203,6 +203,7 @@ npx tsx scripts/verify/{script-name}.ts
 86. **#1824** — `indicator-lib-1824-twoday-response.ts` (twoDay response block on live symbol-data: folded index alignment + pair end-dates, zone gate ⇒ partitioned 2D_* dotMarkers, weekly HTF window, filterResponse opt-in; needs ADC, read-only)
 87. **#1823** — `indicator-lib-1823-twoday-emission.ts` (nightly 2D emission via the worker's real execute(): ≥45-folded gate, 2D_* type/date pins, last-pair-only subset check; post-deploy st-signals timeframe=2D audit; needs ADC, read-only)
 88. **#1825** — `paper-trading-1825-2d-ingest-whitelist.ts` (auto-paper 2D allowlist: default scope + distinct EQV*2D descs, D+2D same-day mint pair, live autoPaper override check; post-deploy *2D trade scan; needs ADC, read-only)
+89. **#1998** — `data-pipeline-1998-overview-freshness.ts` (st-symbols overview freshness census: age distribution, tolerated provider-gap/no-overview symbols, FAIL on >14d stale or missing stamps outside the set; `--fresh-within` post-pull proof, `--emit-symbols-file` feeds backfill-overview; needs ADC, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

@@ -106,6 +106,7 @@ const scripts = [
   'backtest-signal-histogram-1921-generate.ts',
   'data-pipeline-1941-weekly-dedup.ts',
   'data-pipeline-1965-rs-cache-placeholders.ts',
+  'data-pipeline-1998-overview-freshness.ts',
   'paper-trading-1950-options-gate.ts',
   'paper-trading-1825-2d-ingest-whitelist.ts',
 ];

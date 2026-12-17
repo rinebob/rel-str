@@ -19,6 +19,14 @@ import { ST_SYMBOLS_ROOT } from '../common/st-collections';
 
 const OVERVIEW_TASK_QUEUE = 'stOverviewSyncSymbol';
 
+/**
+ * Weekly overview sync cadence — must land AFTER SA's Alpha Vantage
+ * fundamentals refresh (Sunday 5:00 AM ET = 09:00–10:00 UTC). Sunday noon
+ * UTC (7–8 AM ET) leaves a 2–3 h buffer. Regressed from '0 6 * * 0' which
+ * fired at 1–2 AM ET and always read pre-refresh data (#1998).
+ */
+export const OVERVIEW_SYNC_WEEKLY_SCHEDULE = '0 12 * * 0';
+
 // ============================================================================
 // Helpers
 // ============================================================================
@@ -54,12 +62,13 @@ async function enqueueOverviewTasks(symbols: string[], forceRefresh = false): Pr
 }
 
 // ============================================================================
-// Scheduler — weekly on Sundays at 6 AM UTC
+// Scheduler — weekly on Sundays; OVERVIEW_SYNC_WEEKLY_SCHEDULE is pinned
+// after SA's Sunday 5 AM ET AV fundamentals refresh (#1998).
 // ============================================================================
 
 export const stOverviewSyncWeekly = onSchedule(
   {
-    schedule: '0 6 * * 0',
+    schedule: OVERVIEW_SYNC_WEEKLY_SCHEDULE,
     timeZone: 'UTC',
     memory: '256MiB',
     timeoutSeconds: 60,
