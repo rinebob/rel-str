@@ -613,6 +613,9 @@ export interface CancelPaperTradeResponse {
 export const GENERATE_PAPER_SIGNAL_TRADES_MAX_ITEMS = 50;
 export const DELETE_PAPER_TRADES_MAX_ITEMS = 50;
 
+/** Entry basis for a minted pick (#2004). */
+export type SignalEntryAsOf = 'signal-bar' | 'action-day';
+
 /** One picked signal occurrence — the minimal identity the mint needs. */
 export interface SignalPick {
   symbol: string;
@@ -623,13 +626,21 @@ export interface SignalPick {
   /** Signal bar's IBS at fire time — stamped into `signalIndicators` on a
    *  doc-free mint (#1767); persisted docs carry their own indicators. */
   ibs?: number | null;
+  /** Entry basis for this pick. Absent/'signal-bar' = entry at
+   *  `signalBarDate` marks, marks backfilled from stored bars (today's
+   *  behavior). 'action-day' = enter at the action day's marks with no
+   *  back history — the same-day-staged shape applied to any pick age.
+   *  Request-only — never persisted; the trade's `signalBarDate` + entry
+   *  fill date already carry the truth. */
+  entryAsOf?: SignalEntryAsOf;
 }
 
 /**
  * `generatePaperSignalTrades` — mint real PaperTrades from picked signal
  * occurrences. Historical picks mint backdated trades (entry at the
- * signal-bar close, marks backfilled from stored bars); the request shape
- * is identical either way. Deterministic trade ids make re-mints no-ops.
+ * signal-bar close, marks backfilled from stored bars) unless the pick's
+ * `entryAsOf` opts into action-day entry. Deterministic trade ids make
+ * re-mints no-ops.
  * Dedupe covers the `sig`-origin lineage only — a signal already papered
  * through `paperSignalOrder` (cohort/decisionId lineage) is a separate
  * trade by design.
@@ -846,13 +857,14 @@ export interface SignalReviewComputedOccurrence {
  *  fields — any review row carrying the pick fields, e.g. a computed
  *  `SignalReviewComputedOccurrence` (#1759). */
 export function signalPickFromReviewOccurrence(
-  occ: Pick<SignalPick, 'symbol' | 'signalBarDate' | 'signalType'> & { ibs?: number | null },
+  occ: Pick<SignalPick, 'symbol' | 'signalBarDate' | 'signalType'> & { ibs?: number | null; entryAsOf?: SignalEntryAsOf },
 ): SignalPick {
   return {
     symbol: occ.symbol,
     signalBarDate: occ.signalBarDate,
     signalType: occ.signalType,
     ...(occ.ibs != null ? { ibs: occ.ibs } : {}),
+    ...(occ.entryAsOf ? { entryAsOf: occ.entryAsOf } : {}),
   };
 }
 

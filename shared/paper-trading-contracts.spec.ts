@@ -476,6 +476,21 @@ describe('curated signal-trade contracts (Thread #906)', () => {
     expect(DELETE_PAPER_TRADES_MAX_ITEMS).toBe(50);
   });
 
+  it('SignalPick gains an optional entryAsOf basis — absent ≡ signal-bar (#2004)', () => {
+    // Request-only instruction: 'signal-bar' (absent) = today's backfill
+    // behavior; 'action-day' = enter at action-day marks, no back history.
+    const backdated: SignalPick = {
+      symbol: 'AAPL',
+      signalBarDate: '2024-03-11',
+      signalType: 'D_ST_TREND_RIDER_V1_LONG',
+    };
+    const actionDay: SignalPick = { ...backdated, entryAsOf: 'action-day' };
+    const explicitDefault: SignalPick = { ...backdated, entryAsOf: 'signal-bar' };
+    expect(backdated.entryAsOf).toBeUndefined();
+    expect(actionDay.entryAsOf).toBe('action-day');
+    expect(explicitDefault.entryAsOf).toBe('signal-bar');
+  });
+
   it('a SignalPick reproduces the live ingest ids — live capture and mint can never double-mint', () => {
     const pick: SignalPick = {
       symbol: 'aapl',
@@ -543,6 +558,18 @@ describe('signal-selection review contracts (Thread #1117)', () => {
       signalBarDate: '2024-02-28',
       signalType: 'D_ST_TREND_RIDER_V1_SHORT',
     });
+  });
+
+  it('the mapper passes entryAsOf through — a lookback mint keeps its action-day basis (#2004)', () => {
+    const pick = signalPickFromReviewOccurrence({
+      ...checkedOccurrence,
+      entryAsOf: 'action-day',
+    });
+    expect(pick.entryAsOf).toBe('action-day');
+    // Still strips non-pick fields.
+    expect(Object.keys(pick).sort()).toEqual(
+      ['entryAsOf', 'signalBarDate', 'signalType', 'symbol'],
+    );
   });
 
   it('open response: previousOpenedAt is string|null (null = first visit, all-new divider)', () => {
