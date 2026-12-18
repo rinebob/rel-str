@@ -19,7 +19,9 @@ import { BarsInterval } from '../../../../core/models/partner.types';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import type { ZoneMarkerVisibility } from '../../utils/chart-indicators';
 import { dotDispositionKey, type DotDisposition } from '../../utils/chart-indicators';
-import { ST_ZONE_V2_UPTICK_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
+import { ST_ZONE_V1_UPTICK_DOTS_INDICATOR, ST_ZONE_V2_UPTICK_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-trend-rider-dots.indicator';
+import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-signal-dots.indicator';
+import { ST_ZONE_WINDOW_WEEKLY_INDICATOR } from '../../../shared/components/flex-chart/indicators/st-zone-window.indicator';
 import { StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import {
   ST_TRIGGER_BANDS_DOTS_INDICATOR,
@@ -36,6 +38,7 @@ import {
   type SymbolIndicatorSeriesResponse,
 } from '../../common/indicator.types';
 import { TRIGGER_BANDS_SIGNAL_TYPES } from '@flex-chart/indicator-visuals';
+import { toDatePt } from '../../utils/utils';
 
 const bar = { x: new Date(), open: 1, high: 1, low: 1, close: 1, volume: 1 };
 
@@ -859,8 +862,8 @@ describe('SignalDetailComponent — hoisted toolbar state (#1255)', () => {
 // =============================================================================
 // TWO_DAY interval (#1826) — the 'TWO_DAY' selection folds the FULL loaded
 // daily series via @st/two-day-bars (never a viewport slice) and stamps the
-// dataset honestly so payloads carry 'TWO_DAY'. The 2D indicator set is the
-// base-4 only — dot joins land in #1827.
+// dataset honestly so payloads carry 'TWO_DAY'. #1827 grew the default set
+// to daily-parity (dots + window + std-dev); data-path pins live below.
 // =============================================================================
 
 describe('SignalDetailComponent — TWO_DAY interval (#1826)', () => {
@@ -942,7 +945,7 @@ describe('SignalDetailComponent — TWO_DAY interval (#1826)', () => {
     expect(data?.bars[2]).toMatchObject({ date: '2026-01-09', open: 14, close: 15 });
   });
 
-  it('2D single-mode config carries the TWO_DAY key and the base-4 indicator set', () => {
+  it('2D single-mode config carries the TWO_DAY key and the daily-parity default set (#1827)', () => {
     mockUiState.chartLayout.set(ChartLayout.SINGLE);
     toolbarState.setInterval('TWO_DAY');
     fixture.detectChanges();
@@ -950,9 +953,15 @@ describe('SignalDetailComponent — TWO_DAY interval (#1826)', () => {
     const cfgs = charts().map((c) => c.config());
     expect(cfgs).toHaveLength(1);
     expect(cfgs[0].interval).toBe(ChartIntervalKey.TWO_DAY);
-    expect(cfgs[0].indicators.map((i) => i.type)).toEqual([
+    // #1827 — the default selection mirrors daily (dots + std-dev lines land
+    // enabled; opt-in TB/IV stay off the 2D menu). The weekly window is in the
+    // menu but has no registered placeholder — it renders only when
+    // htfWindows.weekly data lands, which this fixture doesn't carry.
+    expect(cfgs[0].indicators.map((i) => i.type).sort()).toEqual([
       StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
-    ]);
+      StIndicator.SIGNAL_DOTS, StIndicator.ZONE_UPTICK_DOTS, StIndicator.ZONE_UPTICK_DOTS,
+      StIndicator.ST_STD_DEV_LINES,
+    ].sort());
   });
 
   it('calendar range presets count 2D bars (~126/year)', () => {
@@ -974,6 +983,223 @@ describe('SignalDetailComponent — TWO_DAY interval (#1826)', () => {
     expect(mockUiState.chartLayout()).toBe(ChartLayout.SINGLE);
     expect(charts()).toHaveLength(1);
     expect(charts()[0].chartData()?.interval).toBe('TWO_DAY');
+  });
+});
+
+// =============================================================================
+// TWO_DAY data path (#1827) — the 2D interval consumes the callable's
+// `intervals.twoDay` block: zone/band series inject against the folded
+// full-series bars, emitted + suppressed dot families join on pair END dates,
+// and the weekly HTF window rides `twoDay.htfWindows.weekly`. The response-key
+// bridge ('two-day' ChartIntervalKey → 'twoDay' response key) is pinned here —
+// without it every 2D extras arm silently reads `undefined`.
+// =============================================================================
+
+const twoDayDot = (d: string, over: Record<string, unknown> = {}) => ({
+  d,
+  index: 0,
+  direction: 'long' as const,
+  y: 88,
+  version: 'V2' as const,
+  signalType: '2D_ST_TREND_RIDER_V2_LONG',
+  ibs: 0.4,
+  ...over,
+});
+
+const TWO_DAY_RESPONSE: SymbolIndicatorSeriesResponse = {
+  symbol: 'QQQ',
+  marketDate: '2026-01-10',
+  computedAt: '2026-01-10T00:00:00Z',
+  intervals: {
+    twoDay: {
+      indicators: {
+        zoneV1: [
+          { d: '2026-01-06', zone: 1 },
+          { d: '2026-01-08', zone: 2 },
+        ],
+      },
+      signals: {},
+      dotMarkers: {
+        zoneV2: {
+          emitted: [twoDayDot('2026-01-08')],
+          suppressed: [twoDayDot('2026-01-06', { direction: 'short' })],
+        },
+        trendStrength: [
+          { d: '2026-01-08', index: 0, direction: 'long', y: 50, version: 'TS', signalType: '2D_TS_LONG' },
+        ],
+      },
+      htfWindows: { weekly: [{ d: '2026-01-08', y: 5, color: '#f00' }] },
+    },
+  },
+};
+
+describe('SignalDetailComponent — TWO_DAY data path (#1827)', () => {
+  let fixture: ComponentFixture<SignalDetailComponent>;
+  let component: SignalDetailComponent;
+  let toolbarState: ChartToolbarStateService;
+
+  const dBars = [
+    { date: '2026-01-05', x: new Date('2026-01-05T00:00:00Z'), open: 10, high: 12, low: 9, close: 11, volume: 100 },
+    { date: '2026-01-06', x: new Date('2026-01-06T00:00:00Z'), open: 11, high: 13, low: 10, close: 12, volume: 200 },
+    { date: '2026-01-07', x: new Date('2026-01-07T00:00:00Z'), open: 12, high: 14, low: 11, close: 13, volume: 300 },
+    { date: '2026-01-08', x: new Date('2026-01-08T00:00:00Z'), open: 13, high: 15, low: 12, close: 14, volume: 400 },
+  ];
+
+  const mockChartStore = {
+    symbolDataVersion: signal('v1'),
+    dailyData: signal({ bars: dBars, interval: BarsInterval.DAILY }),
+    weeklyData: signal({ bars: [bar], interval: BarsInterval.WEEKLY }),
+    monthlyData: signal({ bars: [bar], interval: BarsInterval.MONTHLY }),
+    loading: signal(false),
+    error: signal(null),
+    clearCharts: jest.fn(),
+    loadCharts: jest.fn(),
+  };
+
+  const mockUiState = {
+    chartLayout: signal(ChartLayout.TRIPLE),
+    fullscreen: signal(false),
+    toggleChartLayout: jest.fn(),
+    toggleFullscreen: jest.fn(),
+  };
+
+  function mount2D(): void {
+    mockUiState.chartLayout.set(ChartLayout.SINGLE);
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+  }
+
+  // Signal-backed so the degrade leg can swap the response post-mount and the
+  // component's indicatorResponse computed re-evaluates (spyOn can't — the
+  // outer responseFor() call isn't a reactive dep).
+  const indicatorResponse = signal<SymbolIndicatorSeriesResponse>(TWO_DAY_RESPONSE);
+
+  function onlyConfig(): FlexChartConfig {
+    const charts = fixture.debugElement
+      .queryAll(By.directive(MockFlexChartComponent))
+      .map((el) => el.componentInstance as MockFlexChartComponent);
+    expect(charts).toHaveLength(1);
+    return charts[0].config();
+  }
+
+  beforeEach(async () => {
+    mockUiState.chartLayout.set(ChartLayout.TRIPLE);
+    indicatorResponse.set(TWO_DAY_RESPONSE);
+    await TestBed.configureTestingModule({
+      imports: [SignalDetailComponent],
+      providers: [
+        ChartToolbarStateService,
+        { provide: ChartStore, useValue: mockChartStore },
+        { provide: SymbolHistoryStore, useValue: { loadSignalHistory: jest.fn() } },
+        { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => indicatorResponse(), loadIfNeeded: jest.fn() } },
+        { provide: IvSeriesStore, useValue: { ensure: jest.fn(), seriesFor: () => undefined, statusFor: () => undefined, ensureEarnings: jest.fn(), earningsFor: () => undefined, earningsStatusFor: () => undefined } },
+        { provide: UiStateService, useValue: mockUiState },
+      ],
+    })
+      .overrideComponent(SignalDetailComponent, {
+        remove: { imports: [FlexChartComponent, ChartToolbarComponent, SymbolListActionsComponent] },
+        add: { imports: [MockFlexChartComponent, MockChartToolbarComponent, MockSymbolListActionsComponent] },
+      })
+      .compileComponents();
+
+    toolbarState = TestBed.inject(ChartToolbarStateService);
+    fixture = TestBed.createComponent(SignalDetailComponent);
+    component = fixture.componentRef.instance;
+    fixture.componentRef.setInput('manualSymbol', 'QQQ');
+    fixture.componentRef.setInput('listCatalog', []);
+    fixture.detectChanges();
+  });
+
+  it('menu offers the 2D extras: signal dots, zone-dot pairs, and the weekly window', () => {
+    toolbarState.setInterval('TWO_DAY');
+    fixture.detectChanges();
+    const optionIds = component.activeChartIndicatorOptions().map((o) => o.id);
+    expect(optionIds).toContain(ST_SIGNAL_DOTS_INDICATOR.id);
+    expect(optionIds).toContain(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id);
+    expect(optionIds).toContain(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id);
+    expect(optionIds).toContain(ST_ZONE_WINDOW_WEEKLY_INDICATOR.id);
+  });
+
+  it('injects the intervals.twoDay zone series — response key is twoDay, not two-day', () => {
+    mount2D();
+    const zone = onlyConfig().indicators.find((i) => i.type === StIndicator.ZONE);
+    expect(zone?.data).toHaveLength(2);
+    expect(zone?.data![0].y).toBe(1);
+  });
+
+  it('emitted 2D zone dots join on the pair END date', () => {
+    mount2D();
+    const dots = onlyConfig().indicators.find(
+      (i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default`,
+    );
+    expect(dots?.data).toHaveLength(1);
+    // The dot's x must map to '2026-01-08' — the END bar of the second pair —
+    // not the pair start ('2026-01-07').
+    expect(dots?.data![0].x).toEqual(toDatePt('2026-01-08'));
+  });
+
+  it('suppressed 2D zone dots render as ghosts when visibility is both', () => {
+    mount2D();
+    toolbarState.setZoneMarkerVisibility('both');
+    fixture.detectChanges();
+    const ghosts = onlyConfig().indicators.find(
+      (i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default-suppressed`,
+    );
+    expect(ghosts?.data).toHaveLength(1);
+    expect(ghosts?.data![0].x).toEqual(toDatePt('2026-01-06'));
+  });
+
+  it('suppresses the emitted 2D dot series when visibility is suppressed', () => {
+    mount2D();
+    toolbarState.setZoneMarkerVisibility('suppressed');
+    fixture.detectChanges();
+    const cfg = onlyConfig();
+    // The emitted placeholder may exist (menu selection) but carries no
+    // points — 'suppressed' visibility withholds the solid series entirely.
+    const emitted = cfg.indicators.find(
+      (i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default`,
+    );
+    expect(emitted?.data?.length ?? 0).toBe(0);
+    expect(cfg.indicators.some((i) => i.id === `${ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id}-default-suppressed`)).toBe(true);
+  });
+
+  it('rides the weekly HTF window from twoDay.htfWindows.weekly', () => {
+    mount2D();
+    const win = onlyConfig().indicators.find(
+      (i) => i.id === `${ST_ZONE_WINDOW_WEEKLY_INDICATOR.id}-default`,
+    );
+    expect(win?.data).toHaveLength(1);
+    expect(win?.data![0].x).toEqual(toDatePt('2026-01-08'));
+  });
+
+  it('renders 2D signal dots on the histogram pane', () => {
+    mount2D();
+    const dots = onlyConfig().indicators.find((i) => i.id === `${ST_SIGNAL_DOTS_INDICATOR.id}-default`);
+    expect(dots?.data).toHaveLength(1);
+    expect(dots?.data![0].x).toEqual(toDatePt('2026-01-08'));
+  });
+
+  it('degrades gracefully while intervals.twoDay is absent (pre-deploy response)', () => {
+    // Older callable / unrequested intervals → no twoDay block: the chart
+    // must still render the base set on folded bars instead of erroring.
+    const noTwoDay: SymbolIndicatorSeriesResponse = {
+      symbol: 'QQQ', marketDate: '2026-01-10', computedAt: '2026-01-10T00:00:00Z',
+      intervals: { daily: { indicators: {}, signals: {} } },
+    };
+    indicatorResponse.set(noTwoDay);
+    mount2D();
+    const cfg = onlyConfig();
+    expect(cfg.interval).toBe(ChartIntervalKey.TWO_DAY);
+    const types = cfg.indicators.map((i) => i.type).sort();
+    expect(types).toEqual([
+      StIndicator.TREND_BANDS, StIndicator.TREND_STRENGTH, StIndicator.ZONE, StIndicator.ZONE_V2,
+      StIndicator.SIGNAL_DOTS, StIndicator.ZONE_UPTICK_DOTS, StIndicator.ZONE_UPTICK_DOTS,
+      StIndicator.ST_STD_DEV_LINES,
+    ].sort());
+    // Every menu-selected extra stays an empty placeholder — the chart renders
+    // folded bars regardless of the missing block. (The window option has no
+    // registered placeholder; it only exists when htfWindows data lands.)
+    expect(cfg.indicators.every((i) => (i.data?.length ?? 0) === 0 && (i.bandData?.length ?? 0) === 0)).toBe(true);
   });
 });
 

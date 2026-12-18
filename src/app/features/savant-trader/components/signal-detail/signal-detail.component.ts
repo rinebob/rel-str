@@ -45,6 +45,7 @@ import {
   ST_ZONE_V2_UPTICK_DOTS_INDICATOR,
   injectCallableIndicatorData,
   injectTriggerBandsData,
+  RESPONSE_INTERVAL_KEY,
   convertTriggerBandsDotMarkers,
   bindTriggerBandsRequest,
   chartIntervalKey,
@@ -70,6 +71,10 @@ const WEEKS_PER_MONTH = 4.33;        /** Average calendar weeks per month (52/12
 const TWO_DAY_BARS_PER_YEAR = 126;   /** ~126 2-trading-day pairs per calendar year (#1826). */
 const TWO_DAY_BARS_PER_MONTH = 10.5; /** ~10.5 2-trading-day pairs per calendar month (#1826). */
 const ALL_BARS_MAX = 99999;          /** Sentinel passed to visibleBars to show all available bars. */
+
+/** #1827 — the FE `ChartIntervalKey` spellings vs the callable's
+ *  `intervals` block keys — hoisted to chart-indicators
+ *  (`RESPONSE_INTERVAL_KEY`) so every surface shares the one bridge. */
 
 @Component({
   selector: 'app-signal-detail',
@@ -129,9 +134,9 @@ export class SignalDetailComponent {
       .map(id => buildConfigForId(id))
       .filter((cfg): cfg is IndicatorConfig => cfg !== undefined);
     const all = [...base, ...extras];
-    // TWO_DAY has no backend interval data — the response only carries
-    // daily/weekly/monthly.
-    const intervalData = key === ChartIntervalKey.TWO_DAY ? undefined : response?.intervals[key];
+    // #1827 — the FE key ('two-day') differs from the response key ('twoDay');
+    // without the bridge every 2D data read silently resolves undefined.
+    const intervalData = response?.intervals[RESPONSE_INTERVAL_KEY[key]];
     const injected = !intervalData || !bars || bars.length === 0
       ? all
       : injectCallableIndicatorData(all, intervalData, bars, `signal-detail:${key}`);
@@ -219,10 +224,12 @@ export class SignalDetailComponent {
   /** #1805 — curation dispositions for the daily zone dots, keyed
    *  `${d}|${signalType}` (the identity #1802 stamps on each point).
    *  Accepted dots gain a backing ring; rejected dots leave the emitted
-   *  series and render as cross ghosts. Daily-grain only — a W/M dot's
-   *  `d` is the week/month anchor and can't join a daily row, same gate
-   *  as `onDotClick`. Absent → all dots undecided (chart-view,
-   *  quick-charts — no review state). */
+   *  series and render as cross ghosts. Daily-grain joins only — a W/M
+   *  dot's `d` is the week/month anchor and can't join a daily row,
+   *  same gate as `onDotClick`; a 2D dot's `d` is the pair END-date (a
+   *  real trading day), so 2D dots DO join daily-grain rows (#1827).
+   *  Absent → all dots undecided (chart-view, quick-charts — no review
+   *  state). */
   dotDispositions = input<ReadonlyMap<string, DotDisposition> | null>(null);
   /** #1805 — the bar date to ring on the daily chart: the review pane
    *  feeds its snapped-bar date (chart cursor) or a hovered row's date.
@@ -412,13 +419,12 @@ export class SignalDetailComponent {
    */
   chartConfig = computed<FlexChartConfig>(() => {
     const interval = this.selectedInterval();
-    const indicators = interval === BarsInterval.DAILY
-      ? this.dailyIndicators()
-      : interval === BarsInterval.WEEKLY
-        ? this.weeklyIndicators()
-        : interval === 'TWO_DAY'
-          ? this.twoDayIndicators()
-          : this.monthlyIndicators();
+    const indicators = {
+      [BarsInterval.DAILY]: () => this.dailyIndicators(),
+      [BarsInterval.WEEKLY]: () => this.weeklyIndicators(),
+      TWO_DAY: () => this.twoDayIndicators(),
+      [BarsInterval.MONTHLY]: () => this.monthlyIndicators(),
+    }[interval]();
     return {
       ...SignalDetailComponent.tripleChartConfig(
         interval, indicators, this.rangeBars(), this.showZoomToolbar(), this.logScale(),
@@ -456,6 +462,16 @@ export class SignalDetailComponent {
   private dailyIntervalData = computed(() => this.indicatorResponse()?.intervals?.daily);
   /** Weekly interval slice of the callable response — fed into `createExtrasSignals`. */
   private weeklyIntervalData = computed(() => this.indicatorResponse()?.intervals?.weekly);
+  /** 2D interval slice of the callable response (#1827). Absent until the
+   *  deployed callable serves the block AND the request opts in — every
+   *  2D extras arm degrades to empty series in the meantime. */
+  private twoDayIntervalData = computed(() => this.indicatorResponse()?.intervals?.twoDay);
+
+  /** Folded 2D bars — the FULL loaded daily series through the shared
+   *  adapter (#1826: start-anchored pairs, end-dated). The injector's
+   *  band/zone joins index on these `d`s — never a viewport slice. */
+  private twoDayBars = computed(() =>
+    aggregateDailyPriceBarsToTwoDay(this.chartData()?.bars ?? []));
 
   /** True while a Trigger Bands option (bands or dots) is enabled on a
    *  supported (D/W) interval that is also in scope — the opt-in gate for the
@@ -510,7 +526,7 @@ export class SignalDetailComponent {
    *  Must be declared after `dailyIntervalData` and `weeklyIntervalData`.
    */
   private readonly extras = createExtrasSignals(
-    this.dailyIntervalData, this.weeklyIntervalData,
+    this.dailyIntervalData, this.weeklyIntervalData, this.twoDayIntervalData,
   );
 
   // ==========================================================================
@@ -584,18 +600,36 @@ export class SignalDetailComponent {
     });
   });
 
-  /** #1826 — 2D indicator configs: the base ST set only. The callable
-   *  response carries no 2D interval data and the menu offers no extras on
-   *  TWO_DAY (dot joins land in #1827), so no response/bars args — the
-   *  injector legs short-circuit on undefined. */
-  private twoDayIndicators = computed<IndicatorConfig[]>(() =>
-    SignalDetailComponent.baseIndicatorsFor(
-      ChartIntervalKey.TWO_DAY,
-      this.selectedIdsByInterval()[ChartIntervalKey.TWO_DAY],
+  /** #1827 — 2D indicator configs: daily-parity extras on the folded
+   *  full-series bars. Zone/band series inject from `intervals.twoDay`;
+   *  emitted + suppressed dot families join on pair end-dates; the HTF
+   *  window is weekly (`twoDay.htfWindows.weekly`). */
+  private twoDayIndicators = computed<IndicatorConfig[]>(() => {
+    const sel = this.selectedIdsByInterval()[ChartIntervalKey.TWO_DAY];
+    // The last arg is the TRIGGER-BANDS lane's IntervalData — the lean TB
+    // response, not the main response's 2D block. 2D has no TB request
+    // today; passing twoDayIntervalData would silently feed main-response
+    // zone/band fields into TB's injector if a TB option ever lands.
+    return addChartExtras(SignalDetailComponent.baseIndicatorsFor(
+      ChartIntervalKey.TWO_DAY, sel, this.indicatorResponse(), this.twoDayBars(),
       undefined,
-      undefined,
-    )
-  );
+    ), {
+      htfWindow: sel.has(ST_ZONE_WINDOW_WEEKLY_INDICATOR.id)
+        ? { option: ST_ZONE_WINDOW_WEEKLY_INDICATOR, data: this.extras.windowDataWeeklyOnTwoDay() }
+        : undefined,
+      signalDots: sel.has(ST_SIGNAL_DOTS_INDICATOR.id) ? this.extras.twoDaySignalDots() : undefined,
+      uptickDotsV1: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.twoDayUptickDotsV1() : undefined,
+      uptickDotsV2: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.twoDayUptickDotsV2() : undefined,
+      uptickDotsV1Suppressed: sel.has(ST_ZONE_V1_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.twoDayUptickDotsV1Suppressed() : undefined,
+      uptickDotsV2Suppressed: sel.has(ST_ZONE_V2_UPTICK_DOTS_INDICATOR.id)
+        ? this.extras.twoDayUptickDotsV2Suppressed() : undefined,
+      zoneVisibility: this.toolbarState.zoneMarkerVisibility(),
+      dotDispositions: this.dotDispositions() ?? undefined,
+    });
+  });
 
   /** Monthly chart indicator configs — base only, no HTF extras (monthly is the highest timeframe). */
   private monthlyIndicators = computed<IndicatorConfig[]>(() =>
