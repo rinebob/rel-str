@@ -19,6 +19,7 @@ describe('GalleryCardChartStore', () => {
     getRecentDailyBars$: jest.Mock;
     getSymbolDataVersion$: jest.Mock;
     getWeeklyBars$: jest.Mock;
+    getAllDailyBars$: jest.Mock;
   };
   let indicatorStore: { loadIfNeeded: jest.Mock };
 
@@ -37,6 +38,13 @@ describe('GalleryCardChartStore', () => {
       getRecentDailyBars$: jest.fn().mockReturnValue(of([bar('2026-09-01', 100), bar('2026-09-02', 101)])),
       getSymbolDataVersion$: jest.fn().mockReturnValue(of('2026-09-02')),
       getWeeklyBars$: jest.fn().mockReturnValue(of([bar('2026-08-28', 98), bar('2026-09-04', 102)])),
+      // #1827 r2 — the 2D slot reads the FULL daily series (all year
+      // shards), not the windowed getRecentDailyBars$ — the fold's pair
+      // boundaries are start-anchored to the first bar.
+      getAllDailyBars$: jest.fn().mockReturnValue(of([
+        bar('2026-08-31', 97), bar('2026-09-01', 100),
+        bar('2026-09-02', 101), bar('2026-09-03', 103),
+      ])),
     };
     indicatorStore = { loadIfNeeded: jest.fn() };
   });
@@ -247,6 +255,72 @@ describe('GalleryCardChartStore', () => {
     // Errored weekly settles as unavailable — no re-fetch per call.
     store.ensureWeeklyBars('AAPL');
     expect(barRead.getWeeklyBars$).toHaveBeenCalledTimes(1);
+  });
+
+  // #1827 r2 — the 2D lane reads its own slot: the full daily series
+  // folded ONCE in the store (the card's windowed `barsFor` fetch would
+  // start-anchor the pairs on a different parity).
+
+  it('ensureTwoDayBars fetches the full daily series and folds it once', async () => {
+    const store = setup();
+    expect(store.twoDayBarsFor()('AAPL')).toBeUndefined();
+
+    store.ensureTwoDayBars('aapl');
+    await flush();
+
+    expect(barRead.getAllDailyBars$).toHaveBeenCalledTimes(1);
+    expect(barRead.getRecentDailyBars$).not.toHaveBeenCalled();
+    const bars = store.twoDayBarsFor()('AAPL');
+    // 4 daily bars → 2 pairs, each stamped on the pair's END date.
+    expect(bars).toHaveLength(2);
+    expect(bars?.[0]).toMatchObject({ date: '2026-09-01', open: 96, close: 100 });
+    expect(bars?.[1]).toMatchObject({ date: '2026-09-03', open: 100, close: 103 });
+    // 2D fetch is standalone — no indicator warm fires from it.
+    expect(indicatorStore.loadIfNeeded).not.toHaveBeenCalled();
+  });
+
+  it('dedupes and skips ensureTwoDayBars for cached or errored symbols', async () => {
+    const store = setup();
+    store.ensureTwoDayBars('AAPL');
+    store.ensureTwoDayBars('AAPL');
+    await flush();
+    expect(barRead.getAllDailyBars$).toHaveBeenCalledTimes(1);
+
+    store.ensureTwoDayBars('AAPL');
+    expect(barRead.getAllDailyBars$).toHaveBeenCalledTimes(1);
+  });
+
+  it('a twoDay-load error leaves the daily and weekly entries healthy', async () => {
+    barRead.getAllDailyBars$.mockReturnValue(throwError(() => new Error('twoDay boom')));
+    const store = setup();
+    store.ensureBars('AAPL');
+    store.ensureWeeklyBars('AAPL');
+    store.ensureTwoDayBars('AAPL');
+    await flush();
+
+    expect(store.barsFor()('AAPL')).toHaveLength(2);
+    expect(store.weeklyBarsFor()('AAPL')).toHaveLength(2);
+    expect(store.twoDayErrorFor()('AAPL')).toBe('twoDay boom');
+
+    // Errored 2D settles as unavailable — no re-fetch per call.
+    store.ensureTwoDayBars('AAPL');
+    expect(barRead.getAllDailyBars$).toHaveBeenCalledTimes(1);
+  });
+
+  it('clearCache evicts twoDay bars and resets a twoDay error', async () => {
+    barRead.getAllDailyBars$.mockReturnValueOnce(throwError(() => new Error('twoDay boom')));
+    const store = setup();
+    store.ensureTwoDayBars('AAPL');
+    await flush();
+    expect(store.twoDayErrorFor()('AAPL')).toBe('twoDay boom');
+
+    store.clearCache();
+    expect(store.twoDayErrorFor()('AAPL')).toBeNull();
+    expect(store.twoDayBarsFor()('AAPL')).toBeUndefined();
+
+    store.ensureTwoDayBars('AAPL');
+    await flush();
+    expect(store.twoDayBarsFor()('AAPL')).toHaveLength(2);
   });
 
   it('clearCache resets a weekly error so the symbol can retry', async () => {

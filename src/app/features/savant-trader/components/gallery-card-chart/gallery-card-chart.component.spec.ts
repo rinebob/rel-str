@@ -22,6 +22,7 @@ import type { FlexChartConfig, FlexChartDataset } from '../../../shared/componen
 import { ChartIntervalKey, StIndicator } from '../../../shared/components/flex-chart/flex-chart.types';
 import type { PriceBar } from '../../../shared/components/flex-chart/flex-chart.types';
 import { FlexChartComponent } from '../../../shared/components/flex-chart/flex-chart.component';
+import { toDatePt } from '../../utils/utils';
 
 @Component({ selector: 'app-flex-chart', standalone: true, template: '' })
 class FlexChartStub {
@@ -54,6 +55,13 @@ const BARS: PriceBar[] = [
   { date: '2026-08-25', x: new Date(2026, 7, 25), open: 203, high: 215, low: 202, close: 213.44 },
 ];
 
+/** BARS folded once to a single 2D pair — the shape the store's
+ *  `twoDayBars` slot serves (the fold itself is pinned in the store spec;
+ *  the component only reads the slot). */
+const TWO_DAY_BARS: PriceBar[] = [
+  { date: '2026-08-25', x: new Date(2026, 7, 25), open: 200, high: 215, low: 198, close: 213.44 },
+];
+
 const DAILY_OCC: StSignalItem = {
   id: '2026-08-25',
   symbol: 'AAPL',
@@ -77,6 +85,32 @@ const WEEKLY_OCC: StSignalItem = {
   closePrice: 213,
 };
 
+/** Callable response carrying ONLY the twoDay block (#1827) — D/W legs stay
+ *  undefined so existing daily/weekly assertions are untouched. Every `d`
+ *  is a pair END date (the 24+25 pair folds into the 2026-08-25 2D bar). */
+const TWO_DAY_RESPONSE = {
+  symbol: 'AAPL',
+  marketDate: '2026-08-28',
+  computedAt: '2026-08-28T00:00:00Z',
+  intervals: {
+    twoDay: {
+      indicators: { zoneV1: [{ d: '2026-08-25', zone: 2 }] },
+      signals: {},
+      dotMarkers: {
+        zoneV2: {
+          emitted: [
+            { d: '2026-08-25', index: 0, direction: 'long' as const, y: 210, version: 'V2' as const, signalType: '2D_ST_TREND_RIDER_V2_LONG' },
+          ],
+          suppressed: [
+            { d: '2026-08-25', index: 0, direction: 'short' as const, y: 205, version: 'V2' as const, signalType: '2D_ST_TREND_RIDER_V2_SHORT' },
+          ],
+        },
+      },
+      htfWindows: { weekly: [{ d: '2026-08-25', y: 5, color: '#f00' }] },
+    },
+  },
+};
+
 function card(): GalleryCard {
   return {
     key: 'AAPL:buy',
@@ -98,22 +132,27 @@ describe('GalleryCardChartComponent', () => {
   let storeMock: {
     ensureBars: jest.Mock;
     ensureWeeklyBars: jest.Mock;
+    ensureTwoDayBars: jest.Mock;
     epoch: () => number;
     barsFor: () => (s: string) => PriceBar[] | undefined;
     weeklyBarsFor: () => (s: string) => PriceBar[] | undefined;
+    twoDayBarsFor: () => (s: string) => PriceBar[] | undefined;
     versionFor: () => (s: string) => string;
     errorFor: () => (s: string) => string | null;
     weeklyErrorFor: () => (s: string) => string | null;
+    twoDayErrorFor: () => (s: string) => string | null;
   };
   // Map-shaped signals — the real store holds ONE record per kind, so any
   // symbol's patch dirties every reader's selector; per-symbol signals here
   // would hide the cross-card invalidation the gallery relies on avoiding.
   const bars = signal<Record<string, PriceBar[] | undefined>>({});
   const weeklyBars = signal<Record<string, PriceBar[] | undefined>>({});
+  const twoDayBars = signal<Record<string, PriceBar[] | undefined>>({});
   const version = signal('');
   const epoch = signal(0);
   const error = signal<Record<string, string | null>>({});
   const weeklyError = signal<Record<string, string | null>>({});
+  const twoDayError = signal<Record<string, string | null>>({});
   // Default: grants run synchronously; pacing tests override the impl.
   const mountQueue = {
     request: jest.fn((run: () => void, _stillValid?: () => boolean) => run()),
@@ -133,18 +172,24 @@ describe('GalleryCardChartComponent', () => {
   beforeEach(async () => {
     bars.set({});
     weeklyBars.set({});
+    twoDayBars.set({});
+    version.set('v1');
     epoch.set(0);
     error.set({});
     weeklyError.set({});
+    twoDayError.set({});
     storeMock = {
       ensureBars: jest.fn(),
       ensureWeeklyBars: jest.fn(),
+      ensureTwoDayBars: jest.fn(),
       epoch,
       barsFor: () => (s: string) => bars()[s],
       weeklyBarsFor: () => (s: string) => weeklyBars()[s],
+      twoDayBarsFor: () => (s: string) => twoDayBars()[s],
       versionFor: () => () => version(),
       errorFor: () => (s: string) => error()[s] ?? null,
       weeklyErrorFor: () => (s: string) => weeklyError()[s] ?? null,
+      twoDayErrorFor: () => (s: string) => twoDayError()[s] ?? null,
     };
 
     await TestBed.configureTestingModule({
@@ -152,7 +197,7 @@ describe('GalleryCardChartComponent', () => {
       providers: [
         { provide: GalleryCardChartStore, useValue: storeMock },
         { provide: GalleryChartMountQueueService, useValue: mountQueue },
-        { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => undefined } },
+        { provide: IndicatorSeriesStore, useValue: { responseFor: () => () => TWO_DAY_RESPONSE } },
       ],
     })
       .overrideComponent(GalleryCardChartComponent, {
@@ -424,17 +469,122 @@ describe('GalleryCardChartComponent', () => {
     expect(comp.interval()).toBe(ChartIntervalKey.WEEKLY);
   });
 
-  it('renders the D/W chip with the active interval marked', () => {
+  it('renders the D/2D/W chip with the active interval marked (#1827)', () => {
     mount();
     fixture.detectChanges();
     const group = fixture.nativeElement.querySelector('.cc-chip-group[aria-label="Chart timeframe"]');
     const buttons = group.querySelectorAll('button');
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(buttons[0].classList.contains('active')).toBe(true); // D active
 
-    buttons[1].click();
+    buttons[2].click(); // W
     fixture.detectChanges();
-    expect(group.querySelectorAll('button')[1].classList.contains('active')).toBe(true);
+    expect(group.querySelectorAll('button')[2].classList.contains('active')).toBe(true);
+  });
+
+  // ── #1827: the 2D lane — chip, header toggle, fold, extras, occurrence dots ─
+
+  const TWO_DAY_OCC: StSignalItem = {
+    ...DAILY_OCC,
+    id: '2026-08-25',
+    barDate: '2026-08-25', // pair END date (24+25 fold into one 2D bar)
+    timeframe: SignalTimeframe.TWO_DAY,
+    signalType: '2D_ST_TREND_RIDER_V1_LONG',
+    closePrice: 213.44,
+  };
+
+  function mount2D(): GalleryCardChartComponent {
+    const comp = mount();
+    comp.setChartInterval(ChartIntervalKey.TWO_DAY);
+    fixture.detectChanges();
+    return comp;
+  }
+
+  it('per-card 2D chip renders the store-folded slot — full series, not the windowed fetch', () => {
+    mount2D();
+    // Only the 2D slot is seeded — bars() must NOT read the windowed
+    // daily slot (its ~220d start-anchored slice would pair out of phase).
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+
+    const ds = stub().chartData()!;
+    expect(ds.interval).toBe('TWO_DAY');
+    expect(ds.bars).toHaveLength(1);
+    expect(ds.bars[0]).toMatchObject({
+      date: '2026-08-25', open: 200, high: 215, low: 198, close: 213.44,
+    });
+    expect(stub().config()!.interval).toBe(ChartIntervalKey.TWO_DAY);
+    // The lazy 2D fetch was kicked — the store folds the full daily
+    // series once at the edge.
+    expect(storeMock.ensureTwoDayBars).toHaveBeenCalledWith('AAPL');
+  });
+
+  it('a 2D-slot error lands as the card unavailable state, not on the daily lane', () => {
+    mount2D();
+    twoDayError.set({ AAPL: 'boom' });
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('app-flex-chart')).toBeFalsy();
+    expect(fixture.nativeElement.querySelector('.cc-error')).toBeTruthy();
+  });
+
+  it('header Chart 2D drives every card to the 2D lane', () => {
+    mount();
+    uiStore.setChartTimeframe(SignalTimeframe.TWO_DAY);
+    fixture.detectChanges();
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+
+    expect(stub().chartData()!.interval).toBe('TWO_DAY');
+    expect(stub().config()!.interval).toBe(ChartIntervalKey.TWO_DAY);
+  });
+
+  it('2D chart filters card dots to 2D occurrences — joined on the pair end-date', () => {
+    const comp = mount();
+    const c = card();
+    c.allOccurrences = [DAILY_OCC, WEEKLY_OCC, TWO_DAY_OCC];
+    fixture.componentRef.setInput('card', c);
+    comp.setChartInterval(ChartIntervalKey.TWO_DAY);
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+
+    const cardDots = stub()
+      .config()!
+      .indicators.find((i) => i.id === CARD_SIGNAL_DOTS_ID);
+    expect(cardDots!.data).toHaveLength(1);
+    expect(cardDots!.data![0].y).toBe(213.44);
+  });
+
+  it('2D lane carries the intervals.twoDay extras — dots join on pair end-dates', () => {
+    mount2D();
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+
+    const cfg = stub().config()!;
+    const zone = cfg.indicators.find((i) => i.type === StIndicator.ZONE);
+    expect(zone?.data).toHaveLength(1); // '2026-08-25' zone point from twoDay
+    const dots = cfg.indicators.find((i) => i.id === 'st-zone-v2-uptick-dots-default');
+    expect(dots?.data?.[0]?.x).toEqual(toDatePt('2026-08-25'));
+    expect(cfg.indicators.some((i) => i.id === 'st-zone-window-weekly-default')).toBe(true);
+  });
+
+  it('2D lane hides the weekly-only suppressed ghosts under emitted visibility', () => {
+    mount2D();
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+    const cfg = stub().config()!;
+    // 'emitted' default: suppressed family never renders (prod-identical).
+    expect(cfg.indicators.some((i) => i.id === 'st-zone-v2-uptick-dots-default-suppressed')).toBe(false);
+  });
+
+  it('2D lane renders suppressed ghosts when the host opts into both', () => {
+    const comp = mount();
+    fixture.componentRef.setInput('zoneMarkerVisibility', 'both');
+    comp.setChartInterval(ChartIntervalKey.TWO_DAY);
+    twoDayBars.set({ AAPL: TWO_DAY_BARS });
+    fixture.detectChanges();
+    const cfg = stub().config()!;
+    expect(cfg.indicators.some((i) => i.id === 'st-zone-v2-uptick-dots-default-suppressed')).toBe(true);
   });
 
   // ── #819: ±50 visible-bar chips ──────────────────────────────────────────

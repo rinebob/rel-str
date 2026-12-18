@@ -25,6 +25,8 @@
     <div class="gh-chart-pills">
       <button type="button" [class.active]="chartTimeframe() === SignalTimeframe.DAILY"
               (click)="chartTimeframeChange.emit(SignalTimeframe.DAILY)">D</button>
+      <button type="button" [class.active]="chartTimeframe() === SignalTimeframe.TWO_DAY"
+              (click)="chartTimeframeChange.emit(SignalTimeframe.TWO_DAY)">2D</button>
       <button type="button" [class.active]="chartTimeframe() === SignalTimeframe.WEEKLY"
               (click)="chartTimeframeChange.emit(SignalTimeframe.WEEKLY)">W</button>
     </div>

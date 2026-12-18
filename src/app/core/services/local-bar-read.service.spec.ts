@@ -25,7 +25,7 @@ jest.mock('@angular/fire/functions', () => ({
 }));
 
 import { LocalBarReadService, type OhlcBar } from './local-bar-read.service';
-import { Firestore, doc, getDoc } from '@angular/fire/firestore';
+import { Firestore, collection, doc, getDoc, getDocs } from '@angular/fire/firestore';
 
 // ── Mock factories ───────────────────────────────────────────────────────────
 
@@ -501,6 +501,54 @@ describe('LocalBarReadService', () => {
 
       service.getSymbolDataVersion$('AAPL').subscribe(result => {
         expect(result).toBe('');
+        done();
+      });
+    });
+  });
+
+  // ── getAllDailyBars$ (#1827 — the 2D fold's full-series read) ──────────────
+
+  describe('getAllDailyBars$', () => {
+    let mockGetDocs: jest.Mock;
+
+    beforeEach(() => {
+      mockGetDocs = getDocs as unknown as jest.Mock;
+      mockGetDocs.mockReset();
+      (collection as unknown as jest.Mock).mockReturnValue({ path: 'mocked' });
+    });
+
+    it('lists every year shard and concatenates bars sorted ascending', (done) => {
+      // Collection listing order isn't date-sorted — shard docs can land
+      // in any order, so the service must sort the merged set.
+      mockGetDocs.mockResolvedValue({
+        docs: [
+          { data: () => ({ bars: [mockBar('2026-03-20'), mockBar('2026-01-05')] }) },
+          { data: () => ({ bars: [mockBar('2025-12-30'), mockBar('2025-12-31')] }) },
+        ],
+      });
+
+      service.getAllDailyBars$('spy').subscribe(result => {
+        expect(collection).toHaveBeenCalledWith(expect.anything(), 'symbol-data', 'SPY', 'daily');
+        expect(result.map(b => b.d)).toEqual([
+          '2025-12-30', '2025-12-31', '2026-01-05', '2026-03-20',
+        ]);
+        done();
+      });
+    });
+
+    it('returns empty array for empty symbol without a Firestore read', (done) => {
+      service.getAllDailyBars$('').subscribe(result => {
+        expect(result).toEqual([]);
+        expect(mockGetDocs).not.toHaveBeenCalled();
+        done();
+      });
+    });
+
+    it('returns empty array on Firestore error', (done) => {
+      mockGetDocs.mockRejectedValue(new Error('Firestore error'));
+
+      service.getAllDailyBars$('SPY').subscribe(result => {
+        expect(result).toEqual([]);
         done();
       });
     });

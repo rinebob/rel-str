@@ -52,27 +52,34 @@ describe('GalleryHeaderComponent', () => {
     fixture.detectChanges();
   });
 
-  it('marks the active chart interval on the D/W pills', () => {
+  it('marks the active chart interval on the D/2D/W pills (#1827)', () => {
+    expect(chartButtons()).toHaveLength(3);
     expect(chartButtons()[0].classList.contains('active')).toBe(true); // D default
     expect(chartButtons()[1].classList.contains('active')).toBe(false);
 
-    fixture.componentRef.setInput('chartTimeframe', SignalTimeframe.WEEKLY);
+    fixture.componentRef.setInput('chartTimeframe', SignalTimeframe.TWO_DAY);
     fixture.detectChanges();
     expect(chartButtons()[0].classList.contains('active')).toBe(false);
-    expect(chartButtons()[1].classList.contains('active')).toBe(true);
+    expect(chartButtons()[1].classList.contains('active')).toBe(true); // 2D
+
+    fixture.componentRef.setInput('chartTimeframe', SignalTimeframe.WEEKLY);
+    fixture.detectChanges();
+    expect(chartButtons()[2].classList.contains('active')).toBe(true); // W
   });
 
-  it('emits chartTimeframeChange on D and W clicks — including the active pill', () => {
+  it('emits chartTimeframeChange on D, 2D and W clicks — including the active pill', () => {
     const emitted: unknown[] = [];
     fixture.componentInstance.chartTimeframeChange.subscribe((v) => emitted.push(v));
 
-    chartButtons()[1].click(); // W
-    chartButtons()[1].click(); // W again — same-value click still emits
+    chartButtons()[2].click(); // W
+    chartButtons()[2].click(); // W again — same-value click still emits
+    chartButtons()[1].click(); // 2D
     chartButtons()[0].click(); // D
 
     expect(emitted).toEqual([
       SignalTimeframe.WEEKLY,
       SignalTimeframe.WEEKLY,
+      SignalTimeframe.TWO_DAY,
       SignalTimeframe.DAILY,
     ]);
   });

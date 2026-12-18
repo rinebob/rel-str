@@ -8,6 +8,10 @@
         (click)="setChartInterval(ChartIntervalKey.DAILY)">D</button>
       <button
         type="button"
+        [class.active]="interval() === ChartIntervalKey.TWO_DAY"
+        (click)="setChartInterval(ChartIntervalKey.TWO_DAY)">2D</button>
+      <button
+        type="button"
         [class.active]="interval() === ChartIntervalKey.WEEKLY"
         (click)="setChartInterval(ChartIntervalKey.WEEKLY)">W</button>
     </div>

@@ -25,6 +25,7 @@ import { forkJoin } from 'rxjs';
 
 import { LocalBarReadService } from '../../../core/services/local-bar-read.service';
 import type { PriceBar } from '../../shared/components/flex-chart/flex-chart.types';
+import { aggregateDailyPriceBarsToTwoDay } from '../../shared/components/flex-chart/two-day-bars';
 import { ohlcToPriceBar } from '../utils/utils';
 import { IndicatorSeriesStore } from './indicator-series.store';
 import {
@@ -50,6 +51,14 @@ export interface GalleryCardChartState {
   loading: Record<string, boolean>;
   /** Per-symbol weekly-bars in-flight flags. */
   weeklyLoading: Record<string, boolean>;
+  /** Per-symbol folded 2D PriceBars (ascending) — lazily folded from the
+   *  symbol's FULL daily history on first 2D-lane request (#1827). The
+   *  fold is start-anchored, so the daily window in `bars` canNOT be
+   *  folded — its start parity drifts daily and would pair one day out
+   *  of phase with BE's full-series pairs (the #1820 conformance rule). */
+  twoDayBars: Record<string, PriceBar[]>;
+  /** Per-symbol 2D-bars in-flight flags. */
+  twoDayLoading: Record<string, boolean>;
   /** Per-symbol daily-load error — null/undefined when healthy. Separate
    *  from weeklyError so a failed interval can't poison the other (#819
    *  review: one shared slot would mark a healthy daily chart unavailable
@@ -57,6 +66,8 @@ export interface GalleryCardChartState {
   error: Record<string, string | null>;
   /** Per-symbol weekly-load error. */
   weeklyError: Record<string, string | null>;
+  /** Per-symbol 2D-load error. */
+  twoDayError: Record<string, string | null>;
   /** Bumped by clearCache — ensure* captures it at call time and drops
    *  landing writes from a prior epoch so an in-flight fetch can't
    *  resurrect cleared (pre-refresh) entries. Mounted cards track it to
@@ -65,7 +76,9 @@ export interface GalleryCardChartState {
 }
 
 const initialState: GalleryCardChartState = {
-  bars: {}, weeklyBars: {}, versions: {}, loading: {}, weeklyLoading: {}, error: {}, weeklyError: {},
+  bars: {}, weeklyBars: {}, twoDayBars: {}, versions: {},
+  loading: {}, weeklyLoading: {}, twoDayLoading: {},
+  error: {}, weeklyError: {}, twoDayError: {},
   epoch: 0,
 };
 
@@ -195,6 +208,46 @@ export const GalleryCardChartStore = signalStore(
         });
     },
 
+    /**
+     * Load a symbol's 2D bars lazily — called by a mounted card chart
+     * whenever its interval is 2D. Reads the FULL daily history
+     * (getAllDailyBars$ — every year shard) and folds once here so the
+     * pair boundaries are start-anchored to the series' first bar —
+     * identical to BE's full-series fold (#1820 contract). One listing
+     * read per symbol, shared by buy/sell cards; folded once at the edge
+     * so N cards don't each re-fold a multi-year series.
+     */
+    ensureTwoDayBars(symbol: string): void {
+      const sym = normalizeSymbol(symbol);
+      if (!sym) return;
+      if (state.twoDayBars()[sym] !== undefined || state.twoDayLoading()[sym] || state.twoDayError()[sym]) return;
+
+      patchState(state, {
+        twoDayLoading: { ...state.twoDayLoading(), [sym]: true },
+        twoDayError: { ...state.twoDayError(), [sym]: null },
+      });
+      const epoch = state.epoch();
+
+      barRead.getAllDailyBars$(sym)
+        .pipe(takeUntilDestroyed(destroyRef))
+        .subscribe({
+          next: (bars) => {
+            if (state.epoch() !== epoch) return;
+            patchState(state, {
+              twoDayBars: { ...state.twoDayBars(), [sym]: aggregateDailyPriceBarsToTwoDay(bars.map(ohlcToPriceBar)) },
+              twoDayLoading: { ...state.twoDayLoading(), [sym]: false },
+            });
+          },
+          error: (err: unknown) => {
+            if (state.epoch() !== epoch) return;
+            patchState(state, {
+              twoDayLoading: { ...state.twoDayLoading(), [sym]: false },
+              twoDayError: { ...state.twoDayError(), [sym]: err instanceof Error ? err.message : String(err) },
+            });
+          },
+        });
+    },
+
     /** Eager warm — call on idle with every visible card symbol. */
     prefetch(symbols: Iterable<string>): void {
       for (const s of symbols) this.ensureBars(s);
@@ -213,8 +266,10 @@ export const GalleryCardChartStore = signalStore(
   withComputed((state) => ({
     barsFor: () => (symbol: string) => state.bars()[normalizeSymbol(symbol)],
     weeklyBarsFor: () => (symbol: string) => state.weeklyBars()[normalizeSymbol(symbol)],
+    twoDayBarsFor: () => (symbol: string) => state.twoDayBars()[normalizeSymbol(symbol)],
     versionFor: () => (symbol: string) => state.versions()[normalizeSymbol(symbol)] ?? '',
     errorFor: () => (symbol: string) => state.error()[normalizeSymbol(symbol)] ?? null,
     weeklyErrorFor: () => (symbol: string) => state.weeklyError()[normalizeSymbol(symbol)] ?? null,
+    twoDayErrorFor: () => (symbol: string) => state.twoDayError()[normalizeSymbol(symbol)] ?? null,
   })),
 );

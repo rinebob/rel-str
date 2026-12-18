@@ -15,7 +15,7 @@
  *   symbol-data/{SYMBOL}/monthly/all    — doc with { bars: OhlcBar[] }
  */
 import { Injectable, inject, EnvironmentInjector, runInInjectionContext, NgZone } from '@angular/core';
-import { Firestore, doc, getDoc } from '@angular/fire/firestore';
+import { Firestore, collection, doc, getDoc, getDocs } from '@angular/fire/firestore';
 import { Observable, from, of, defer } from 'rxjs';
 import { map, catchError } from 'rxjs/operators';
 
@@ -57,6 +57,36 @@ export class LocalBarReadService {
     }))).pipe(
       catchError(err => {
         console.error('[LocalBarReadService] getDailyBars$ error', { symbol: sym, year, err });
+        return of([] as OhlcBar[]);
+      }),
+    );
+  }
+
+  /**
+   * Read ALL daily bars across every year shard for a symbol — the
+   * full-history read (#1827). Required by the 2D fold: pairing is
+   * start-anchored from the series' first bar, so a windowed read would
+   * fold one day out of phase whenever the window's start parity drifts.
+   * One collection listing (N year-shard docs), vs loadBars$'s D/W/M
+   * bundle — callers that only need daily stay on this leg.
+   * @returns Observable of bars sorted ascending by date
+   */
+  getAllDailyBars$(symbol: string): Observable<OhlcBar[]> {
+    const sym = String(symbol || '').trim().toUpperCase();
+    if (!sym) return of([]);
+
+    return defer(() => from(this.inCtx(async () => {
+      const snaps = await getDocs(
+        collection(this.firestore, Collection.SYMBOL_DATA, sym, 'daily'),
+      );
+      const allBars: OhlcBar[] = [];
+      for (const shardDoc of snaps.docs) {
+        allBars.push(...extractBars(shardDoc.data()));
+      }
+      return allBars.sort((a, b) => a.d.localeCompare(b.d));
+    }))).pipe(
+      catchError(err => {
+        console.error('[LocalBarReadService] getAllDailyBars$ error', { symbol: sym, err });
         return of([] as OhlcBar[]);
       }),
     );

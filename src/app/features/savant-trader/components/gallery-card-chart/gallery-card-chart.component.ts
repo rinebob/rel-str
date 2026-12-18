@@ -49,6 +49,7 @@ import {
   StIndicator,
   type FlexChartConfig,
   type FlexChartDataset,
+  type FlexChartInterval,
   type IndicatorConfig,
   type PriceBar,
 } from '../../../shared/components/flex-chart/flex-chart.types';
@@ -59,8 +60,6 @@ import {
   buildConfigForId,
   injectCallableIndicatorData,
   createExtrasSignals,
-  ST_ZONE_WINDOW_MONTHLY_INDICATOR,
-  ST_ZONE_WINDOW_WEEKLY_INDICATOR,
   type ChartExtras,
   type ChartScatterPoint,
   type ZoneMarkerVisibility,
@@ -85,6 +84,29 @@ export const CARD_CHART_BAR_STEP = 50;
 /** Indicator id for the card's own occurrence dots — distinct from the
  *  registered signal-dots id used by the callable's lower-1 markers. */
 export const CARD_SIGNAL_DOTS_ID = 'st-card-signal-dots';
+
+/** #1827 — per-lane static descriptor keyed by the response interval key
+ *  ('daily'|'weekly'|'twoDay'): chart interval enum, payload interval
+ *  stamp, and the occurrence timeframe each lane filters dots to. Keeps
+ *  the 3-way D/W/2D selection in one place instead of a ternary per
+ *  field. */
+const LANE = {
+  daily: {
+    interval: ChartIntervalKey.DAILY,
+    barsInterval: BarsInterval.DAILY,
+    timeframe: SignalTimeframe.DAILY,
+  },
+  weekly: {
+    interval: ChartIntervalKey.WEEKLY,
+    barsInterval: BarsInterval.WEEKLY,
+    timeframe: SignalTimeframe.WEEKLY,
+  },
+  twoDay: {
+    interval: ChartIntervalKey.TWO_DAY,
+    barsInterval: 'TWO_DAY' as FlexChartInterval,
+    timeframe: SignalTimeframe.TWO_DAY,
+  },
+} as const;
 
 /**
  * Signal dots for the card's own occurrences: one dot per firing bar at its
@@ -142,12 +164,16 @@ export class GalleryCardChartComponent {
   readonly interval = linkedSignal<readonly [CardChartTimeframe, number], ChartIntervalKey>({
     source: () => [this.uiStore.chartTimeframe(), this.uiStore.chartTimeframeSeq()] as const,
     computation: ([tf]) =>
-      tf === SignalTimeframe.WEEKLY ? ChartIntervalKey.WEEKLY : ChartIntervalKey.DAILY,
+      tf === SignalTimeframe.WEEKLY
+        ? ChartIntervalKey.WEEKLY
+        : tf === SignalTimeframe.TWO_DAY
+          ? ChartIntervalKey.TWO_DAY
+          : ChartIntervalKey.DAILY,
   });
 
-  /** Per-card D/W chip — overrides the header-driven interval until the
-   *  next header change. Narrowed to D|W — monthly isn't a card interval. */
-  setChartInterval(interval: ChartIntervalKey.DAILY | ChartIntervalKey.WEEKLY): void {
+  /** Per-card D/2D/W chip — overrides the header-driven interval until the
+   *  next header change. Narrowed to D|2D|W — monthly isn't a card interval. */
+  setChartInterval(interval: ChartIntervalKey.DAILY | ChartIntervalKey.TWO_DAY | ChartIntervalKey.WEEKLY): void {
     this.interval.set(interval);
   }
 
@@ -189,7 +215,8 @@ export class GalleryCardChartComponent {
 
   private readonly dailyIntervalData = computed(() => this.indicatorResponse()?.intervals?.daily);
   private readonly weeklyIntervalData = computed(() => this.indicatorResponse()?.intervals?.weekly);
-  private readonly extrasSignals = createExtrasSignals(this.dailyIntervalData, this.weeklyIntervalData);
+  private readonly twoDayIntervalData = computed(() => this.indicatorResponse()?.intervals?.twoDay);
+  private readonly extrasSignals = createExtrasSignals(this.dailyIntervalData, this.weeklyIntervalData, this.twoDayIntervalData);
 
   /** Per-interval leaf selectors — one computed per slot. The store's
    *  bars/error maps are single signals, so ANY symbol's patch dirties
@@ -198,42 +225,59 @@ export class GalleryCardChartComponent {
    *  returned a fresh {} on every patch and rebuilt every chart's
    *  config ×N symbols — the flat-page hang with 16+ cards. Errors stay
    *  interval-scoped via the store's separate daily/weekly slots. */
-  private readonly weekly = computed(() => this.interval() === ChartIntervalKey.WEEKLY);
-  private readonly laneInterval = computed(() =>
-    this.weekly() ? ChartIntervalKey.WEEKLY : ChartIntervalKey.DAILY);
-  private readonly laneBarsInterval = computed(() =>
-    this.weekly() ? BarsInterval.WEEKLY : BarsInterval.DAILY);
-  private readonly laneDataKey = computed<'daily' | 'weekly'>(() =>
-    this.weekly() ? 'weekly' : 'daily');
-  private readonly laneTimeframe = computed(() =>
-    this.weekly() ? SignalTimeframe.WEEKLY : SignalTimeframe.DAILY);
-  readonly bars = computed(() =>
-    this.weekly()
-      ? this.chartStore.weeklyBarsFor()(this.card().symbol)
-      : this.chartStore.barsFor()(this.card().symbol));
-  private readonly loadError = computed(() =>
-    this.weekly()
-      ? this.chartStore.weeklyErrorFor()(this.card().symbol)
-      : this.chartStore.errorFor()(this.card().symbol));
+  private readonly laneKey = computed<'daily' | 'weekly' | 'twoDay'>(() =>
+    this.interval() === ChartIntervalKey.WEEKLY
+      ? 'weekly'
+      : this.interval() === ChartIntervalKey.TWO_DAY
+        ? 'twoDay'
+        : 'daily');
+  private readonly laneInterval = computed(() => LANE[this.laneKey()].interval);
+  private readonly laneBarsInterval = computed(() => LANE[this.laneKey()].barsInterval);
+  private readonly laneTimeframe = computed(() => LANE[this.laneKey()].timeframe);
+  /** #1827 r2 — each lane reads its own store slot. 2D bars are folded
+   *  ONCE in the store from the FULL daily series (`getAllDailyBars$`,
+   *  every year shard) — the fold is start-anchored, so the card's
+   *  windowed daily fetch (`barsFor`, ~220d) would pair out of phase
+   *  with BE's full-history fold. */
+  readonly bars = computed(() => {
+    const key = this.laneKey();
+    const symbol = this.card().symbol;
+    return key === 'weekly'
+      ? this.chartStore.weeklyBarsFor()(symbol)
+      : key === 'twoDay'
+        ? this.chartStore.twoDayBarsFor()(symbol)
+        : this.chartStore.barsFor()(symbol);
+  });
+  private readonly loadError = computed(() => {
+    const key = this.laneKey();
+    const symbol = this.card().symbol;
+    return key === 'weekly'
+      ? this.chartStore.weeklyErrorFor()(symbol)
+      : key === 'twoDay'
+        ? this.chartStore.twoDayErrorFor()(symbol)
+        : this.chartStore.errorFor()(symbol);
+  });
   private readonly intervalData = computed(() =>
-    this.weekly() ? this.weeklyIntervalData() : this.dailyIntervalData());
-  private readonly extras = computed<ChartExtras>(() => ({
-    htfWindow: {
-      option: this.weekly() ? ST_ZONE_WINDOW_MONTHLY_INDICATOR : ST_ZONE_WINDOW_WEEKLY_INDICATOR,
-      data: this.weekly() ? this.extrasSignals.windowDataMonthlyOnWeekly() : this.extrasSignals.windowDataWeeklyOnDaily(),
-    },
-    signalDots: this.weekly() ? this.extrasSignals.weeklySignalDots() : this.extrasSignals.dailySignalDots(),
-    uptickDotsV1: this.weekly() ? this.extrasSignals.weeklyUptickDotsV1() : this.extrasSignals.dailyUptickDotsV1(),
-    uptickDotsV2: this.weekly() ? this.extrasSignals.weeklyUptickDotsV2() : this.extrasSignals.dailyUptickDotsV2(),
-    uptickDotsV1Suppressed: this.weekly()
-      ? this.extrasSignals.weeklyUptickDotsV1Suppressed() : this.extrasSignals.dailyUptickDotsV1Suppressed(),
-    uptickDotsV2Suppressed: this.weekly()
-      ? this.extrasSignals.weeklyUptickDotsV2Suppressed() : this.extrasSignals.dailyUptickDotsV2Suppressed(),
-    // #1680 — addChartExtras gates the zone-dot sets on the host-supplied
-    // visibility input (default 'emitted' = prod-identical; cards carry
-    // no selector UI).
-    zoneVisibility: this.zoneMarkerVisibility(),
-  }));
+    this.laneKey() === 'weekly'
+      ? this.weeklyIntervalData()
+      : this.laneKey() === 'twoDay'
+        ? this.twoDayIntervalData()
+        : this.dailyIntervalData());
+  private readonly extras = computed<ChartExtras>(() => {
+    const lane = this.extrasSignals.byLane[this.laneKey()];
+    return {
+      htfWindow: { option: lane.htfWindow.option, data: lane.htfWindow.data() },
+      signalDots: lane.signalDots(),
+      uptickDotsV1: lane.uptickDotsV1(),
+      uptickDotsV2: lane.uptickDotsV2(),
+      uptickDotsV1Suppressed: lane.uptickDotsV1Suppressed(),
+      uptickDotsV2Suppressed: lane.uptickDotsV2Suppressed(),
+      // #1680 — addChartExtras gates the zone-dot sets on the host-supplied
+      // visibility input (default 'emitted' = prod-identical; cards carry
+      // no selector UI).
+      zoneVisibility: this.zoneMarkerVisibility(),
+    };
+  });
   /** Pending = nothing cached yet and no error — covers the store's own
    *  loading flag implicitly (bars stay undefined until the read lands). */
   readonly loading = computed(() => this.bars() === undefined && this.loadError() === null);
@@ -258,7 +302,7 @@ export class GalleryCardChartComponent {
       buildBaseIndicators(this.laneInterval()),
       this.intervalData(),
       bars,
-      this.laneDataKey(),
+      this.laneKey(),
     );
     const withExtras = addChartExtras(base, this.extras());
     // …plus the card's own occurrences as price-pane dots, filtered to the
@@ -383,7 +427,7 @@ export class GalleryCardChartComponent {
 
     effect(() => {
       const symbol = this.card().symbol;
-      const weekly = this.interval() === ChartIntervalKey.WEEKLY;
+      const lane = this.laneKey();
       // Tracked epoch read (#819 r2): clearCache bumps it, so a refresh
       // re-fires this effect and mounted cards re-ensure both intervals —
       // without it a cleared cache strands mounted charts on the loading
@@ -394,7 +438,8 @@ export class GalleryCardChartComponent {
       // re-fires this effect in every mounted card.
       untracked(() => {
         this.chartStore.ensureBars(symbol);
-        if (weekly) this.chartStore.ensureWeeklyBars(symbol);
+        if (lane === 'weekly') this.chartStore.ensureWeeklyBars(symbol);
+        if (lane === 'twoDay') this.chartStore.ensureTwoDayBars(symbol);
       });
     });
   }
