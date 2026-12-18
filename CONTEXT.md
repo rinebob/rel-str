@@ -594,18 +594,18 @@ _Avoid_: credential copy, token sync, shared credentials (implies safe sharing �
 
 ## Internal Bar Strength (IBS)
 
-A bounded 0–1 measure of where a bar's close sits within its high–low range — `(C−L)/(H−L)` — expressing late-bar momentum: 1.0 = closed at the bar's high, 0.0 = at its low, 0.5 = midpoint (also the value for zero-range bars, where H = L). Used inside the ST Trend Rider signal algorithm as a directional filter: a long signal requires IBS ≥ `ibsThreshold` on the signal bar, a short requires IBS ≤ `1 − ibsThreshold` (default 0.5). Thread #1665 / Topic #261.
-_Avoid_: oscillator (IBS is not a standalone plotted indicator — it is a gate inside the signal algo)
+A bounded 0–1 measure of where a bar's close sits within its high–low range — `(C−L)/(H−L)` — expressing late-bar momentum: 1.0 = closed at the bar's high, 0.0 = at its low, 0.5 = midpoint (also the value for zero-range bars, where H = L). Computed on the signal bar and stamped on every `st-signals` doc (`indicators.ibs` + `ibsVersion`) as provenance. It *was* a directional emission filter (long required IBS ≥ `ibsThreshold`, short ≤ `1 − ibsThreshold`) until Thread #1996 moved suppression off the persistence path — emitted/suppressed win rates measured equal, so every candidate now persists; `partitionByIbs` still classifies for display (ghost dots behind the toggle) but nothing is excluded at write time. Thread #1665 (filter) + Thread #1996 (display-only suppression) / Topic #261.
+_Avoid_: oscillator (IBS is not a standalone plotted indicator — it is a display classifier + doc provenance inside the signal algo)
 
 ## IBS Availability
 
-Whether an IBS value is meaningful enough to gate a signal. The IBS function returns `undefined` while a bar is still developing and too young — a daily bar before the configured activation time (default 12:00 ET), a weekly bar before mid-week (default Wednesday). Completed bars always return a value. `undefined` means "filter not applicable": the signal passes unfiltered, so early-day runs behave exactly as if no IBS filter existed.
-_Avoid_: cutoff (implies disabling the filter — the value is absent, not bypassed), Developing Daily IBS (availability is about WHEN a value exists, not a separate IBS variant)
+Whether an IBS value is meaningful enough to classify a signal. The IBS function returns `undefined` while a bar is still developing and too young — a daily bar before the configured activation time (default 12:00 ET), a weekly bar before mid-week (default Wednesday). Completed bars always return a value. `undefined` lands in `emitted` (can't evaluate, don't judge) and persists as `indicators.ibs: null`.
+_Avoid_: cutoff (implies disabling evaluation — the value is absent, not bypassed), Developing Daily IBS (availability is about WHEN a value exists, not a separate IBS variant)
 
 ## IBS-Suppressed Signal
 
-An ST Trend Rider candidate signal that satisfied the zone state machine but was rejected by the IBS filter. Never persisted — exists only client-side where detection recomputes candidates from bars; rendered as hollow/dimmed dots when the `showSuppressedSignals` indicator config is on, so the filter's kill rate can be evaluated visually.
-_Avoid_: filtered signal (ambiguous with other filters), rejected signal (implies it was emitted then revoked — it never emits)
+An ST Trend Rider candidate signal that satisfied the zone state machine but failed the IBS threshold on its signal bar. Since Thread #1996 it is **persisted** — a normal `st-signals` doc like any emitted candidate (the doc carries no verdict; suppression is a display classification, not a data exclusion). In the `dotMarkers` payload it still lands in `suppressed[]` and renders as a hollow/dimmed ghost dot when the visibility toggle selects `suppressed`/`both`, so the filter's kill rate stays visually evaluable.
+_Avoid_: filtered signal (ambiguous with other filters), rejected signal (implies it was excluded — it persists), non-persisted signal (pre-#1996 meaning)
 ## Liquidation Net Mark
 
 The signed dollar value a multi-leg option position would liquidate for at current marks — `Σ(legValueSign × mark × multiplier × quantity)` with LONG +1 / SHORT −1 (`shared/options-position-math.ts` `netMarkValue`, #1710). Credit structures mark negative (a liability — what it costs to close); debit structures mark positive (an asset). The live position-lifecycle convention and the sign-inverse of the backtest's cost-to-close series (`options-analysis/position-net.ts` `signFor`: SHORT +1 / LONG −1) — same Σ shape, opposite pole; the two spaces are never interchangeable. An `undefined` netMark means unpriceable — a missing leg mark never zero-fills.
