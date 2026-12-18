@@ -74,7 +74,7 @@ function etParts(now: Date): EtParts {
 }
 
 /** ISO-week key ('YYYY-MM-DD' of the week's Monday); null on malformed input. */
-function weekKey(dateStr: string): string | null {
+export function weekKey(dateStr: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
   const [y, m, d] = dateStr.split('-').map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d, 12));

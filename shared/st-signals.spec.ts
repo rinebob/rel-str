@@ -8,6 +8,7 @@ import {
   ST_SIGNAL_STATUSES,
   ST_SIGNAL_TIMEFRAMES,
   normalizeStSignalDirection,
+  stSignalPeriodClosed,
   stSignalStatusFromBarStatus,
   StSignal,
 } from './st-signals';
@@ -76,5 +77,40 @@ describe('stSignalStatusFromBarStatus', () => {
     expect(stSignalStatusFromBarStatus(-1)).toBe('INTERIM');
     expect(stSignalStatusFromBarStatus(0)).toBe('INTERIM');
     expect(stSignalStatusFromBarStatus(undefined)).toBe('INTERIM');
+  });
+});
+
+describe('stSignalPeriodClosed (#1754)', () => {
+  it('D/2D: closed only when barDate is strictly before the run date', () => {
+    expect(stSignalPeriodClosed('2026-12-15', 'D', '2026-12-16')).toBe(true);
+    expect(stSignalPeriodClosed('2026-12-16', 'D', '2026-12-16')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-17', 'D', '2026-12-16')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-15', '2D', '2026-12-16')).toBe(true);
+  });
+
+  it('W: closed when barDate\'s Mon–Sun week ended before the run\'s week', () => {
+    // barDate Wed 12-16 (week of Mon 12-14) — same-week Friday/Saturday
+    // runs leave it open; Monday 12-21 closes it.
+    expect(stSignalPeriodClosed('2026-12-16', 'W', '2026-12-18')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-16', 'W', '2026-12-19')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-16', 'W', '2026-12-21')).toBe(true);
+    // barDate Mon 12-14 itself — same rule.
+    expect(stSignalPeriodClosed('2026-12-14', 'W', '2026-12-21')).toBe(true);
+    expect(stSignalPeriodClosed('2026-12-14', 'W', '2026-12-20')).toBe(false);
+  });
+
+  it('M: closed when barDate\'s calendar month ended', () => {
+    expect(stSignalPeriodClosed('2026-11-30', 'M', '2026-12-01')).toBe(true);
+    expect(stSignalPeriodClosed('2026-11-15', 'M', '2026-11-30')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-01', 'M', '2026-12-31')).toBe(false);
+    expect(stSignalPeriodClosed('2026-12-31', 'M', '2027-01-02')).toBe(true);
+  });
+
+  it('malformed dates are undecidable — never closed, never throws', () => {
+    for (const tf of ['D', '2D', 'W', 'M'] as const) {
+      expect(stSignalPeriodClosed('not-a-date', tf, '2026-12-16')).toBe(false);
+      expect(stSignalPeriodClosed('2026-13-40', tf, '2026-12-16')).toBe(false);
+      expect(stSignalPeriodClosed('2026-12-15', tf, 'garbage')).toBe(false);
+    }
   });
 });
