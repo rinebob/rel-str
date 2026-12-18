@@ -2,10 +2,12 @@
  * @topic #261 — Trading Indicator Library, Thread #1665
  * @task #1727 — SHARED: hoist signal engines + IBS filter stage
  *
- * The IBS filter stage — the ONLY path from detected candidate to emitted
- * signal. Every surface (BE st-signals records, BE dotMarkers, FE sandbox
- * dots) partitions through this one function; a new signal algo cannot
- * bypass the filter because `emitted` exists only behind it.
+ * The IBS filter stage — the ONE canonical emitted/suppressed
+ * classification every surface partitions through (BE st-signals records,
+ * BE dotMarkers, FE sandbox dots); a new signal algo cannot bypass it
+ * because `emitted` exists only behind it. Since #2016 the split is
+ * DISPLAY classification on the records path — the BE emit maps BOTH
+ * halves to docs; only dotMarkers still render `emitted` alone.
  *
  * Semantics (identical on every surface):
  *   long  → emitted iff ibs >= T            (inclusive)

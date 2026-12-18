@@ -10,8 +10,9 @@
  * strategy path.
  *
  * Contract pinned here:
- *   - emitted markers == strategy-path emitted signals on the same bars
- *     (same index+signalType set — the parity contract)
+ *   - emitted ∪ suppressed markers == strategy-path persisted docs on the
+ *     same bars (same index+signalType set — the parity contract; #2016
+ *     widened the strategy emit to the full candidate set)
  *   - suppressed candidates land in `suppressed`, never in `emitted`
  *   - undefined IBS (non-finite OHLC, or a young bar pre-activation) passes
  *     through to `emitted` with `ibs: null`
@@ -76,8 +77,9 @@ function toOhlcv(b: OhlcBar): OHLCV {
   return { open: b.o, high: b.h, low: b.l, close: b.c, date: b.d };
 }
 
-/** Strategy-path emitted set for parity comparison. */
-function strategyEmitted(
+/** Strategy-path persisted doc set for parity comparison — #2016 persists
+ *  every candidate, so this is the FULL set (emitted ∪ suppressed). */
+function strategyDocs(
   zones: number[],
   ohlcv: OHLCV[],
   version: 'V1' | 'V2',
@@ -99,20 +101,21 @@ const UPTICK_ZONES = [1, 1, 2, 1, 2];
 // Zero cross at i=2 (−1→+2) — no state machine, fires on the flip bar.
 const CROSS_ZONES = [-1, -1, 2, 2, 1];
 
-// ─── Emitted = strategy-path emitted (parity contract) ─────────────────────
+// ─── Marker candidates = strategy-path docs (parity contract) ──────────────
 
 describe('marker-path IBS partition — parity with strategy path', () => {
   for (const version of ['V1', 'V2'] as const) {
     for (const timeframe of ['D', 'W'] as const) {
-      it(`${version} ${timeframe}: emitted set == strategy-path emitted set on the same bars`, () => {
+      it(`${version} ${timeframe}: emitted ∪ suppressed markers == strategy-path doc set on the same bars`, () => {
         const zoneNums = [...UPTICK_ZONES, ...CROSS_ZONES];
         const ibsProfile = [0.5, 0.5, 0.4, 0.5, 0.9, 0.5, 0.5, 0.2, 0.5, 0.5];
         const pts = points(zoneNums);
         const b = bars(ibsProfile);
-        const { emitted } = generateZoneSignals(pts, b, version, timeframe);
-        const strat = strategyEmitted(zoneNums, b.map(toOhlcv), version, timeframe);
+        const { emitted, suppressed } = generateZoneSignals(pts, b, version, timeframe);
+        const strat = strategyDocs(zoneNums, b.map(toOhlcv), version, timeframe);
         assert.deepEqual(
-          emitted.map(s => ({ index: s.index, signalType: s.signalType })).sort((a, b2) => a.index - b2.index).map(key),
+          [...emitted, ...suppressed]
+            .map(s => ({ index: s.index, signalType: s.signalType })).sort((a, b2) => a.index - b2.index).map(key),
           strat.map(key),
         );
       });

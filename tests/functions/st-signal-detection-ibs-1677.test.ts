@@ -3,11 +3,14 @@
  * and the StrategyConfig → IbsFilterContext plumbing (task #1677, Thread #1665).
  *
  * Filter semantics (IMPL doc):
- * - LONG candidate emits when bar IBS >= T (default 0.5); SHORT when IBS <= 1 - T.
- * - IBS === undefined (bar too young — pre-activation) → filter not applicable → emit.
- * - Suppression skips emission only — the state machine still transitions to FIRED.
- * - Emitted signals record `indicators.ibs` (number | null) for auditability.
- * - `ibs` param omitted entirely → regression-identical unfiltered candidate list.
+ * - LONG candidate classifies suppressed when bar IBS < T (default 0.5);
+ *   SHORT when IBS > 1 - T. Suppression is DISPLAY classification only —
+ *   since #2016 every candidate (emitted + suppressed) persists a doc.
+ * - IBS === undefined (bar too young — pre-activation) → emitted class.
+ * - The state machine still transitions to FIRED on suppressed candidates.
+ * - Every doc records `indicators.ibs` (number | null) + `indicators.ibsVersion`
+ *   (IBS_ALGO_VERSION — the provenance stamp; a doc's ibs stays interpretable).
+ * - `ibs` param omitted entirely → same full candidate list, emitted class.
  */
 
 import assert from 'node:assert/strict';
@@ -64,32 +67,42 @@ describe('IBS filter — long signals', () => {
     assert.equal(signals[0].action, 'LONG');
     assert.equal(signals[0].signalType, 'D_ST_TREND_RIDER_V1_LONG');
     assert.equal(signals[0].indicators.ibs, 0.8);
+    assert.equal(signals[0].indicators.ibsVersion, 1);
   });
 
-  it('suppresses a long when the signal bar IBS is below the threshold (0.4)', () => {
+  it('persists a long suppressed below the threshold — its doc carries the failing ibs (0.4)', () => {
     const signals = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, signalBarIbs(0.4), 'V1', 'D', {},
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.4);
+    assert.equal(signals[0].indicators.ibsVersion, 1);
   });
 
-  it('emits a long at exactly the threshold (IBS 0.5 — inclusive bound)', () => {
+  it('persists a long at exactly the threshold (IBS 0.5) — bound classification pinned on the marker path', () => {
+    // Emit-all (#2016) makes every candidate a doc, so the inclusive-bound
+    // verdict is unobservable at this seam by design — it lives in
+    // shared/st-signal-filter.spec.ts + the marker-path spec. This leg pins
+    // the persistence side: the doc exists and records the bound's ibs.
     const signals = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, signalBarIbs(0.5), 'V1', 'D', {},
     );
     assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.5);
   });
 
-  it('V2 daily: same gating applies', () => {
+  it('V2 daily: suppressed and emitted candidates produce field-identical doc shapes', () => {
     const suppressed = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, signalBarIbs(0.4), 'V2', 'D', {},
     );
-    assert.equal(suppressed.length, 0);
+    assert.equal(suppressed.length, 1);
     const emitted = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, signalBarIbs(0.9), 'V2', 'D', {},
     );
     assert.equal(emitted.length, 1);
     assert.equal(emitted[0].signalType, 'D_ST_TREND_RIDER_V2_LONG');
+    assert.deepEqual(Object.keys(suppressed[0]).sort(), Object.keys(emitted[0]).sort());
+    assert.deepEqual(Object.keys(suppressed[0].indicators).sort(), Object.keys(emitted[0].indicators).sort());
   });
 });
 
@@ -105,25 +118,28 @@ describe('IBS filter — short signals', () => {
     assert.equal(signals[0].indicators.ibs, 0.2);
   });
 
-  it('suppresses a short when the signal bar IBS is above 1 - T (0.6)', () => {
+  it('persists a short suppressed above 1 - T — its doc carries the failing ibs (0.6)', () => {
     const signals = detectAllStTrendRiderSignals(
       SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.6), 'V1', 'D', {},
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.6);
+    assert.equal(signals[0].indicators.ibsVersion, 1);
   });
 
-  it('emits a short at exactly the bound (IBS 0.5 — inclusive)', () => {
+  it('persists a short at exactly the bound (IBS 0.5) — classification pinned on the marker path', () => {
     const signals = detectAllStTrendRiderSignals(
       SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.5), 'V1', 'D', {},
     );
     assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.5);
   });
 
-  it('V1 weekly: a short on a completed-week bar is filtered the same way', () => {
+  it('V1 weekly: a suppressed short on a completed-week bar still persists', () => {
     const bars = signalBarIbs(0.6);
     assert.equal(
       detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, bars, 'V1', 'W', {}).length,
-      0,
+      1,
     );
     const emitBars = signalBarIbs(0.2);
     const emitted = detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, emitBars, 'V1', 'W', {});
@@ -131,38 +147,37 @@ describe('IBS filter — short signals', () => {
     assert.equal(emitted[0].signalType, 'W_ST_TREND_RIDER_V1_SHORT');
   });
 
-  it('inclusive bound holds for T where 1−T rounds below the literal (T=0.15, IBS=0.85)', () => {
-    // 1 - 0.15 === 0.8499999999999999 in IEEE — an exact-0.85 bar must still emit.
+  it('persists a short at the EPSILON-guarded bound (T=0.15, IBS=0.85) — guard pinned on the marker path', () => {
+    // 1 - 0.15 === 0.8499999999999999 in IEEE — the EPSILON guard that keeps
+    // an exact-0.85 bar emitted is pinned at indicator-marker-path-ibs-1728
+    // (T=0.9 leg) + st-signal-filter.spec. Here: the doc persists, stamped.
     const signals = detectAllStTrendRiderSignals(
       SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.85), 'V1', 'D', { threshold: 0.15 },
     );
     assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.85);
   });
 });
 
 // ─── Threshold override ─────────────────────────────────────────────────────
 
 describe('IBS filter — threshold override', () => {
-  it('threshold 0.6: long suppressed at 0.55, emitted at 0.65', () => {
-    assert.equal(
-      detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, signalBarIbs(0.55), 'V1', 'D', { threshold: 0.6 }).length,
-      0,
-    );
-    assert.equal(
-      detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, signalBarIbs(0.65), 'V1', 'D', { threshold: 0.6 }).length,
-      1,
-    );
+  it('threshold 0.6: long suppressed at 0.55 persists, emitted at 0.65 persists', () => {
+    const below = detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, signalBarIbs(0.55), 'V1', 'D', { threshold: 0.6 });
+    assert.equal(below.length, 1);
+    assert.equal(below[0].indicators.ibs, 0.55);
+    const above = detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, signalBarIbs(0.65), 'V1', 'D', { threshold: 0.6 });
+    assert.equal(above.length, 1);
+    assert.equal(above[0].indicators.ibs, 0.65);
   });
 
-  it('threshold 0.6: short bound tightens to 0.4 — IBS 0.5 suppressed', () => {
-    assert.equal(
-      detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.5), 'V1', 'D', { threshold: 0.6 }).length,
-      0,
-    );
-    assert.equal(
-      detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.4), 'V1', 'D', { threshold: 0.6 }).length,
-      1,
-    );
+  it('threshold 0.6: short bound tightens to 0.4 — IBS 0.5 suppressed but persists', () => {
+    const tight = detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.5), 'V1', 'D', { threshold: 0.6 });
+    assert.equal(tight.length, 1);
+    assert.equal(tight[0].indicators.ibs, 0.5);
+    const inside = detectAllStTrendRiderSignals(SHORT_ZONE, SHORT_ZONE, signalBarIbs(0.4), 'V1', 'D', { threshold: 0.6 });
+    assert.equal(inside.length, 1);
+    assert.equal(inside[0].indicators.ibs, 0.4);
   });
 });
 
@@ -185,13 +200,14 @@ describe('IBS filter — developing-period availability', () => {
     assert.equal(signals[0].indicators.ibs, null); // undefined → recorded null
   });
 
-  it('daily bar dated today + post-activation now → filter applies (0.4 suppressed)', () => {
+  it('daily bar dated today + post-activation now → suppressed class, doc persists (0.4)', () => {
     const bars = signalBarIbs(0.4);
     bars[2].date = '2026-11-24';
     const signals = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, bars, 'V1', 'D', { now: TUE_1300_ET },
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.4);
   });
 
   it('weekly bar in the current week + Monday now → IBS undefined → emits', () => {
@@ -203,13 +219,14 @@ describe('IBS filter — developing-period availability', () => {
     assert.equal(signals.length, 1);
   });
 
-  it('weekly bar in the current week + Wednesday now → filter applies (0.4 suppressed)', () => {
+  it('weekly bar in the current week + Wednesday now → suppressed class, doc persists (0.4)', () => {
     const bars = signalBarIbs(0.4);
     bars[2].date = '2026-11-25';
     const signals = detectAllStTrendRiderSignals(
       LONG_ZONE, LONG_ZONE, bars, 'V2', 'W', { now: WED_1000_ET },
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].indicators.ibs, 0.4);
   });
 
   it('weekly emitted on activation day carries the computed IBS', () => {
@@ -227,39 +244,45 @@ describe('IBS filter — developing-period availability', () => {
 // ─── State-machine integrity ────────────────────────────────────────────────
 
 describe('IBS filter — state machine integrity', () => {
-  it('a suppressed uptick still consumes FIRED — a continued uptick does not re-fire', () => {
+  it('a suppressed uptick persists one doc at its index — continued uptick does not re-fire', () => {
     // i=2 uptick suppressed (IBS 0.4) → FIRED; i=3 uptick while FIRED → nothing.
     const signals = detectAllStTrendRiderSignals(
       [1, 1, 2, 3], [1, 1, 2, 3], barsFromIbs([0.5, 0.5, 0.4, 0.9]), 'V1', 'D', {},
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 1);
+    assert.equal(signals[0].index, 2);
+    assert.equal(signals[0].indicators.ibs, 0.4);
   });
 
-  it('re-arm then a new uptick emits a new signal filtered on its own bar', () => {
-    // i=2 suppressed; i=3 delta<0 re-arms; i=4 uptick passes IBS 0.9 → emits.
+  it('re-arm then a new uptick persists both docs in candidate order', () => {
+    // i=2 suppressed (persists, ibs 0.4); i=3 delta<0 re-arms; i=4 uptick passes IBS 0.9.
     const signals = detectAllStTrendRiderSignals(
       [1, 1, 2, 1, 2], [1, 1, 2, 1, 2], barsFromIbs([0.5, 0.5, 0.4, 0.5, 0.9]), 'V1', 'D', {},
     );
-    assert.equal(signals.length, 1);
-    assert.equal(signals[0].index, 4);
-    assert.equal(signals[0].indicators.ibs, 0.9);
+    assert.equal(signals.length, 2);
+    assert.deepEqual(signals.map(s => s.index), [2, 4]);
+    assert.equal(signals[0].indicators.ibs, 0.4);
+    assert.equal(signals[1].indicators.ibs, 0.9);
   });
 
-  it('re-arm then a new uptick on a failing bar is suppressed too', () => {
+  it('re-arm then a new uptick on a failing bar persists too', () => {
     const signals = detectAllStTrendRiderSignals(
       [1, 1, 2, 1, 2], [1, 1, 2, 1, 2], barsFromIbs([0.5, 0.5, 0.4, 0.5, 0.3]), 'V1', 'D', {},
     );
-    assert.equal(signals.length, 0);
+    assert.equal(signals.length, 2);
+    assert.deepEqual(signals.map(s => s.index), [2, 4]);
+    assert.equal(signals[1].indicators.ibs, 0.3);
   });
 
-  it('omitted ibs param → regression-identical candidate list', () => {
+  it('omitted ibs param → full candidate list, all emitted class', () => {
     const zones = [1, 1, 2, 1, 2];
     const bars = barsFromIbs([0.5, 0.5, 0.4, 0.5, 0.3]);
     const unfiltered = detectAllStTrendRiderSignals(zones, zones, bars, 'V1', 'D');
     assert.equal(unfiltered.length, 2); // both upticks emit
     assert.deepEqual(unfiltered.map(s => s.index), [2, 4]);
-    // indicators still record the computed IBS for auditability.
+    // indicators still record the computed IBS + version for auditability.
     assert.equal(unfiltered[0].indicators.ibs, 0.4);
+    assert.equal(unfiltered[0].indicators.ibsVersion, 1);
   });
 });
 
@@ -272,22 +295,26 @@ describe('IBS filter — edge cases', () => {
     const signals = detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, bars, 'V1', 'D', {});
     assert.equal(signals.length, 1);
     assert.equal(signals[0].indicators.ibs, 0.5);
+    assert.equal(signals[0].indicators.ibsVersion, 1);
   });
 
-  it('signal bar with missing H/L/C → IBS undefined → emits (filter not applicable)', () => {
+  it('signal bar with missing H/L/C → IBS undefined → emits with ibs null + version stamp', () => {
     const bars: OHLCV[] = signalBarIbs(0.4);
-    bars[2] = { date: '2026-01-14' };
+    // Deliberately partial — exercises the missing-H/L/C → ibs undefined arm.
+    bars[2] = { date: '2026-01-14' } as OHLCV;
     const signals = detectAllStTrendRiderSignals(LONG_ZONE, LONG_ZONE, bars, 'V1', 'D', {});
     assert.equal(signals.length, 1);
     assert.equal(signals[0].indicators.ibs, null);
+    assert.equal(signals[0].indicators.ibsVersion, 1);
   });
 
-  it('detectLastBarSignals applies the filter — suppressed last bar returns null', () => {
+  it('detectLastBarSignals returns a suppressed last-bar candidate — persistence is unconditional', () => {
     const bars = signalBarIbs(0.4);
     const unfiltered = detectLastBarSignals(LONG_ZONE, LONG_ZONE, bars, 'V1', 'D');
     assert.ok(unfiltered);
     const filtered = detectLastBarSignals(LONG_ZONE, LONG_ZONE, bars, 'V1', 'D', {});
-    assert.equal(filtered, null);
+    assert.ok(filtered);
+    assert.equal(filtered?.indicators.ibs, 0.4);
   });
 });
 
@@ -323,9 +350,12 @@ function strategyInput(lastClosePct: number): StrategyInput {
 }
 
 describe('execute() — IBS filter end to end', () => {
-  it('suppresses the V1 daily long when the last bar closes in the lower half (IBS ≈ 0.43)', () => {
+  it('persists the V1 daily long even when the last bar closes in the lower half (IBS ≈ 0.43)', () => {
     const out = execute(strategyInput(1.01), { ibsThreshold: 0.5 });
-    assert.equal(out.filter(s => s.signalType === 'D_ST_TREND_RIDER_V1_LONG').length, 0);
+    const longs = out.filter(s => s.signalType === 'D_ST_TREND_RIDER_V1_LONG');
+    assert.equal(longs.length, 1);
+    const ibs = longs[0].indicators?.ibs;
+    assert.ok(typeof ibs === 'number' && ibs < 0.5);
   });
 
   it('emits the V1 daily long when the last bar closes in the upper half (IBS ≈ 0.86)', () => {
@@ -337,9 +367,9 @@ describe('execute() — IBS filter end to end', () => {
     assert.ok(typeof ibs === 'number' && ibs > 0.8);
   });
 
-  it('empty config still gates at the default threshold', () => {
+  it('empty config persists every candidate — the default threshold only classifies', () => {
     const out = execute(strategyInput(1.01), {});
-    assert.equal(out.filter(s => s.signalType === 'D_ST_TREND_RIDER_V1_LONG').length, 0);
+    assert.equal(out.filter(s => s.signalType === 'D_ST_TREND_RIDER_V1_LONG').length, 1);
   });
 });
 

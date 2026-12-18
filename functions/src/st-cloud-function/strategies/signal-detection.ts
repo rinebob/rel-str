@@ -5,14 +5,24 @@
  * one body, consumed identically by BE records, BE dotMarkers, and the
  * FE sandbox). This module only shapes shared `ZoneSignalCandidate`s into
  * the `ZoneSignal` records the strategy and marker paths persist:
- * direction → StSignalDirection, candidate.indicators → indicators, and
- * the partition-attached `ibs` into `indicators.ibs`.
+ * direction → StSignalDirection, candidate.indicators → indicators, the
+ * partition-attached `ibs` into `indicators.ibs`, and `IBS_ALGO_VERSION`
+ * into `indicators.ibsVersion` — stamped unconditionally (#2016), even
+ * when `ibs` is null: it versions the evaluation (incl. null-semantics) a
+ * doc's ibs was produced under, so it stays interpretable after
+ * computeIbs semantics change.
+ *
+ * Persistence is unconditional (#2016): every candidate — emitted AND
+ * suppressed — becomes a doc. `partitionByIbs` stays purely as the
+ * emitted/suppressed classification the dotMarkers display path consumes.
  *
  * Detection state machines: @st/signal-detect (filter-agnostic).
- * Emitted/suppressed partition: @st/signal-filter (the only emit path).
+ * Emitted/suppressed partition: @st/signal-filter (display classification
+ * only — every candidate persists a doc regardless of its half).
  */
 import { detectZoneUptickCandidates, detectZoneZeroCrossCandidates } from '@st/signal-detect';
 import type { ZoneSignalCandidate, StDetectTimeframe } from '@st/signal-detect';
+import { IBS_ALGO_VERSION } from '@st/ibs';
 import { partitionByIbs } from '@st/signal-filter';
 import type { IbsFilterContext, Partitioned } from '@st/signal-filter';
 import { StSignalDirection } from '../signals';
@@ -34,7 +44,7 @@ function toZoneSignal(c: Partitioned<ZoneSignalCandidate>): ZoneSignal {
     signalType: c.signalType,
     reason: c.reason,
     index: c.index,
-    indicators: { ...c.indicators, ibs: c.ibs },
+    indicators: { ...c.indicators, ibs: c.ibs, ibsVersion: IBS_ALGO_VERSION },
   };
 }
 
@@ -77,8 +87,8 @@ export function detectLastBarSignals(
 }
 
 /**
- * Detect all ST Trend Rider signals across a full zone array, filtered by
- * the shared IBS partition.
+ * Detect all ST Trend Rider signals across a full zone array, IBS-classified
+ * by the shared partition (every candidate persists — #2016).
  *
  * Window condition: same-timeframe zone > 0 for longs, < 0 for shorts.
  * Long signal: zone was falling/flat while already >= +1, then upticks (>= 1)
@@ -89,13 +99,15 @@ export function detectLastBarSignals(
  * @param ltfBars   - LTF OHLCV bars — index-aligned with ltfZone
  * @param version   - 'V1' or 'V2' for signal type naming
  * @param timeframe - StDetectTimeframe for signal type prefix
- * @param ibs       - optional IBS filter: suppresses emission on bars whose
- *                    close sits in the wrong half of the range (long needs
- *                    IBS ≥ T, short ≤ 1−T). Suppression is emission-only —
- *                    the READY→FIRED transition already happened inside the
- *                    detector so a suppressed uptick can't double-fire.
- *                    `undefined` IBS (young bar / missing OHLC) lets the
- *                    signal through; omit `ibs` for the unfiltered set.
+ * @param ibs       - optional IBS filter: classifies candidates whose
+ *                    signal-bar close sits in the wrong half of the range
+ *                    (long needs IBS ≥ T, short ≤ 1−T) as suppressed. The
+ *                    classification is display-only (#2016) — every
+ *                    candidate persists a doc either way; the READY→FIRED
+ *                    transition already happened inside the detector so a
+ *                    suppressed uptick can't double-fire. `undefined` IBS
+ *                    (young bar / missing OHLC) classifies emitted; omit
+ *                    `ibs` for the unfiltered set.
  */
 export function detectAllStTrendRiderSignals(
   ltfZone: number[],
@@ -133,8 +145,10 @@ export function detectAllZoneZeroCrossSignals(
 
 /**
  * The one emit composition every detector's output flows through:
- * partition by IBS, shape emitted candidates into ZoneSignal records.
- * New algos add a detector in shared/ + one line here.
+ * partition by IBS, shape EVERY candidate into a ZoneSignal record —
+ * emitted and suppressed alike persist (#2016); the partition only feeds
+ * the display classification. New algos add a detector in shared/ + one
+ * line here.
  */
 function emitZoneSignals(
   candidates: ZoneSignalCandidate[],
@@ -142,5 +156,8 @@ function emitZoneSignals(
   timeframe: StDetectTimeframe,
   ibs?: IbsFilterContext,
 ): ZoneSignal[] {
-  return partitionByIbs(candidates, ltfBars, timeframe, ibs).emitted.map(toZoneSignal);
+  const { emitted, suppressed } = partitionByIbs(candidates, ltfBars, timeframe, ibs);
+  return [...emitted, ...suppressed]
+    .sort((a, b) => a.index - b.index)
+    .map(toZoneSignal);
 }

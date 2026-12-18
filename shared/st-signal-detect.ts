@@ -8,14 +8,16 @@
  *
  * Detectors are filter-agnostic: they emit every candidate the algorithm
  * produces and know nothing about IBS. `partitionByIbs` (@st/signal-filter)
- * is the only path from candidate to emitted — a signal algo cannot bypass
- * the filter because `emitted` exists only behind the partition.
+ * owns the emitted/suppressed classification — a signal algo cannot bypass
+ * it because `emitted` exists only behind the partition. On the records
+ * path the classification is display-only (#2016): suppressed candidates
+ * persist docs too; only the dotMarkers path renders `emitted` alone.
  *
  * Emission-only semantics live in the state machine itself: the uptick
  * detector consumes READY→FIRED on every candidate, so an IBS-suppressed
  * uptick cannot double-fire on the next delta (the latch happened before
  * the partition ever ran). Zero-cross has no state machine — a suppressed
- * cross simply never emits; the sign flip can't re-fire.
+ * cross can't re-fire; the sign flip happens once.
  */
 
 export type ZoneSignalDirection = 'long' | 'short';

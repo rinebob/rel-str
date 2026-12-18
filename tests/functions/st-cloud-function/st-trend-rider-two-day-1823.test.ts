@@ -16,7 +16,8 @@
  *   a trailing odd bar is a 1-bar developing pair that may emit — mirrors
  *   D behavior, IBS availability governs).
  * - IBS partition applies on the folded series — a last pair closing in
- *   the wrong half of its range is suppressed for LONG.
+ *   the wrong half of its range classifies suppressed for LONG, and the
+ *   doc still persists (#2016 emit-all).
  *
  * Fixture shapes were probed against the real band/zone computation:
  * - V1 LONG/SHORT last-pair uptick: 84-bar ±1% drift, 8-bar ∓1% pull,
@@ -152,11 +153,12 @@ describe('execute() — developing last pair', () => {
 // ─── IBS filter on the folded series ────────────────────────────────────────
 
 describe('execute() — IBS filter on 2D', () => {
-  it('suppresses the 2D long when the last pair closes in the lower half (IBS ≈ 0.25)', () => {
+  it('persists the 2D long even when the last pair closes in the lower half (IBS ≈ 0.25)', () => {
     const bars = shape(84, 8, 4);
     // Flat-close tall-wick last bar: keeps the zone uptick intact but drags
     // the folded pair's close into the bottom of its range (pair IBS ≈ 0.25,
-    // probe-verified). Unfiltered the signal fires; threshold 0.5 suppresses.
+    // probe-verified). Suppression is display-only since #2016 — the doc
+    // persists carrying the failing ibs.
     const prev = bars[bars.length - 2];
     const last = bars.at(-1)!;
     last.open = prev.close * 1.005;
@@ -164,6 +166,9 @@ describe('execute() — IBS filter on 2D', () => {
     last.low = last.open * 0.997;
     last.close = last.open * 1.001;
     const out = execute(input(bars), { ibsThreshold: 0.5 });
-    assert.equal(out.filter(s => s.signalType === '2D_ST_TREND_RIDER_V1_LONG').length, 0);
+    const v1 = out.filter(s => s.signalType === '2D_ST_TREND_RIDER_V1_LONG');
+    assert.equal(v1.length, 1);
+    const ibs = v1[0].indicators?.ibs;
+    assert.ok(typeof ibs === 'number' && ibs < 0.5);
   });
 });
