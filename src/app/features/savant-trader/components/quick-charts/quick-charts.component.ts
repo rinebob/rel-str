@@ -34,18 +34,20 @@ import {
   createExtrasSignals,
   ST_ZONE_WINDOW_MONTHLY_INDICATOR,
   ST_ZONE_WINDOW_WEEKLY_INDICATOR,
+  RESPONSE_INTERVAL_KEY,
   type ZoneMarkerVisibility,
 } from '../../utils/chart-indicators';
+import { aggregateDailyPriceBarsToTwoDay } from '../../../shared/components/flex-chart/two-day-bars';
+import type { FlexChartDataset } from '../../../shared/components/flex-chart/flex-chart.types';
 
-/** Per-interval initial windows — daily/weekly stay dense (30 bars ≈ 6 weeks /
- *  ~7 months); monthly keeps the long-context 100-bar view. */
+/** Per-interval initial windows — daily/2D/weekly stay dense (30 bars ≈ 6
+ *  weeks daily, ~12 weeks of pairs on 2D); monthly keeps the long-context
+ *  100-bar view. */
 const QUICK_VISIBLE_BARS: Record<ChartIntervalKey, number> = {
   [ChartIntervalKey.DAILY]: 30,
+  [ChartIntervalKey.TWO_DAY]: 30,
   [ChartIntervalKey.WEEKLY]: 30,
   [ChartIntervalKey.MONTHLY]: 100,
-  // 2D is sandbox-only until #1826 — never drawn here; key required for
-  // Record exhaustiveness.
-  [ChartIntervalKey.TWO_DAY]: 30,
 };
 
 const DEFAULT_CELL_HEIGHT_PX = 560;
@@ -121,11 +123,24 @@ export class QuickChartsComponent {
   private readonly dailyIntervalData = computed(() => this.indicatorResponse()?.intervals?.daily);
   private readonly weeklyIntervalData = computed(() => this.indicatorResponse()?.intervals?.weekly);
   private readonly monthlyIntervalData = computed(() => this.indicatorResponse()?.intervals?.monthly);
+  private readonly twoDayIntervalData = computed(() => this.indicatorResponse()?.intervals?.twoDay);
 
   // ── Derived extras (HTF windows, signal dots, uptick dots) ────────────────
   private readonly extras = createExtrasSignals(
-    this.dailyIntervalData, this.weeklyIntervalData,
+    this.dailyIntervalData, this.weeklyIntervalData, this.twoDayIntervalData,
   );
+
+  /** Folded 2D bars — the FULL loaded daily series via the shared adapter
+   *  (#1827; never a viewport slice). Reused by the dataset and the
+   *  injector's band/zone joins so both see identical `d`s. */
+  private readonly twoDayBars = computed(() =>
+    aggregateDailyPriceBarsToTwoDay(this.chartStore.dailyData()?.bars ?? []));
+
+  /** 2D dataset — the daily payload re-stamped 'TWO_DAY' with folded bars. */
+  readonly twoDayData = computed<FlexChartDataset | null>(() => {
+    const daily = this.chartStore.dailyData();
+    return daily ? { ...daily, interval: 'TWO_DAY', bars: this.twoDayBars() } : null;
+  });
 
   // ── Chart configs ──────────────────────────────────────────────────────────
   private buildQuickChartConfig(interval: ChartIntervalKey, indicators: IndicatorConfig[]): FlexChartConfig {
@@ -193,6 +208,29 @@ export class QuickChartsComponent {
       },
     );
     return this.buildQuickChartConfig(ChartIntervalKey.DAILY, indicators);
+  });
+
+  /** #1827 — the 2-Day cell: base panes + callable 2D series + the same
+   *  extras families as daily (weekly is 2D's HTF window context). */
+  readonly twoDayConfig = computed<FlexChartConfig>(() => {
+    const indicators = addChartExtras(
+      injectCallableIndicatorData(
+        buildBaseIndicators(ChartIntervalKey.TWO_DAY),
+        this.twoDayIntervalData(),
+        this.twoDayBars(),
+        RESPONSE_INTERVAL_KEY[ChartIntervalKey.TWO_DAY],
+      ),
+      {
+        htfWindow: { option: ST_ZONE_WINDOW_WEEKLY_INDICATOR, data: this.extras.windowDataWeeklyOnTwoDay() },
+        signalDots: this.extras.twoDaySignalDots(),
+        uptickDotsV1: this.extras.twoDayUptickDotsV1(),
+        uptickDotsV2: this.extras.twoDayUptickDotsV2(),
+        uptickDotsV1Suppressed: this.extras.twoDayUptickDotsV1Suppressed(),
+        uptickDotsV2Suppressed: this.extras.twoDayUptickDotsV2Suppressed(),
+        zoneVisibility: this.zoneMarkerVisibility(),
+      },
+    );
+    return this.buildQuickChartConfig(ChartIntervalKey.TWO_DAY, indicators);
   });
 
   constructor() {

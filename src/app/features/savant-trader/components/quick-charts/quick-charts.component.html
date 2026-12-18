@@ -24,7 +24,7 @@
     </div>
   }
 
-  <!-- Charts: Monthly → Weekly → Daily -->
+  <!-- Charts: Daily → 2-Day → Weekly → Monthly -->
   @if (symbol() && !chartStore.loading() && !chartStore.error()) {
     <div class="qc-stack">
       <div class="qc-chart-cell" [style.flexBasis]="cellHeight() + 'px'">
@@ -53,6 +53,19 @@
         <app-flex-chart
           [chartData]="chartStore.dailyData()"
           [config]="dailyConfig()"
+          [syncCrosshairDate]="sharedCrosshairDate()"
+          [syncCrosshairPrice]="sharedCrosshairPrice()"
+          (crosshairDateChange)="sharedCrosshairDate.set($event)"
+          (crosshairPriceChange)="sharedCrosshairPrice.set($event)"
+          height="100%">
+        </app-flex-chart>
+      </div>
+
+      <div class="qc-chart-cell" [style.flexBasis]="cellHeight() + 'px'">
+        <div class="qc-tf-label"><span class="qc-tf-name">2-Day</span></div>
+        <app-flex-chart
+          [chartData]="twoDayData()"
+          [config]="twoDayConfig()"
           [syncCrosshairDate]="sharedCrosshairDate()"
           [syncCrosshairPrice]="sharedCrosshairPrice()"
           (crosshairDateChange)="sharedCrosshairDate.set($event)"
