@@ -118,6 +118,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1965 | `data-pipeline-1965-rs-cache-placeholders.ts` | rs-symbol-cache zero-value guard — seam self-test (rs-bars helpers, FAIL-loud), then prod audit of `rs-symbol-cache/{marketDate}/symbols/{symbol}` bars + replay of the fetch-time drop predicate (no placeholder survives; placeholder count is informational — purge is a separate decision; needs ADC, read-only; collection may be empty between runs) | [data-pipeline-1965-rs-cache-placeholders.md](data-pipeline-1965-rs-cache-placeholders.md) |
 | #1950 | `paper-trading-1950-options-gate.ts` | signal-cohort mint options-enabled gate — seam replay (stock-only vs full fan-out vs dep-absent), then prod audit of `st-config/optionsEnabledSymbols` (exists, uppercase/deduped `symbols[]`; needs ADC, read-only) + static wiring pin | [paper-trading-1950-options-gate.md](paper-trading-1950-options-gate.md) |
 | #1825 | `paper-trading-1825-2d-ingest-whitelist.ts` | auto-paper 2D allowlist — default scope + `EQV*2D` desc distinctness (no D/2D tradeId collision), D+2D same-barDate end-to-end mint, live `autoPaper` override mask check; post-deploy artifact scan for `*2D` trades (needs ADC, read-only) | [paper-trading-1825-2d-ingest-whitelist.md](paper-trading-1825-2d-ingest-whitelist.md) |
+| #2015 | `indicator-lib-2015-ibs-algo-version.ts` | `IBS_ALGO_VERSION` export — `@st/ibs` alias resolution under functions tsconfig (the path #2016 `toZoneSignal` stamps through), positive-integer/===1 contract, neighbor `computeIbs` smoke leg (no env, read-only) | [indicator-lib-2015-ibs-algo-version.md](indicator-lib-2015-ibs-algo-version.md) |
 
 ## Order across tasks
 
@@ -204,6 +205,7 @@ npx tsx scripts/verify/{script-name}.ts
 87. **#1823** — `indicator-lib-1823-twoday-emission.ts` (nightly 2D emission via the worker's real execute(): ≥45-folded gate, 2D_* type/date pins, last-pair-only subset check; post-deploy st-signals timeframe=2D audit; needs ADC, read-only)
 88. **#1825** — `paper-trading-1825-2d-ingest-whitelist.ts` (auto-paper 2D allowlist: default scope + distinct EQV*2D descs, D+2D same-day mint pair, live autoPaper override check; post-deploy *2D trade scan; needs ADC, read-only)
 89. **#1998** — `data-pipeline-1998-overview-freshness.ts` (st-symbols overview freshness census: age distribution, tolerated provider-gap/no-overview symbols, FAIL on >14d stale or missing stamps outside the set; `--fresh-within` post-pull proof, `--emit-symbols-file` feeds backfill-overview; needs ADC, read-only)
+90. **#2015** — `indicator-lib-2015-ibs-algo-version.ts` (`IBS_ALGO_VERSION` export: `@st/ibs` alias resolution under functions tsconfig + positive-integer/===1 contract + neighbor `computeIbs` smoke; no env, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

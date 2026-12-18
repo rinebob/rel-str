@@ -9,7 +9,7 @@
 // Import through the '@st/ibs' alias — pins the jest moduleNameMapper
 // wiring (TEST doc's app-side alias check); the BE path is pinned by
 // functions/scripts/verify/indicator-lib-ibs-1675.ts via tsx.
-import { computeIbs } from '@st/ibs';
+import { computeIbs, IBS_ALGO_VERSION } from '@st/ibs';
 
 describe('computeIbs — value semantics', () => {
   // Table from the shared test plan — expected values computed by hand,
@@ -164,5 +164,16 @@ describe('computeIbs — weekly availability', () => {
     const flatToday = { high: 100, low: 100, close: 100, date: '2026-11-24' };
     expect(computeIbs(flatToday, 'D', { now: new Date('2026-11-24T13:00:00Z') })).toBeUndefined();
     expect(computeIbs(flatToday, 'D', { now: new Date('2026-11-24T17:00:00Z') })).toBe(0.5);
+  });
+});
+
+describe('IBS_ALGO_VERSION — persisted-doc provenance (#1996/#2015)', () => {
+  it('is a positive integer, currently 1', () => {
+    // Stamped by #2016 on every st-signals doc as indicators.ibsVersion so a
+    // doc's ibs stays interpretable after computeIbs semantics change — bump
+    // is a deliberate act with a PRD, so the hard pin is intentional.
+    expect(IBS_ALGO_VERSION).toBe(1);
+    expect(Number.isInteger(IBS_ALGO_VERSION)).toBe(true);
+    expect(IBS_ALGO_VERSION).toBeGreaterThan(0);
   });
 });

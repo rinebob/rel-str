@@ -33,6 +33,11 @@ export interface IbsAvailabilityContext {
   activateAtWeekday?: number;
 }
 
+/** Version of the IBS computation stamped on persisted signal docs as
+ * `indicators.ibsVersion`. Bump when computeIbs semantics change so a doc's
+ * `indicators.ibs` stays interpretable against the algorithm that produced it. */
+export const IBS_ALGO_VERSION = 1;
+
 const DEFAULT_ACTIVATE_ET_MIN = 720;
 const DEFAULT_ACTIVATE_WEEKDAY = 3;
 
