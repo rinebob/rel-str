@@ -190,6 +190,47 @@ describe('StopLossFormComponent', () => {
     });
   });
 
+  describe('quantityNote — fractional-share hints (QA #2002 F-1)', () => {
+    function setup(quantity: string): HTMLElement {
+      fixture.componentRef.setInput('symbol', 'AAPL');
+      fixture.componentRef.setInput('quantity', quantity);
+      fixture.componentRef.setInput('referencePrice', 150);
+      fixture.componentRef.setInput('accountNumber', 'acc-1');
+      fixture.detectChanges();
+      return fixture.nativeElement as HTMLElement;
+    }
+
+    it('explains why submit is dead on a sub-1-share position', () => {
+      const el = setup('0.397872');
+
+      expect(component.canPlace()).toBe(false);
+      expect(component.quantityNote()).toContain('whole shares');
+      expect(el.querySelector('.sl-qty-note')?.textContent).toContain('0.397872');
+    });
+
+    it('reports partial coverage on a fractional position ≥ 1 share', () => {
+      setup('1.484780');
+
+      expect(component.quantityNote()).toContain('1 of 1.48478');
+      expect(component.canPlace()).toBe(true);
+      // The wire quantity is the whole-share slice, not the raw position qty.
+      expect(component.preview().quantity).toBe('1');
+    });
+
+    it('is silent on a whole-share quantity', () => {
+      const el = setup('100');
+
+      expect(component.quantityNote()).toBeNull();
+      expect(el.querySelector('.sl-qty-note')).toBeNull();
+    });
+
+    it('reports an empty position honestly', () => {
+      setup('0');
+
+      expect(component.quantityNote()).toBe('No shares to protect');
+    });
+  });
+
   describe('preview', () => {
     it('shows correct order parameters', () => {
       fixture.componentRef.setInput('symbol', 'AAPL');

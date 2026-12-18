@@ -105,6 +105,27 @@ export class StopLossFormComponent {
     return Math.max(0, parseInt(this.quantity(), 10) || 0);
   }
 
+  /** Raw share quantity — the input may carry the position's real
+   *  fractional size; wholeQuantity() is the orderable slice. */
+  private rawQuantity(): number {
+    const n = parseFloat(this.quantity());
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  /** Why submit is dead, or how much of a fractional position the stop
+   *  covers. RH refuses fractional stop orders — say so instead of leaving
+   *  the button silently disabled (QA #2002 F-1). */
+  readonly quantityNote = computed((): string | null => {
+    const raw = this.rawQuantity();
+    const whole = this.wholeQuantity();
+    if (whole > 0) {
+      return raw > whole ? `Stop covers ${whole} of ${raw} shares` : null;
+    }
+    return raw > 0
+      ? `Stop orders require whole shares — this position holds ${raw}`
+      : 'No shares to protect';
+  });
+
   /** Dollar risk = shares × (reference price − stop price). */
   readonly dollarRisk = computed(() => {
     const qty = this.wholeQuantity();
@@ -126,7 +147,7 @@ export class StopLossFormComponent {
     symbol: this.symbol(),
     side: 'sell',
     orderType: 'stop_loss',
-    quantity: this.quantity(),
+    quantity: String(this.wholeQuantity()),
     stopPrice: this.stopLossPrice() || undefined,
     stopLossPercent: this.stopLossPercent() || undefined,
     timeInForce: this.timeInForce(),

@@ -79,6 +79,10 @@ export class StopLossDialogComponent {
   readonly symbol = this.data.position.symbol;
   /** Whole-share quantity (truncated) — stop-loss orders require whole shares. */
   readonly quantity = String(Math.trunc(this.data.position.quantity ?? 0));
+  /** Raw position quantity for the embedded form — it needs the real
+   *  fractional size to explain the whole-share gate (QA #2002 F-1);
+   *  tickets keep the truncated `quantity`. */
+  readonly formQuantity = String(this.data.position.quantity ?? 0);
   readonly currentPrice = this.data.currentPrice;
   readonly accountNumber = this.data.accountNumber;
   readonly candidates = this.data.update?.candidates ?? [];

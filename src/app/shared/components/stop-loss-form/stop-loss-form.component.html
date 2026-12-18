@@ -39,6 +39,9 @@
       </div>
     </div>
   }
+  @if (quantityNote(); as note) {
+    <span class="sl-hint sl-qty-note">{{ note }}</span>
+  }
   <button class="ds-btn fill" (click)="onPlace()" [disabled]="!canPlace() || disabled()">
     <span class="dse-icon">shield</span>
     {{ submitLabel() }}

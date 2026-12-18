@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
+import { By } from '@angular/platform-browser';
 
 
 import { StopLossDialogComponent } from './stop-loss-dialog.component';
@@ -70,6 +71,36 @@ describe('StopLossDialogComponent', () => {
     }).compileComponents();
     const fracFixture = TestBed.createComponent(StopLossDialogComponent);
     expect(fracFixture.componentInstance.quantity).toBe('100');
+  });
+
+  it('passes the raw fractional quantity to the embedded form (QA #2002 F-1)', async () => {
+    // The form needs the real position qty to explain the whole-share gate;
+    // the ticket-bound `quantity` stays truncated.
+    TestBed.resetTestingModule();
+    await TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        provideNoopAnimations(),
+        {
+          provide: DS_DIALOG_DATA,
+          useValue: {
+            position: { ...position, quantity: 0.397872 },
+            currentPrice: 175,
+            accountNumber: 'acc-1',
+          },
+        },
+        { provide: DsDialogRef, useValue: dialogRef },
+        { provide: OrderExecutionService, useValue: orderExecution },
+      ],
+    }).compileComponents();
+    const fracFixture = TestBed.createComponent(StopLossDialogComponent);
+    fracFixture.detectChanges();
+
+    expect(fracFixture.componentInstance.quantity).toBe('0');
+    const form = fracFixture.debugElement.query(
+      By.directive(StopLossFormComponent),
+    ).componentInstance as StopLossFormComponent;
+    expect(form.quantity()).toBe('0.397872');
   });
 
   it('initializes with editing state', () => {
