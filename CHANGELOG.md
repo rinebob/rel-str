@@ -1,5 +1,15 @@
 # Changelog
 
+## [2026-12-17]
+
+### Added
+- [Trading Indicator Library] 261-1827_FE-IMPL-INDICATOR-LIB: '2D' type plumbing — SignalTimeframe.TWO_DAY='2D' (matches #1823 st-signals doc values so the strict parser accepts them), CardChartTimeframe widened, isSignalTimeframe accepts '2D', DEFAULT_CHART_INTERVALS += ChartInterval.TWO_DAY (request opts into intervals.twoDay per #1824 contract)
+- [Trading Indicator Library] 261-1827_FE-IMPL-INDICATOR-LIB: chart-indicators 2D extras bundle — createExtrasSignals optional 3rd twoDayIntervalData arg (weekly-HTF window + emitted/suppressed dot families on the 2D block), ExtrasSignals.byLane per-lane ChartExtras pick collapses the lane ternary replication, RESPONSE_INTERVAL_KEY hoisted + barrel re-export (single 'two-day'->'twoDay' spelling bridge)
+- [Trading Indicator Library] 261-1827_FE-IMPL-INDICATOR-LIB: signal-detail 2D extras arm — twoDayIntervalData computed, start-anchored full-series fold join on pair end-dates, triggerBandsIntervalData wrong-slot arg fixed (undefined), dotDispositions doc corrected
+- [Trading Indicator Library] 261-1827_FE-IMPL-INDICATOR-LIB: quick-charts 4th "2-Day" cell — Daily -> 2-Day -> Weekly -> Monthly order, full-series fold, TWO_DAY-stamped config + extras
+- [Trading Indicator Library] 261-1827_FE-IMPL-INDICATOR-LIB: gallery card 2D lane — LocalBarReadService.getAllDailyBars$ full-history read across all year shards (start-anchored fold contract), lazy twoDayBars store slot (ensureTwoDayBars fold-once/dedupe/error-isolated), LANE descriptor + byLane, header Chart:2D pill + per-card chips
+- [Trading Indicator Library] 261-1827_DOCS-INDICATOR-LIB: Task #1827 docs — CODE-REVIEW (PASS — 3 majors + 4 minors fixed in-gate: windowed-fold vs full-series contract, lane ternary replication, triggerBands wrong-slot) + UAT (Complete, QA #2003 — S1-S6 + refinement user-verified post-deploy; B-1 stale-prod-functions blocker found + resolved) + changelog
+
 ## [2026-12-16]
 
 ### Added
