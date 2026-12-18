@@ -32,6 +32,7 @@ import type { StSymbolProfile } from '../../../savant-trader/services/types';
 import type { AllocationBucket, PositionAttribution } from '@portfolio-allocation/contracts';
 import { BucketStatus } from '@portfolio-allocation/contracts';
 import { SignalTimeframe } from '../../../savant-trader/common/constants';
+import { PositionPeak } from '../../utils/position-peak.util';
 import { PositionGroupDimension } from './utils/position-cards.util';
 import {
   EquityQuote,
@@ -96,6 +97,7 @@ function account(overrides: {
   quotes?: Map<string, EquityQuote> | null;
   orders?: BrokerOrder[] | null;
   portfolio?: ReturnType<typeof makePortfolio> | null;
+  positionPeaks?: SectionData<Record<string, PositionPeak>>;
 } = {}): AccountState {
   const a = createAccountState(makeAccount({
     accountNumber: overrides.accountNumber ?? AGENTIC,
@@ -107,6 +109,7 @@ function account(overrides: {
     equityPositions: dataSectionFor(overrides.positions === undefined ? [] : overrides.positions),
     equityQuotes: dataSectionFor(overrides.quotes === undefined ? null : overrides.quotes),
     equityOrders: dataSectionFor(overrides.orders === undefined ? null : overrides.orders),
+    positionPeaks: overrides.positionPeaks ?? dataSectionFor<Record<string, PositionPeak>>(null),
   };
 }
 
@@ -117,6 +120,8 @@ interface StoreMocks {
   loadError: ReturnType<typeof signal<string | null>>;
   refresh: jest.Mock;
   selectAccount: jest.Mock;
+  updatableStops: ReturnType<typeof signal<Map<string, BrokerOrder[]>>>;
+  reconcileOrders: jest.Mock;
   profilesBySymbol: ReturnType<typeof signal<Map<string, StSymbolProfile>>>;
   profilesLoaded: ReturnType<typeof signal<boolean>>;
   loadProfiles: jest.Mock;
@@ -143,6 +148,8 @@ function setup(overrides: {
     loadError: signal<string | null>(null),
     refresh: jest.fn(),
     selectAccount: jest.fn((i: number) => selectedAccountIndex.set(i)),
+    updatableStops: signal(new Map<string, BrokerOrder[]>()),
+    reconcileOrders: jest.fn(() => Promise.resolve()),
     profilesBySymbol: signal(new Map<string, StSymbolProfile>()),
     profilesLoaded: signal(true),
     loadProfiles: jest.fn(),
@@ -162,10 +169,12 @@ function setup(overrides: {
       () => (accounts()[selectedAccountIndex()]?.equityPositions.data ?? []) as EquityPositionWithPnL[],
     ),
     openOrders: computed(() => accounts()[selectedAccountIndex()]?.equityOrders.data ?? []),
+    updatableStops: computed(() => mocks.updatableStops()),
     globalLoading: mocks.globalLoading,
     loadError: mocks.loadError,
     refresh: mocks.refresh,
     selectAccount: mocks.selectAccount,
+    reconcileOrders: mocks.reconcileOrders,
   };
 
   TestBed.configureTestingModule({
@@ -445,6 +454,58 @@ describe('PortfolioGalleryFacade', () => {
       expect(mocks.watchAttributions).toHaveBeenCalledTimes(1);
       expect(mocks.watchBuckets).toHaveBeenCalledTimes(1);
       expect(facade.cards().length).toBe(2);
+    });
+  });
+
+  describe('card action seams (#953)', () => {
+    it('equityPositionFor resolves the source position the dialogs take', () => {
+      const pos = withPnl({ symbol: 'AAPL' });
+      const { facade } = setup({ accounts: [account({ positions: [pos] })] });
+      expect(facade.equityPositionFor('AAPL')).toBe(pos);
+      expect(facade.equityPositionFor('MSFT')).toBeNull();
+    });
+
+    it('updatableStops exposes the dashboard candidates map', () => {
+      const stop = makeOrder({ side: 'sell', type: 'stop_market', state: 'confirmed', stopPrice: 145 });
+      const { facade, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' })] })],
+      });
+      mocks.updatableStops.set(new Map([['AAPL', [stop]]]));
+      expect(facade.updatableStops().get('AAPL')).toEqual([stop]);
+    });
+
+    it('peakContext reports pending while the symbol peak is undefined and no error landed', () => {
+      const { facade } = setup({
+        accounts: [account({ positionPeaks: dataSectionFor({}) })],
+      });
+      expect(facade.peakContext('AAPL')).toEqual({ peak: null, peaksPending: true });
+    });
+
+    it('peakContext returns the peak record once derived', () => {
+      const peak: PositionPeak = {
+        symbol: 'AAPL',
+        entryDate: '2026-10-01',
+        lastFillDate: null,
+        lifetime: { price: 180, date: '2026-10-05' },
+        sinceLastFill: null,
+      };
+      const { facade } = setup({
+        accounts: [account({ positionPeaks: dataSectionFor({ AAPL: peak }) })],
+      });
+      expect(facade.peakContext('AAPL')).toEqual({ peak, peaksPending: false });
+    });
+
+    it('peakContext is not pending when the section errored', () => {
+      const { facade } = setup({
+        accounts: [account({ positionPeaks: { data: null, loading: false, error: 'peaks failed' } })],
+      });
+      expect(facade.peakContext('AAPL')).toEqual({ peak: null, peaksPending: false });
+    });
+
+    it('reconcileOrders delegates to the dashboard for the selected account', () => {
+      const { facade, mocks } = setup();
+      facade.reconcileOrders();
+      expect(mocks.reconcileOrders).toHaveBeenCalledWith(0);
     });
   });
 

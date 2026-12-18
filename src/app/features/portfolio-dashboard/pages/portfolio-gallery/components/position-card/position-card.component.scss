@@ -205,3 +205,55 @@
     background: color-mix(in srgb, var(--ds-warning-container) 80%, var(--ds-warning));
   }
 }
+
+// Orders hover/focus popup (#953) — a plain anchored panel, read-only.
+.orders-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.orders-popup {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  // Transparent hit-bridge filling the 6px anchor↔popup gap — without
+  // it the pointer falls out of the anchor crossing the gap and the
+  // popup can't be hovered into (read-only today; keeps the seam safe
+  // if the panel ever grows interactive content).
+  &::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    height: 6px;
+  }
+  z-index: 20;
+  min-width: 200px;
+  padding: 6px 8px;
+  border: 1px solid var(--ds-border-subtle);
+  border-radius: 6px;
+  background: var(--ds-surface-raised);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.order-row {
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  color: var(--mat-sys-on-surface);
+  white-space: nowrap;
+
+  &.stop {
+    color: var(--ds-on-warning-container);
+    font-weight: 600;
+  }
+}
+
+.order-empty {
+  font-size: 10px;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+}

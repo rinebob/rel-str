@@ -4,13 +4,13 @@
  * One held position as a gallery card — the position-gallery counterpart of
  * GalleryCardComponent with the triage layer stripped: no status lane, no
  * decision buttons, no sunk styling. Layout: meta top block → action row →
- * chart cell. Close/Stop emit the card action for
- * the page to dispatch (#953 wires the dialogs); Add/Detail/Orders are
- * disabled stubs until then.
+ * chart cell. Close/Stop emit the card action for the page to dispatch
+ * (#953); Orders opens a read-only hover/focus popup of the symbol's live
+ * orders; Add/Detail are disabled stubs.
  */
-import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output, signal } from '@angular/core';
 
-import { PositionCard } from '../../utils/position-cards.util';
+import { classifyCardOrders, orderLineLabel, PositionCard } from '../../utils/position-cards.util';
 import { fmtMoney, fmtNum, tierLabel } from '../../../../../savant-trader/utils/utils';
 import { PositionCardChartComponent } from '../position-card-chart/position-card-chart.component';
 
@@ -49,6 +49,23 @@ export class PositionCardComponent {
   readonly ordersLabel = computed(() =>
     this.card().openOrders.length ? `Orders (${this.card().openOrders.length})` : 'Orders',
   );
+
+  /** Orders popup open state — hover/focus on the anchor toggles it;
+   *  read-only, non-modal (#953). */
+  readonly ordersOpen = signal(false);
+  /** Links the Orders button's aria-controls to the popup. */
+  readonly ordersPopupId = computed(
+    () => `orders-popup-${this.card().accountNumber}-${this.card().symbol}`,
+  );
+  /** Symbol-scoped orders split by the badge's own predicate — the popup
+   *  and the PROTECTED badge can never disagree. */
+  readonly classifiedOrders = computed(() =>
+    classifyCardOrders(this.card().openOrders, {
+      symbol: this.card().symbol,
+      quantity: this.card().quantity,
+    }),
+  );
+  readonly orderLabel = orderLineLabel;
 
   /** Null-tolerant shared formatters. */
   readonly money = (v: number | null | undefined): string => fmtMoney(v ?? undefined);

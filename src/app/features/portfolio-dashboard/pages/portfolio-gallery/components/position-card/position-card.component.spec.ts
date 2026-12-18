@@ -130,13 +130,15 @@ describe('PositionCardComponent', () => {
     expect(render(makeCard({ protected: false })).querySelector('.action-stop')!.textContent).toContain('Add Stop');
   });
 
-  it('Add, Detail, and Orders render as disabled stubs with coming-soon tooltips', () => {
+  it('Add and Detail render as disabled stubs; Orders is a live button carrying the count', () => {
     const el = render(makeCard());
     const add = el.querySelector<HTMLButtonElement>('.action-add')!;
     const detail = el.querySelector<HTMLButtonElement>('.action-detail')!;
     const orders = el.querySelector<HTMLButtonElement>('.action-orders')!;
-    expect(add.disabled && detail.disabled && orders.disabled).toBe(true);
+    expect(add.disabled && detail.disabled).toBe(true);
     expect(add.getAttribute('title')).toContain('coming soon');
+    expect(detail.getAttribute('title')).toContain('coming soon');
+    expect(orders.disabled).toBe(false);
     expect(orders.textContent).toContain('(2)');
   });
 
@@ -153,5 +155,61 @@ describe('PositionCardComponent', () => {
     const el = render(makeCard(), true);
     expect(el.querySelector<HTMLButtonElement>('.action-close')!.disabled).toBe(true);
     expect(el.querySelector<HTMLButtonElement>('.action-stop')!.disabled).toBe(true);
+    expect(el.querySelector<HTMLButtonElement>('.action-orders')!.disabled).toBe(true);
+  });
+
+  describe('Orders popup (#953)', () => {
+    const stopOrder = () =>
+      makeOrder({ orderId: 'o-stop', side: 'sell', type: 'stop_market', state: 'confirmed', stopPrice: 145, quantity: 10 });
+    const limitOrder = () =>
+      makeOrder({ orderId: 'o-lim', side: 'sell', type: 'limit', state: 'confirmed', price: 170, quantity: 5 });
+
+    function openVia(el: HTMLElement): void {
+      el.querySelector<HTMLElement>('.orders-anchor')!
+        .dispatchEvent(new MouseEvent('mouseenter'));
+      fixture.detectChanges();
+    }
+
+    it('opens on hover and lists classified rows — protective stop first, then other orders', () => {
+      const el = render(makeCard({ openOrders: [limitOrder(), stopOrder()] }));
+      openVia(el);
+      const popup = el.querySelector('.orders-popup')!;
+      expect(popup).toBeTruthy();
+      const rows = Array.from(popup.querySelectorAll('.order-row')).map((r) => r.textContent!.trim());
+      expect(rows).toEqual(['STOP @ $145.00 · 10', 'LIMIT SELL 5 @ $170.00']);
+    });
+
+    it('is read-only — no buttons inside the popup', () => {
+      const el = render(makeCard({ openOrders: [stopOrder(), limitOrder()] }));
+      openVia(el);
+      expect(el.querySelector('.orders-popup')!.querySelectorAll('button').length).toBe(0);
+    });
+
+    it('closes on mouseleave', () => {
+      const el = render(makeCard({ openOrders: [stopOrder()] }));
+      openVia(el);
+      expect(el.querySelector('.orders-popup')).toBeTruthy();
+      el.querySelector<HTMLElement>('.orders-anchor')!
+        .dispatchEvent(new MouseEvent('mouseleave'));
+      fixture.detectChanges();
+      expect(el.querySelector('.orders-popup')).toBeNull();
+    });
+
+    it('opens on focusin and closes on focusout — keyboard parity with hover', () => {
+      const el = render(makeCard({ openOrders: [stopOrder()] }));
+      const anchor = el.querySelector<HTMLElement>('.orders-anchor')!;
+      anchor.dispatchEvent(new FocusEvent('focusin'));
+      fixture.detectChanges();
+      expect(el.querySelector('.orders-popup')).toBeTruthy();
+      anchor.dispatchEvent(new FocusEvent('focusout'));
+      fixture.detectChanges();
+      expect(el.querySelector('.orders-popup')).toBeNull();
+    });
+
+    it('renders "No open orders" when the symbol has none resting', () => {
+      const el = render(makeCard({ openOrders: [] }));
+      openVia(el);
+      expect(el.querySelector('.orders-popup')!.textContent).toContain('No open orders');
+    });
   });
 });

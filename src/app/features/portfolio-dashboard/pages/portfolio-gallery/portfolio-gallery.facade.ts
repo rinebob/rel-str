@@ -19,6 +19,7 @@ import { switchMap } from 'rxjs/operators';
 
 import { PortfolioDashboardStore } from '../../portfolio-dashboard.store';
 import { computeAccountPnL } from '../../portfolio-dashboard.helpers';
+import type { EquityPositionWithPnL } from '../../portfolio-dashboard.types';
 import { SymbolListStore } from '../../../savant-trader/stores/symbol-list.store';
 import { GalleryCardChartStore } from '../../../savant-trader/stores/gallery-card-chart.store';
 import { PositionAttributionService } from '../../position-attribution.service';
@@ -26,6 +27,7 @@ import { AllocationBucketService } from '../../allocation-bucket.service';
 import { PortfolioGalleryUiStore } from './portfolio-gallery-ui.store';
 import { CardChartTimeframe, SymbolListFilter } from '../../../savant-trader/common/constants';
 import type { AllocationBucket, PositionAttribution } from '@portfolio-allocation/contracts';
+import { peakContextFor, type PositionPeak } from '../../utils/position-peak.util';
 import {
   buildPositionCards,
   filterPositionCards,
@@ -346,5 +348,34 @@ export class PortfolioGalleryFacade {
     const keys = this.groups().map((g) => g.key);
     if (!keys.length) return; // flat mode — nothing to toggle
     this.uiStore.setAllGroupsExpanded(keys, !this.allGroupsExpanded());
+  }
+
+  // -- Card action seams (#953) ------------------------------------------------
+
+  /** Live equity stops eligible for Update Stop, grouped by symbol —
+   *  the dashboard store's own computed re-exposed so the card's Stop
+   *  action picks update mode on the same candidate set the v1 table uses. */
+  readonly updatableStops = this.dashboard.updatableStops;
+
+  /** Resolve the source `EquityPositionWithPnL` for a card symbol — the
+   *  dialogs take the position record, not the card view-model. Null when
+   *  the position vanished between render and click (stale card). */
+  equityPositionFor(symbol: string): EquityPositionWithPnL | null {
+    return (
+      this.dashboard.equityPositionsWithPnL().find((p) => p.symbol === symbol) ?? null
+    );
+  }
+
+  /** Peak record + pending flag for the Stop dialog's decision context —
+   *  same contract the v1 table passes (#1415), via the shared util. */
+  peakContext(symbol: string): { peak: PositionPeak | null; peaksPending: boolean } {
+    return peakContextFor(this.dashboard.selectedAccount()?.positionPeaks, symbol);
+  }
+
+  /** Silent orders-only reconcile after a mutation dialog closes true —
+   *  the v1 table's 'orders' scope (#1397): refetches the orders batch in
+   *  the background, no loading flags, so the grid stays interactive. */
+  reconcileOrders(): void {
+    this.dashboard.reconcileOrders(this.dashboard.selectedAccountIndex()).catch(() => {});
   }
 }

@@ -9,6 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
+import { of, Observable } from 'rxjs';
 
 import { PortfolioGalleryViewComponent } from './portfolio-gallery-view.component';
 import { PortfolioGalleryFacade } from './portfolio-gallery.facade';
@@ -17,6 +18,13 @@ import { PositionGroupDimension, PositionCard, PositionCardGroup } from './utils
 import { SignalTimeframe } from '../../../savant-trader/common/constants';
 import { RhSelectMenuComponent } from '../../../savant-trader/components/rh-select-menu/rh-select-menu.component';
 import type { PortfolioGallerySummary } from './portfolio-gallery.facade';
+import { DsDialogService } from '../../../../shared/ds/ds-dialog';
+import { ClosePositionDialogComponent } from '../../components/close-position-dialog/close-position-dialog.component';
+import { StopLossDialogComponent } from '../../components/stop-loss-dialog/stop-loss-dialog.component';
+import { PositionCardComponent } from './components/position-card/position-card.component';
+import { EquityPositionWithPnL } from '../../portfolio-dashboard.types';
+import { BrokerOrder } from '../../../../core/robinhood-mcp/types/robinhood-mcp.types';
+import { makeOrder } from '../../portfolio-dashboard.spec-fixtures';
 
 function makeCard(symbol: string, overrides: Partial<PositionCard> = {}): PositionCard {
   return {
@@ -91,15 +99,39 @@ function facadeStub() {
     setListFilter: jest.fn(),
     setGroupDimension: jest.fn(),
     setChartTimeframe: jest.fn(),
+    // #953 action seams
+    equityPositionFor: jest.fn<EquityPositionWithPnL | null, [string]>(() => null),
+    updatableStops: signal(new Map<string, BrokerOrder[]>()),
+    peakContext: jest.fn(() => ({ peak: null, peaksPending: false })),
+    reconcileOrders: jest.fn(),
+  };
+}
+
+function withPnl(overrides: Partial<EquityPositionWithPnL> = {}): EquityPositionWithPnL {
+  return {
+    symbol: 'AAPL',
+    quantity: 10,
+    averageBuyPrice: 100,
+    sharesHeldForSells: 0,
+    currentPrice: 110,
+    pnl: 100,
+    pnlPercent: 10,
+    closed: false,
+    entryDate: '2026-10-01T00:00:00Z',
+    ...overrides,
   };
 }
 
 describe('PortfolioGalleryViewComponent', () => {
   let fixture: ComponentFixture<PortfolioGalleryViewComponent>;
   let stub: ReturnType<typeof facadeStub>;
+  let dialogOpen: jest.Mock;
+  let dialogResult$: Observable<boolean | undefined>;
 
   beforeEach(async () => {
     stub = facadeStub();
+    dialogResult$ = of(undefined);
+    dialogOpen = jest.fn(() => ({ afterClosed: () => dialogResult$ }));
     await TestBed.configureTestingModule({
       imports: [PortfolioGalleryViewComponent],
       providers: [
@@ -107,11 +139,25 @@ describe('PortfolioGalleryViewComponent', () => {
         provideNoopAnimations(),
         { provide: PortfolioGalleryFacade, useValue: stub },
         { provide: GalleryCardChartStore, useValue: { prefetch: jest.fn(), clearCache: jest.fn() } },
+        { provide: DsDialogService, useValue: { open: dialogOpen } },
       ],
     }).compileComponents();
     fixture = TestBed.createComponent(PortfolioGalleryViewComponent);
     fixture.detectChanges();
   });
+
+  /** Render one card and emit an action on its component — the same path
+   *  a button click takes. */
+  function emitCardAction(type: 'close' | 'stop', card: PositionCard): void {
+    stub.orderedCards.set([card]);
+    stub.cardCount.set(1);
+    stub.totalCardCount.set(1);
+    fixture.detectChanges();
+    const cardComp = fixture.debugElement
+      .query(By.css('app-position-card'))!
+      .componentInstance as PositionCardComponent;
+    cardComp.action.emit({ type, card });
+  }
 
   it('calls enterPage on init', () => {
     expect(stub.enterPage).toHaveBeenCalled();
@@ -283,5 +329,82 @@ describe('PortfolioGalleryViewComponent', () => {
     const chartButtons = fixture.nativeElement.querySelectorAll('.pg-chart-pills button');
     chartButtons[1].click();
     expect(stub.setChartTimeframe).toHaveBeenCalledWith(SignalTimeframe.WEEKLY);
+  });
+
+  describe('card actions → dialogs (#953)', () => {
+    it('close opens ClosePositionDialogComponent with the v1 data contract', () => {
+      const card = makeCard('AAPL');
+      const position = withPnl({ symbol: 'AAPL', currentPrice: 110 });
+      stub.equityPositionFor.mockReturnValue(position);
+      emitCardAction('close', card);
+      expect(stub.equityPositionFor).toHaveBeenCalledWith('AAPL');
+      expect(dialogOpen).toHaveBeenCalledWith(ClosePositionDialogComponent, {
+        data: { position, currentPrice: 110, accountNumber: 'acct' },
+      });
+    });
+
+    it('close dialog closing true refreshes the page', () => {
+      dialogResult$ = of(true);
+      stub.equityPositionFor.mockReturnValue(withPnl({ symbol: 'AAPL' }));
+      emitCardAction('close', makeCard('AAPL'));
+      expect(stub.refresh).toHaveBeenCalled();
+    });
+
+    it('close dialog dismissed without a mutation does not refresh', () => {
+      dialogResult$ = of(undefined);
+      stub.equityPositionFor.mockReturnValue(withPnl({ symbol: 'AAPL' }));
+      emitCardAction('close', makeCard('AAPL'));
+      expect(stub.refresh).not.toHaveBeenCalled();
+    });
+
+    it('stop on an unprotected card opens StopLossDialogComponent in add mode with peak context', () => {
+      const position = withPnl({ symbol: 'AAPL', currentPrice: 110 });
+      stub.equityPositionFor.mockReturnValue(position);
+      emitCardAction('stop', makeCard('AAPL', { protected: false }));
+      const [component, config] = dialogOpen.mock.calls[0];
+      expect(component).toBe(StopLossDialogComponent);
+      expect(config.data).toEqual({
+        position,
+        currentPrice: 110,
+        accountNumber: 'acct',
+        peak: null,
+        peaksPending: false,
+      });
+      expect(stub.peakContext).toHaveBeenCalledWith('AAPL');
+    });
+
+    it('stop on a protected card with updatable candidates opens update mode', () => {
+      const candidates = [
+        makeOrder({ side: 'sell', type: 'stop_market', state: 'confirmed', stopPrice: 145 }),
+      ];
+      stub.updatableStops.set(new Map([['AAPL', candidates]]));
+      stub.equityPositionFor.mockReturnValue(withPnl({ symbol: 'AAPL' }));
+      emitCardAction('stop', makeCard('AAPL', { protected: true }));
+      const [component, config] = dialogOpen.mock.calls[0];
+      expect(component).toBe(StopLossDialogComponent);
+      expect(config.data.update).toEqual({ candidates });
+    });
+
+    it('stop on a protected card with NO updatable candidates falls back to add mode', () => {
+      stub.equityPositionFor.mockReturnValue(withPnl({ symbol: 'AAPL' }));
+      emitCardAction('stop', makeCard('AAPL', { protected: true }));
+      const [, config] = dialogOpen.mock.calls[0];
+      expect(config.data.update).toBeUndefined();
+    });
+
+    it('stop dialog closing true reconciles orders, not a full refresh', () => {
+      dialogResult$ = of(true);
+      stub.equityPositionFor.mockReturnValue(withPnl({ symbol: 'AAPL' }));
+      emitCardAction('stop', makeCard('AAPL'));
+      expect(stub.reconcileOrders).toHaveBeenCalled();
+      expect(stub.refresh).not.toHaveBeenCalled();
+    });
+
+    it('a vanished position no-ops — no dialog, no refresh', () => {
+      stub.equityPositionFor.mockReturnValue(null);
+      emitCardAction('close', makeCard('AAPL'));
+      emitCardAction('stop', makeCard('MSFT'));
+      expect(dialogOpen).not.toHaveBeenCalled();
+    });
   });
 });

@@ -81,9 +81,39 @@
     <button class="action-btn action-detail" disabled title="Position detail — coming soon">
       Detail
     </button>
-    <button class="action-btn action-orders" disabled title="Orders popup — coming soon">
-      {{ ordersLabel() }}
-    </button>
+    <!-- Orders popup (#953): hover/focus on the anchor opens a read-only
+         panel of the symbol's live orders, classified by the same
+         predicate as the protection badge. Hover still opens it while
+         the row is refresh-disabled — the panel is information, not an
+         action. -->
+    <div class="orders-anchor"
+         (mouseenter)="ordersOpen.set(true)"
+         (mouseleave)="ordersOpen.set(false)"
+         (focusin)="ordersOpen.set(true)"
+         (focusout)="ordersOpen.set(false)"
+         (keydown.escape)="ordersOpen.set(false)">
+      <button class="action-btn action-orders"
+              [disabled]="actionsDisabled()"
+              [attr.aria-expanded]="ordersOpen()"
+              [attr.aria-controls]="ordersPopupId()">
+        {{ ordersLabel() }}
+      </button>
+      @if (ordersOpen()) {
+        <div class="orders-popup" role="group" [id]="ordersPopupId()"
+             aria-label="Open orders">
+          @if (card().openOrders.length === 0) {
+            <div class="order-empty">No open orders</div>
+          } @else {
+            @for (o of classifiedOrders().stopOrders; track o.orderId) {
+              <div class="order-row stop">{{ orderLabel(o, { stop: true }) }}</div>
+            }
+            @for (o of classifiedOrders().otherOrders; track o.orderId) {
+              <div class="order-row">{{ orderLabel(o) }}</div>
+            }
+          }
+        </div>
+      }
+    </div>
   </div>
 
   <!-- Chart cell — mounts lazily on viewport entry; the placeholder holds

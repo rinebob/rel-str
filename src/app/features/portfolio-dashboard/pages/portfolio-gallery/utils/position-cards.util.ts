@@ -16,6 +16,8 @@ import type { StSymbolProfile } from '../../../../savant-trader/services/types';
 import { SymbolListFilter } from '../../../../savant-trader/common/constants';
 import { isStopLossProtecting } from '../../../utils/portfolio-pnl.util';
 import {
+  fmtMoney,
+  fmtNum,
   marketCapTierRank,
   shouldShowInListFilter,
   tierLabel,
@@ -300,4 +302,48 @@ export function classifyCardOrders(
   const otherOrders: BrokerOrder[] = [];
   for (const o of orders) (isStop(o) ? stopOrders : otherOrders).push(o);
   return { stopOrders, otherOrders };
+}
+
+/** TYPE words for the non-protective rows — the OrderType wire values. */
+const ORDER_TYPE_LABEL: Record<BrokerOrder['type'], string> = {
+  market: 'MARKET',
+  limit: 'LIMIT',
+  stop_market: 'STOP',
+  stop_limit: 'STOP LIMIT',
+  unknown: 'ORDER',
+};
+
+/** Orders-popup row copy (#953, IMPL §7). A classified protective stop
+ *  renders `STOP @ $145.00 · 10` — its trigger price, side elided (a
+ *  protective stop is always sell-side) — and a protective stop-limit
+ *  keeps its limit: `STOP LIMIT @ $145.00 / $146.00 · 10`. Every other
+ *  row renders `LIMIT SELL 10 @ $170.00` — TYPE SIDE qty @ price, the
+ *  `@ price` part omitted when the order carries none (bare market
+ *  orders). The type word is derived from the wire fields, not the
+ *  declared type alone: a non-protective order carrying a `stopPrice`
+ *  (e.g. a buy-stop, or a `limit`-typed stop-limit) quotes as
+ *  STOP/STOP LIMIT with its trigger, matching what the broker order
+ *  actually is. Callers pass `stop` from `classifyCardOrders` —
+ *  protection is decided there, not re-derived here, so badge and row
+ *  can never disagree. */
+export function orderLineLabel(order: BrokerOrder, opts: { stop?: boolean } = {}): string {
+  const qty = fmtNum(order.quantity ?? undefined);
+  const hasStop = order.stopPrice != null;
+  // Stop-limit wire shape — same rule isUpdatableStopOrder applies:
+  // explicit `stop_limit`, or `limit`-typed carrying a stopPrice. A
+  // stray `price` on a stop_market row is not a limit leg.
+  const stopLimit =
+    (order.type === 'stop_limit' || (order.type === 'limit' && hasStop)) &&
+    order.price != null;
+  const stopQuote = stopLimit
+    ? ` @ ${fmtMoney(order.stopPrice ?? undefined)} / ${fmtMoney(order.price ?? undefined)}`
+    : ` @ ${fmtMoney(order.stopPrice ?? undefined)}`;
+  if (opts.stop) return `${stopLimit ? 'STOP LIMIT' : 'STOP'}${stopQuote} · ${qty}`;
+  const type = hasStop ? (stopLimit ? 'STOP LIMIT' : 'STOP') : ORDER_TYPE_LABEL[order.type];
+  const at = hasStop
+    ? stopQuote
+    : order.price != null
+      ? ` @ ${fmtMoney(order.price ?? undefined)}`
+      : '';
+  return `${type} ${order.side.toUpperCase()} ${qty}${at}`;
 }

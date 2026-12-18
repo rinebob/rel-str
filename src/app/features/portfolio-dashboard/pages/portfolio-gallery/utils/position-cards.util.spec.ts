@@ -24,6 +24,7 @@ import {
   sortFlatPositionCards,
   groupPositionCards,
   classifyCardOrders,
+  orderLineLabel,
   daysHeldFromEntry,
   PositionCard,
   PositionCardFilter,
@@ -453,5 +454,42 @@ describe('classifyCardOrders', () => {
     const out = classifyCardOrders([stop], { symbol: 'AAPL', quantity: -100 });
     expect(out.stopOrders).toEqual([]);
     expect(out.otherOrders.map((o) => o.orderId)).toEqual(['o1']);
+  });
+});
+
+describe('orderLineLabel (#953)', () => {
+  it('a classified stop row renders its trigger — STOP @ price · qty', () => {
+    const stop = makeOrder({ side: 'sell', type: 'stop_market', state: 'confirmed', stopPrice: 145, quantity: 10 });
+    expect(orderLineLabel(stop, { stop: true })).toBe('STOP @ $145.00 · 10');
+  });
+
+  it('a limit order renders TYPE SIDE qty @ price', () => {
+    const limit = makeOrder({ side: 'sell', type: 'limit', state: 'confirmed', price: 170, quantity: 10 });
+    expect(orderLineLabel(limit)).toBe('LIMIT SELL 10 @ $170.00');
+  });
+
+  it('a market order omits the price part when none is carried', () => {
+    const mkt = makeOrder({ side: 'buy', type: 'market', state: 'confirmed', price: null, stopPrice: null, quantity: 5 });
+    expect(orderLineLabel(mkt)).toBe('MARKET BUY 5');
+  });
+
+  it('a non-protective stop order in otherOrders still reads as a stop — STOP SIDE qty @ trigger', () => {
+    const buyStop = makeOrder({ side: 'buy', type: 'stop_market', state: 'confirmed', stopPrice: 165, quantity: 3 });
+    expect(orderLineLabel(buyStop)).toBe('STOP BUY 3 @ $165.00');
+  });
+
+  it('a stop_limit in otherOrders renders STOP LIMIT with trigger / limit', () => {
+    const stopLimit = makeOrder({ side: 'buy', type: 'stop_limit', state: 'confirmed', stopPrice: 165, price: 166, quantity: 3 });
+    expect(orderLineLabel(stopLimit)).toBe('STOP LIMIT BUY 3 @ $165.00 / $166.00');
+  });
+
+  it('a protective stop_limit keeps its limit leg — STOP LIMIT @ trigger / price · qty', () => {
+    const stopLimit = makeOrder({ side: 'sell', type: 'stop_limit', state: 'confirmed', stopPrice: 145, price: 144, quantity: 10 });
+    expect(orderLineLabel(stopLimit, { stop: true })).toBe('STOP LIMIT @ $145.00 / $144.00 · 10');
+  });
+
+  it('a protective sell typed limit+stopPrice (wire alias for stop-limit) quotes the limit leg too', () => {
+    const aliased = makeOrder({ side: 'sell', type: 'limit', state: 'confirmed', stopPrice: 145, price: 144, quantity: 10 });
+    expect(orderLineLabel(aliased, { stop: true })).toBe('STOP LIMIT @ $145.00 / $144.00 · 10');
   });
 });

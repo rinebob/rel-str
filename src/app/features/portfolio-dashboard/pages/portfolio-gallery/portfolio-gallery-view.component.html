@@ -65,7 +65,8 @@
                 [group]="group"
                 [expanded]="expandedMap[group.key] ?? false"
                 [actionsDisabled]="facade.refreshing()"
-                (expandedChange)="facade.setGroupExpanded(group.key, $event)" />
+                (expandedChange)="facade.setGroupExpanded(group.key, $event)"
+                (cardAction)="onCardAction($event)" />
             }
           </div>
         } @else {
@@ -73,7 +74,8 @@
             @for (card of facade.orderedCards(); track card.key) {
               <app-position-card
                 [card]="card"
-                [actionsDisabled]="facade.refreshing()" />
+                [actionsDisabled]="facade.refreshing()"
+                (action)="onCardAction($event)" />
             }
           </div>
         }
