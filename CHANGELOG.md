@@ -8,6 +8,18 @@
 ### Fixed
 - [Paper Trading Infra] 553-1754_BE-BUG-PAPER-TRADING: Global nightly finalize sweep — `st-signals` INTERIM docs stuck forever (pipeline detects on last bar only; nothing re-touches a doc after its bar closes → 10.8k+ stale, growing daily); `finalizeClosedPeriodSignals` runs once per nightly trigger in `startStRun`, flips every INTERIM whose `stSignalPeriodClosed` (pure calendar check: D/2D by day, W via weekKey, M by month) → CONFIRMED with `finalizedByRunId`/`finalizedAt` provenance (runIds untouched — array-contains consumers like auto-paper getSignals stay detection-scoped), 400-op chunking, `SignalFinalizeDb` injectable seam, prod-write guard; malformed/undecidable docs counted not thrown; heals the stale corpus on the first post-deploy nightly run
 
+## [2026-12-18]
+
+### Added
+- [Portfolio Dashboard] 219-953_FE-IMPL-PORTFOLIO: position card actions + open-orders popup — 5th `Orders (N)` action per card opens a non-modal read-only popup (hover + keyboard focus, Escape to close) listing live open orders classified by the protection badge's own predicate (`STOP @ trigger · qty`, `STOP LIMIT`, `TYPE SIDE qty @ price`, `No open orders` empty state); Close opens the v1 close dialog on `{position, currentPrice, accountNumber}`; Stop opens add mode on unprotected cards, update mode on protected ones (updatable-candidate filtered), confirm reconciles orders silently in place (no spinner, #1397 contract); Add/Detail disabled with "coming soon" tooltips; actions no-op on vanished positions, disable during refresh; grouped mode forwards cardAction; facade seams `equityPositionFor`/`updatableStops`/`peakContext`/`reconcileOrders` extracted for the view
+- [Portfolio Dashboard] 219-953_DOCS-PORTFOLIO: Task #953 docs — IMPL (Complete, as-built §7), CODE-REVIEW (PASS — F-1 fractional-stop finding surfaced + fixed in-gate, a11y popup pairing + NG8109 signal-invocation fixes), UAT (Complete, QA #2002 — S1–S12 user-verified live via a real BTSG stop_market order @ $62.36 GTC) + changelog
+
+### Changed
+- [Portfolio Dashboard] 219-953_FE-REFACTOR-PORTFOLIO: `peakContextFor` extracted to shared `position-peak.util` — v1 `portfolio-dashboard` delegates to it; the position card consumes the same 52-week-high / protective-stop context for its peak badge
+
+### Fixed
+- [Portfolio Dashboard] 219-953_FE-BUG-PORTFOLIO: whole-share stop gate surfaced on fractional positions — shared `stop-loss-form` `quantityNote` renders `<1 sh` → "Stop orders require whole shares — this position holds X", fractional ≥1 → "Stop covers N of X shares", 0 → "No shares to protect"; dialog passes raw `formQuantity` (ticket-bound `quantity` stays truncated per spec); resolves the silent dead-end found in QA (F-1) where SNDK's Stop button appeared to do nothing — the broker refuses fractional stop orders and the UI now explains why
+
 ## [2026-12-17]
 
 ### Added

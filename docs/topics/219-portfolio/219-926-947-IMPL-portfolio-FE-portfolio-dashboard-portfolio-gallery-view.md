@@ -7,9 +7,9 @@
 **Topic Parent:** #219  
 **Domain:** PORTFOLIO  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-10-11  
-**Last Updated:** 2026-10-11  
+**Last Updated:** 2026-12-18  
 
 ## Overview
 
@@ -137,6 +137,15 @@ withState(() => ({
 - Grid/expando SCSS in the page component clones the gallery's responsive card grid.
 
 ### 7. Actions and popups
+
+> **As-built note (#953, review 2026-12-16):** the dialogs run on
+> `DsDialogService`/`DsDialogRef`/`DS_DIALOG_DATA` (`src/app/shared/ds/ds-dialog.ts`)
+> — the codebase de-materified after this doc was written; `MatDialog` below is
+> the stale spelling. And the v1 close contract is scope-routed: Close →
+> `refresh()` (full 'all'), Stop → `reconcileOrders()` (silent 'orders' scope,
+> #1397) — not a blanket `refresh()` for both. `peak`/`peaksPending` are also
+> part of the real `StopLossDialogData` contract (#1415), passed via the shared
+> `peakContextFor` util.
 
 - **Close** — `MatDialog.open(ClosePositionDialogComponent, { data: { position, currentPrice, accountNumber } })` — same data contract the v1 table uses; on close → `refresh()`.
 - **Stop** — resolves mode from card state: `protected → 'update'` pre-selecting the protecting order where the dashboard's update-mode candidate logic identifies one; otherwise `'add'`. `MatDialog.open(StopLossDialogComponent, …)` — same data contract; on close → `refresh()`. **Verify at implementation:** the update-mode candidate selection on v1 keys off account-level order lists (`updateAllStops`/`updatableStopsBySymbol` selectors or the dialog's internal candidate logic) — the card must reuse the same path, not re-derive it.
