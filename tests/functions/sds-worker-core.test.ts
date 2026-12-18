@@ -366,3 +366,96 @@ describe('normalizeBar — zero-value reject (#1955)', () => {
   });
 });
 
+describe('normalizeBar — wick sanity (#1938)', () => {
+  // Incident signature: SA served h far above the bar's own body (TTMI
+  // h=126.5 vs c=63.79 → 1.98×). Implausible wicks are FLAGGED, never
+  // clipped — VTYX 2026-01-06 proves a real 2.5× daily wick exists, and
+  // stored corrupt wicks self-heal on upstream re-pull.
+  it('flags an implausible h but stores the served value — real data wins', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 64, h: 126.5, l: 63, c: 63.79 },
+      repairs,
+    );
+    assert.equal(bar!.h, 126.5);
+    assert.equal(bar!.c, 63.79);
+    assert.deepEqual(repairs, ['2026-12-09:h-flag@2.0x']);
+  });
+
+  it('flags an implausible l symmetrically', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 105, l: 40, c: 98 },
+      repairs,
+    );
+    assert.equal(bar!.l, 40);
+    assert.deepEqual(repairs, ['2026-12-09:l-flag@2.5x']);
+  });
+
+  it('repairs a structural impossible h below the body', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 95, l: 90, c: 98 },
+      repairs,
+    );
+    assert.equal(bar!.h, 100);
+    assert.deepEqual(repairs, ['2026-12-09:h']);
+  });
+
+  it('repairs a structural impossible l above the body', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 110, l: 105, c: 102 },
+      repairs,
+    );
+    assert.equal(bar!.l, 100);
+    assert.deepEqual(repairs, ['2026-12-09:l']);
+  });
+
+  it('repairs h and l independently — result stays a consistent bar', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 95, l: 105, c: 98 },
+      repairs,
+    );
+    assert.equal(bar!.h, 100);
+    assert.equal(bar!.l, 98);
+    assert.ok(bar!.h >= bar!.l);
+    assert.deepEqual(repairs.sort(), ['2026-12-09:h', '2026-12-09:l']);
+  });
+
+  it('keeps wicks at and under the plausibility bound — no entries', () => {
+    const repairs: string[] = [];
+    // h exactly at 1.5× the body — boundary, stays, no flag.
+    const atBound = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 150, l: 98, c: 100 },
+      repairs,
+    );
+    assert.equal(atBound!.h, 150);
+    // A real volatile bar: wide body, normal wicks — untouched.
+    const volatile = normalizeBar(
+      { d: '2026-12-09', o: 50, h: 70, l: 48, c: 68 },
+      repairs,
+    );
+    assert.equal(volatile!.h, 70);
+    assert.equal(volatile!.l, 48);
+    assert.deepEqual(repairs, []);
+  });
+
+  it('flags just past the plausibility bound', () => {
+    const repairs: string[] = [];
+    const bar = normalizeBar(
+      { d: '2026-12-09', o: 100, h: 151, l: 98, c: 100 },
+      repairs,
+    );
+    assert.equal(bar!.h, 151);
+    assert.deepEqual(repairs, ['2026-12-09:h-flag@1.5x']);
+  });
+
+  it('still repairs silently when no repairs sink is passed', () => {
+    const bar = normalizeBar({ d: '2026-12-09', o: 100, h: 95, l: 105, c: 98 });
+    assert.equal(bar!.h, 100);
+    assert.equal(bar!.l, 98);
+  });
+});
+

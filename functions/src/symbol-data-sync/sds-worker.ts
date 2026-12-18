@@ -61,11 +61,19 @@ export const symbolDataSyncWorker = onTaskDispatched<SdsWorkerPayload>(
           limit: interval === 'DAILY' ? 14 : interval === 'WEEKLY' ? 10 : 6,
         }).catch(() => null);
         const rawBars = (raw as SaTimeSeriesResponse | null)?.bars ?? [];
-        const normalized = rawBars.map(normalizeBar);
+        const repairs: string[] = [];
+        const normalized = rawBars.map((b) => normalizeBar(b, repairs));
         const dropped = normalized.length - normalized.filter(Boolean).length;
         if (dropped > 0) {
           logger.warn('sds_worker_bars_dropped', {
             symbol, interval, dropped, total: rawBars.length,
+          });
+        }
+        if (repairs.length > 0) {
+          const flagged = repairs.filter((e) => e.includes('-flag@')).length;
+          logger.warn('sds_worker_bars_repaired', {
+            symbol, interval, structural: repairs.length - flagged, flagged,
+            entries: repairs.slice(0, 10),
           });
         }
         return normalized.filter((b): b is OhlcBar => b !== null);

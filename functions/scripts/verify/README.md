@@ -119,6 +119,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #1950 | `paper-trading-1950-options-gate.ts` | signal-cohort mint options-enabled gate — seam replay (stock-only vs full fan-out vs dep-absent), then prod audit of `st-config/optionsEnabledSymbols` (exists, uppercase/deduped `symbols[]`; needs ADC, read-only) + static wiring pin | [paper-trading-1950-options-gate.md](paper-trading-1950-options-gate.md) |
 | #1825 | `paper-trading-1825-2d-ingest-whitelist.ts` | auto-paper 2D allowlist — default scope + `EQV*2D` desc distinctness (no D/2D tradeId collision), D+2D same-barDate end-to-end mint, live `autoPaper` override mask check; post-deploy artifact scan for `*2D` trades (needs ADC, read-only) | [paper-trading-1825-2d-ingest-whitelist.md](paper-trading-1825-2d-ingest-whitelist.md) |
 | #2015 | `indicator-lib-2015-ibs-algo-version.ts` | `IBS_ALGO_VERSION` export — `@st/ibs` alias resolution under functions tsconfig (the path #2016 `toZoneSignal` stamps through), positive-integer/===1 contract, neighbor `computeIbs` smoke leg (no env, read-only) | [indicator-lib-2015-ibs-algo-version.md](indicator-lib-2015-ibs-algo-version.md) |
+| #1938 | `data-pipeline-1938-wick-sanity.ts` | normalizeBar wick sanity — seam self-test (implausible-wick flag + structural repair, FAIL-loud), then prod symbol-data census: >50% daily wicks FAIL outside `KNOWN_REAL_SPIKES`, >50% weekly report-only, same-ISO-week dup count (needs ADC, read-only) | [data-pipeline-1938-wick-sanity.md](data-pipeline-1938-wick-sanity.md) |
 
 ## Order across tasks
 
@@ -206,6 +207,7 @@ npx tsx scripts/verify/{script-name}.ts
 88. **#1825** — `paper-trading-1825-2d-ingest-whitelist.ts` (auto-paper 2D allowlist: default scope + distinct EQV*2D descs, D+2D same-day mint pair, live autoPaper override check; post-deploy *2D trade scan; needs ADC, read-only)
 89. **#1998** — `data-pipeline-1998-overview-freshness.ts` (st-symbols overview freshness census: age distribution, tolerated provider-gap/no-overview symbols, FAIL on >14d stale or missing stamps outside the set; `--fresh-within` post-pull proof, `--emit-symbols-file` feeds backfill-overview; needs ADC, read-only)
 90. **#2015** — `indicator-lib-2015-ibs-algo-version.ts` (`IBS_ALGO_VERSION` export: `@st/ibs` alias resolution under functions tsconfig + positive-integer/===1 contract + neighbor `computeIbs` smoke; no env, read-only)
+91. **#1938** — `data-pipeline-1938-wick-sanity.ts` (wick sanity: normalizeBar flag/repair self-test, then prod census — >50% daily wicks FAIL outside `KNOWN_REAL_SPIKES`, weekly + elevated bands report-only, ISO-week dup count; needs ADC, read-only)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,

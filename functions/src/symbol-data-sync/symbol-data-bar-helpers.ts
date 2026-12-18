@@ -8,11 +8,28 @@
 import { isValidPrice, type OhlcBar } from '../common/market-data-types';
 
 /**
+ * Wick-to-body ratio above which a wick is implausible — flagged, never
+ * clipped. A real bar CAN exceed it (VTYX 2026-01-06: real h=25 vs
+ * body 10.05 → 2.5×; GME-class squeeze days, weekly IPO weeks), so
+ * clipping would falsify real history — while stored corrupt wicks
+ * self-heal when upstream re-serves the bar. The flag exists for
+ * observability: #1938's failure was silent propagation, and a warn-log
+ * of flag entries surfaces an upstream incident same-day. (#1938)
+ */
+export const IMPLAUSIBLE_WICK_RATIO = 1.5;
+
+/**
  * Convert a raw SA partner bar to our compact OhlcBar.
  * SA returns: { t: epochMs, o, h, l, c, v, d?: string, barStatus?: string }
  * We store: { d: YYYY-MM-DD, o, h, l, c, v, barStatus? }
+ *
+ * `repairs` (optional sink) receives date-prefixed entries for what this
+ * call touched — 'd:h'/'d:l' for structural repairs (impossible values
+ * anchored to the body), 'd:h-flag@Nx'/'d:l-flag@Nx' for implausible
+ * wicks left intact but flagged — so callers can warn-log upstream
+ * anomalies with the offending bar's date attached.
  */
-export function normalizeBar(raw: any): OhlcBar | null {
+export function normalizeBar(raw: any, repairs?: string[]): OhlcBar | null {
   // Prefer explicit date string; fall back to epoch timestamp
   let d: string = '';
   if (raw?.d && typeof raw.d === 'string') {
@@ -42,6 +59,22 @@ export function normalizeBar(raw: any): OhlcBar | null {
   // Same placeholder check on o/h/l: non-finite or sub-penny fields fall
   // back to the close rather than storing a fake price.
   const bar: OhlcBar = { d, o: ok(o) ? o : c, h: ok(h) ? h : c, l: ok(l) ? l : c, c };
+
+  // Wick sanity anchored to the body (o/c — the fields `c` validation
+  // already proved real). Structural impossibles (high under the body,
+  // low above it) are corrupt by definition → repaired to the body.
+  // Implausible-but-possible wicks are flagged for the caller's log but
+  // left intact — see IMPLAUSIBLE_WICK_RATIO (#1938). Entries are
+  // date-prefixed so the warn-log attributes them to a bar.
+  const bodyMax = Math.max(bar.o, bar.c);
+  const bodyMin = Math.min(bar.o, bar.c);
+  if (bar.h < bodyMax) { bar.h = bodyMax; repairs?.push(`${d}:h`); }
+  if (bar.l > bodyMin) { bar.l = bodyMin; repairs?.push(`${d}:l`); }
+  const up = bar.h / bodyMax;
+  if (up > IMPLAUSIBLE_WICK_RATIO) repairs?.push(`${d}:h-flag@${up.toFixed(1)}x`);
+  const down = bodyMin / bar.l;
+  if (down > IMPLAUSIBLE_WICK_RATIO) repairs?.push(`${d}:l-flag@${down.toFixed(1)}x`);
+
   if (Number.isFinite(v) && v > 0) bar.v = v;
   if (raw?.barStatus != null && ['-1', '0', '1'].includes(String(raw.barStatus))) {
     bar.barStatus = Number(raw.barStatus) as -1 | 0 | 1;
