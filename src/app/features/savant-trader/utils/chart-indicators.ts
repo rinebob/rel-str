@@ -23,6 +23,7 @@ export {
   partitionByDisposition,
   ZONE_MARKER_VISIBILITIES,
   UptickDotColors,
+  RESPONSE_INTERVAL_KEY,
 } from './chart-indicators/base-indicators';
 
 export {

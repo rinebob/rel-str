@@ -26,6 +26,18 @@ import {
   ST_SUPPRESSED_DOT_MARKER_SHAPE,
   ST_UPTICK_DOT_COLORS,
 } from '@flex-chart/indicator-visuals';
+import type { SymbolIndicatorSeriesResponse } from '../../common/indicator.types';
+
+/** #1827 — FE `ChartIntervalKey` spellings vs the callable's `intervals`
+ *  block keys. Identical for D/W/M; the fold's FE key 'two-day' maps to
+ *  BE's camelCase 'twoDay'. Every `response.intervals` read goes through
+ *  this so 'two-day' never silently resolves undefined. */
+export const RESPONSE_INTERVAL_KEY: Record<ChartIntervalKey, keyof SymbolIndicatorSeriesResponse['intervals']> = {
+  [ChartIntervalKey.DAILY]: 'daily',
+  [ChartIntervalKey.WEEKLY]: 'weekly',
+  [ChartIntervalKey.MONTHLY]: 'monthly',
+  [ChartIntervalKey.TWO_DAY]: 'twoDay',
+};
 
 /** Single scatter/dot point used for signal dots, uptick dots, and HTF window markers. */
 export type ChartScatterPoint = { x: Date; y: number; color?: string; index?: number;
