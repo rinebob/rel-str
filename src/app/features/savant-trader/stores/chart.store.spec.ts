@@ -8,6 +8,7 @@ import {
   DEFAULT_CHART_INTERVALS,
   DEFAULT_CHART_STRATEGIES,
 } from './chart.store';
+import { ChartInterval } from '../common/indicator.types';
 import { ChartService } from '../services/chart.service';
 import { RhChartService } from '../services/rh-chart.service';
 import { IndicatorSeriesStore } from './indicator-series.store';
@@ -269,5 +270,12 @@ describe('ChartStore', () => {
       expect(first.observed).toBe(false);
       expect(store.selectedSymbol()).toBe('NEW2');
     });
+  });
+
+  // #1827 — every chart surface shares this request's cache key; opting it
+  // into TWO_DAY here is the single switch that fills `intervals.twoDay`
+  // for signal-detail, quick-charts, and the gallery card chart alike.
+  it('requests the 2D block — DEFAULT_CHART_INTERVALS includes ChartInterval.TWO_DAY', () => {
+    expect(DEFAULT_CHART_INTERVALS).toContain(ChartInterval.TWO_DAY);
   });
 });

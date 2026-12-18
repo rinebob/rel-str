@@ -18,7 +18,9 @@ import { mapSymbolProfile } from '../utils/utils';
 import { ST_SIGNALS_ROOT, ST_SYMBOLS_ROOT } from '@st/collections';
 
 function isSignalTimeframe(value: unknown): value is SignalTimeframe {
-  return value === SignalTimeframe.DAILY || value === SignalTimeframe.WEEKLY;
+  // '2D' records land from the nightly 2D emission (#1823); a strict throw
+  // here would kill the entire read stream for cross-timeframe queries.
+  return value === SignalTimeframe.DAILY || value === SignalTimeframe.TWO_DAY || value === SignalTimeframe.WEEKLY;
 }
 
 function isSignalStatus(value: unknown): value is SignalStatus {
@@ -38,7 +40,8 @@ function isIndicatorRecord(value: unknown): value is Record<string, number | str
  * malformed entries): a malformed doc in the sole signal record is a
  * writer bug and fails the read loudly rather than hiding a signal.
  */
-function stSignalDocToItem(docId: string, d: DocumentData, runId: string): StSignalItem {
+/** #1827 — exported for spec pins (the '2D' acceptance is a contract leg). */
+export function stSignalDocToItem(docId: string, d: DocumentData, runId: string): StSignalItem {
   const barDate = d['barDate'];
   const signalType = d['signalType'];
   if (typeof barDate !== 'string' || barDate.length === 0) {

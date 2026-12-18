@@ -31,9 +31,13 @@ import {
   StrategyFamily,
 } from '../common/indicator.types';
 
-/** Default filters used when fetching indicator series for a chart view. */
+/** Default filters used when fetching indicator series for a chart view.
+ *  TWO_DAY opted in since #1827 — every surface shares this request's cache
+ *  key, so one array fills `intervals.twoDay` for signal-detail, quick-charts,
+ *  and gallery cards alike (the block is opt-in on the BE, #1824). */
 export const DEFAULT_CHART_INTERVALS = [
   ChartInterval.DAILY,
+  ChartInterval.TWO_DAY,
   ChartInterval.WEEKLY,
   ChartInterval.MONTHLY,
 ];

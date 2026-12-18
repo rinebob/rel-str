@@ -130,12 +130,17 @@ export enum SignalTimeframe {
   ALL = 'ALL',
   DAILY = 'D',
   WEEKLY = 'W',
+  /** #1827 — the client-folded 2-trading-day interval. '2D' is the value
+   *  st-signals records carry (#1823); the enum member exists so the strict
+   *  doc parser accepts them instead of throwing the whole read away. */
+  TWO_DAY = '2D',
 }
 
 /** Gallery card-chart interval — a strict subset of SignalTimeframe; ALL is
  *  meaningless as a chart interval (#819: keeps the decoupled chart toggle
- *  from silently rendering daily under no-active-pill). */
-export type CardChartTimeframe = SignalTimeframe.DAILY | SignalTimeframe.WEEKLY;
+ *  from silently rendering daily under no-active-pill). #1827 added 2D —
+ *  the card folds the daily series client-side for it. */
+export type CardChartTimeframe = SignalTimeframe.DAILY | SignalTimeframe.TWO_DAY | SignalTimeframe.WEEKLY;
 
 /** Default card-chart interval — the header Chart toggle and ui-store both
  *  start on daily (#819 r2: single source for the repeated DAILY literal). */
