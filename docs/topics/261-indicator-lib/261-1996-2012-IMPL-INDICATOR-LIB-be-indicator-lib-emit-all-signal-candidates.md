@@ -7,9 +7,9 @@
 **Topic Parent:** #261  
 **Domain:** BE  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-16  
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-18  
 
 # Implementation Plan — BE: emit all signal candidates + ibsVersion stamp
 
@@ -88,6 +88,12 @@ Import `IBS_ALGO_VERSION` from `@st/ibs`.
   for a future revisit. Rejected per-algo verdict map as premature schema.
 - Verify script as its own task — matches prior convention (verify scripts get
   their own task + QA leg rather than riding inside the impl task).
+- Marker-path parity invariant re-anchored (impl-time correction of the TEST
+  doc's "unchanged" claim): the spec's parity legs call the widened emit
+  functions, so `emitted markers == strategy docs` became unsatisfiable by
+  construction. The parity legs now assert `emitted ∪ suppressed markers ==
+  strategy docs` — the same candidate universe on both paths; the marker
+  partition itself is untouched.
 
 ## Sequence / phases
 1. BE task A — emit both halves + `ibsVersion` stamp + spec updates.

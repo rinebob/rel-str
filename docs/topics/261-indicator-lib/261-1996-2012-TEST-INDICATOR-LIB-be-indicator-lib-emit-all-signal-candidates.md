@@ -7,9 +7,9 @@
 **Topic Parent:** #261  
 **Domain:** BE  
 **Type:** TEST  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-16  
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-18  
 
 # Test Plan — BE: emit all signal candidates + ibsVersion stamp
 
@@ -38,7 +38,8 @@ complete set; update any assertion that pinned suppression-drop.
 
 ## Unit Tests
 - `toZoneSignal`: emitted candidate → `ibsVersion: 1`, `ibs` passthrough
-  (number, and `null` when uncomputable — e.g. zero-range bar).
+  (number, and `null` when uncomputable — missing/non-finite OHLC or a
+  pre-activation bar; a zero-range bar computes 0.5, not null).
 - `emitZoneSignals`: suppressed candidate → identical doc shape to an emitted
   one (no distinguishing field — this is the feature).
 
