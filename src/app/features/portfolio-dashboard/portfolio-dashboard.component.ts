@@ -40,6 +40,7 @@ import { StopLossDialogComponent, StopLossDialogData } from './components/stop-l
 import { UpdateAllStopsDialogComponent, UpdateAllStopsDialogData } from './components/update-all-stops-dialog/update-all-stops-dialog.component';
 import { EquityPositionWithPnL } from './portfolio-dashboard.types';
 import { orderMark } from './utils/order-mark.util';
+import { peakContextFor } from './utils/position-peak.util';
 
 @Component({
   selector: 'app-portfolio-dashboard',
@@ -186,11 +187,10 @@ export class PortfolioDashboardComponent implements OnInit {
   }
 
   /** Peak record + pending flag for dialog decision context (#1415) —
-   *  undefined peak + pending=true renders '…'; error/null → '—'. */
+   *  shared util (position-peak.util) — the gallery reads the same
+   *  contract for its Stop dialog (#953). */
   private peakContext(symbol: string): Pick<StopLossDialogData, 'peak' | 'peaksPending'> {
-    const section = this.selectedAccount()?.positionPeaks;
-    const peak = section?.data?.[symbol];
-    return { peak: peak ?? null, peaksPending: peak === undefined && section?.error == null };
+    return peakContextFor(this.selectedAccount()?.positionPeaks, symbol);
   }
 
   onAddStopLoss(position: EquityPositionWithPnL): void {
@@ -257,7 +257,9 @@ export class PortfolioDashboardComponent implements OnInit {
    *  state with the broker. 'all' (default) runs the full dashboard refresh;
    *  'orders' silently refetches only the orders batch in the background —
    *  no loading flags, no spinners — so the dashboard stays fully
-   *  interactive while the slow RH call resolves (#1397). */
+   *  interactive while the slow RH call resolves (#1397). The position
+   *  gallery (#953) forks this contract — if this contract changes,
+   *  update the gallery's copy too. */
   private openThenRefresh<T>(
     component: ComponentType<T>,
     data: unknown,

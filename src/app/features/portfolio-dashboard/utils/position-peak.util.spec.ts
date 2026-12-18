@@ -4,7 +4,9 @@
 import {
   currentHoldingPeriod,
   fillsFromOrders,
+  peakContextFor,
   peakSince,
+  PositionPeak,
 } from './position-peak.util';
 import { BrokerOrder } from '../../../core/robinhood-mcp/types/robinhood-mcp.types';
 import { EquityHistoricalBar } from '@robinhood-mcp/contracts';
@@ -164,5 +166,36 @@ describe('peakSince', () => {
   it('null when no bars in range', () => {
     expect(peakSince([bar('2026-01-01T00:00:00Z', '100')], '2026-02-01T00:00:00Z')).toBeNull();
     expect(peakSince([], '2026-01-01T00:00:00Z')).toBeNull();
+  });
+});
+
+describe('peakContextFor (#1415/#953)', () => {
+  const peak: PositionPeak = {
+    symbol: 'AAPL',
+    entryDate: '2026-01-01',
+    lastFillDate: null,
+    lifetime: { price: 200, date: '2026-01-05T00:00:00Z' },
+    sinceLastFill: null,
+  };
+
+  it('undefined peak + clean section → pending (the dialog renders …)', () => {
+    expect(peakContextFor({ data: {}, error: null }, 'AAPL')).toEqual({
+      peak: null,
+      peaksPending: true,
+    });
+  });
+
+  it('returns the peak record once derived', () => {
+    expect(peakContextFor({ data: { AAPL: peak }, error: null }, 'AAPL')).toEqual({
+      peak,
+      peaksPending: false,
+    });
+  });
+
+  it('an errored section is not pending — the dialog renders —', () => {
+    expect(peakContextFor({ data: null, error: 'peaks failed' }, 'AAPL')).toEqual({
+      peak: null,
+      peaksPending: false,
+    });
   });
 });

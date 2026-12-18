@@ -121,3 +121,15 @@ export function peakSince(
   }
   return peak;
 }
+
+/** Peak record + pending flag for the Stop dialog's decision context
+ *  (#1415): undefined peak + pending renders '…'; error/null → '—'.
+ *  Shared by the positions table (v1) and the position gallery (#953)
+ *  so the two surfaces can't drift on the pending contract. */
+export function peakContextFor(
+  section: { data: Record<string, PositionPeak> | null; error: string | null } | undefined | null,
+  symbol: string,
+): { peak: PositionPeak | null; peaksPending: boolean } {
+  const peak = section?.data?.[symbol];
+  return { peak: peak ?? null, peaksPending: peak === undefined && section?.error == null };
+}
