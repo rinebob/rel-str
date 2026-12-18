@@ -1,5 +1,13 @@
 # Changelog
 
+## [2026-12-19]
+
+### Added
+- [Paper Trading Infra] 553-1754_DOCS-PAPER-TRADING: Task #1754 docs — CODE-REVIEW (PASS — runIds-union poisoning → finalizedBy* provenance; per-symbol → global sweep; 500-op cap → 400-chunk), UAT (Complete, QA #2022 — S1 39/39 jest, S2 3/3 tsx, S4 DRY+live 14/14) + changelog
+
+### Fixed
+- [Paper Trading Infra] 553-1754_BE-BUG-PAPER-TRADING: Global nightly finalize sweep — `st-signals` INTERIM docs stuck forever (pipeline detects on last bar only; nothing re-touches a doc after its bar closes → 10.8k+ stale, growing daily); `finalizeClosedPeriodSignals` runs once per nightly trigger in `startStRun`, flips every INTERIM whose `stSignalPeriodClosed` (pure calendar check: D/2D by day, W via weekKey, M by month) → CONFIRMED with `finalizedByRunId`/`finalizedAt` provenance (runIds untouched — array-contains consumers like auto-paper getSignals stay detection-scoped), 400-op chunking, `SignalFinalizeDb` injectable seam, prod-write guard; malformed/undecidable docs counted not thrown; heals the stale corpus on the first post-deploy nightly run
+
 ## [2026-12-17]
 
 ### Added
