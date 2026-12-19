@@ -5,9 +5,12 @@
 **Type:** AS-BUILT  
 **Status:** Living document — iterate to confirm feature coverage  
 **Created:** 2026-10-01  
-**Last Updated:** 2026-10-01  
+**Last Updated:** 2026-12-19  
 
-**Threads covered:** Core Infra (#554–#569), Trade Exits (#652, #663–#676, #720, #724)  
+**Threads covered:** Core Infra (#554–#569), Trade Exits (#652, #663–#676,
+#720, #724), Signals Auto Paper Trade (#904), Historical Signal Replay
+(#906), Trade Analysis & Forensics (#1059), Signal Selection (#1117 —
+thread complete through #1975)  
 **Purpose:** A full feature/capability inventory of paper trading as it exists
 today — what it does, how to use it, and what outcome to expect. We iterate
 on this doc to confirm the build matches intent; when confirmed, it stays as
@@ -40,15 +43,30 @@ backtesting, not here.)
 
 ## 3. Firestore layout
 
-All paper docs live under one anchored root: `paper-trading/{kind-anchor}/items/{id}`.
+Paper docs live under one anchored root, renamed under the `st-` prefix
+convention: `st-paper-trading/{kind-anchor}/items/{id}` (legacy:
+`paper-trading/...`). Two kinds moved out to their own roots — cohorts →
+`st-position-groups`, instances → `st-strategy-instances`.
 
 | Anchor | Contents |
 |---|---|
 | `accounts` | One account doc per user (`cash`, `equity`, `realizedPnl`, `openTradeCount`) |
 | `trades` | Every paper trade (legs, fills, marks, variantRuns, status) |
-| `cohorts` | Signal cohort groupings (`signalId`, `tradeIds`, `expressionTemplates`) |
-| `instances` | Strategy instance configs (also readable at `paper-trading/instances/items`) |
 | `stats` | Nightly rollup docs — `all`, `inst-*`, `var-*`, `cohort-*`, `sig-*`, `sym-*` scopes, each with an equity curve |
+| `raw-quotes` | Capture-time quote snapshots (entry/fill provenance) |
+| `analysis-datasets` | Dataset index docs — run params + slice pointers (§8) |
+| `analysis-slices` | `TradeAnalysisRow` payloads for a dataset slice |
+| `signal-rejections` | Curation dispositions — rejected occurrences (§7) |
+
+Sibling roots the lifecycle touches:
+
+| Root | Contents |
+|---|---|
+| `st-order-tickets` | Universal order tickets — `{liv|pap}_{id}`; staged signal expressions live here until the fill pass |
+| `st-position-groups` | Position-group lineage — a signal's equity trade + expression trades + staged tickets under one anchor |
+| `st-signals` | Signal occurrence docs (nightly ingest) — the review pane reads *computed* candidates instead since #1767 |
+| `st-runs` | Nightly run docs (`st-runs/{runId}/jobs/{SYM}`) |
+| `st-config` | Config docs — `autoPaper` (auto-mint gate, disabled — §4d), `signalReview` |
 
 ## 4. How trades get created
 
@@ -110,6 +128,27 @@ respecting overnight-move limits. Positions open as `OPEN` engine trades
 carrying the instance's governing variant (ineligible/missing keys warn and
 default to `trailing-8`).
 
+### 4d. Signal curation → paper (symbol-review pane, Thread #1117)
+
+**Where:** `/signals/symbol-review` — the primary signal→paper path today.
+
+**How:** per occurrence, the user **accepts** (list row, or click the dot on
+the chart) or **rejects** (Shift+click the dot / row action). Accept writes a
+curation claim and calls `generatePaperSignalTrades`, which mints via
+`backfillSignalTrade` — the equity trade enters **at the signal bar's
+close** regardless of when the accept happens (same `signal-bar-close`
+convention as replay). Reject writes a durable `signal-rejection` doc.
+
+**What the curated mint produces:** the equity trade + a pick ticket — it
+stages **no expression tickets** today (the older `paperSignalOrder` path
+does fan out to expressions). Signal-expression fan-out on accepts is
+Thread #1829's work.
+
+**Auto-mint is retired:** the #904 auto-ingest task (`stAutoPaperIngest`,
+enqueued per run completion) is gated on `st-config/autoPaper.enabled` —
+flipped off under #1652 and left that way; curated accepts replaced it.
+Legacy auto-minted signal trades were wiped (#1651).
+
 ## 5. The lifecycle machinery (scheduled passes)
 
 | Pass | Schedule | What it does |
@@ -119,6 +158,7 @@ default to `trailing-8`).
 | **Mark pass** | Every 30 min, 6:50 AM–1 PM PT, Mon–Fri (also `optionsMarkPassManual` callable) | Refreshes option marks on open engine positions AND open signal trades (same cadence so governing trailing stops have fresh marks). |
 | **Nightly chain** (SDS consumer) | After nightly symbol-data sync | Per market date: **exit-eval pass** (global) → **signal settlement** (global) → per-instance **settlement + held-shares marking** → **stats rollup**. |
 | **Stats pass** | End of nightly chain | Recomputes all stats scopes + equity curves. Batch, not realtime. |
+| **Auto-paper ingest task** | Per run completion (Cloud Task) | `stAutoPaperIngest` — auto-mints signals to paper. **Gated off** (`st-config/autoPaper.enabled = false`, #1652); machinery stays deployed behind the config gate. |
 
 ### Settlement semantics (both sources, symmetric since #720/#724)
 
@@ -164,9 +204,74 @@ default to `trailing-8`).
   by expression, each with legs, last mark, and variant outcome.
 - **Equity curve** — cumulative P&L for the selected stats scope. Populates
   only after the nightly stats pass has run at least once.
+- **Close / cancel actions** (#670/#671) — per-row close (OPEN trades, at the
+  live quote, confirm dialog) and cancel (PENDING) with a `CANCELLED` status
+  chip; the strategy builder's governing-variant select is trailing-only
+  with an 8% default (#672).
 - **Strategy Builder link** — straight to instance management.
 
-## 7. Callable surface
+## 7. The signal-review pane (`/signals/symbol-review`) — Thread #1117
+
+The curation surface: which detected signals become paper trades, decided
+occurrence by occurrence. This replaced auto-minting as the primary
+signal→paper path.
+
+- **Queue picker** (`getSignalReviewQueue`) — symbols ranked by mintable
+  occurrence counts; filter/sort; collapses to a rail once a symbol is open.
+- **Per-symbol review** (`openSignalReview`) — the per-symbol open seam:
+  computed occurrences (straight from the indicator engine — no `st-signals`
+  doc required since #1767) + curation stamps + existing claims. The legacy
+  `getSignalReviewBundle`/`listOccurrences` path is retired (#1768).
+- **Occurrence list** — every detected occurrence with its disposition:
+  undecided / accepted (minted) / rejected. Filter chips, month-band row
+  shading, V1/V2 colored chips, cap of 150 rows + "Show N older".
+- **Chart** — daily signal dots rendered from computed output (emitted +
+  IBS-suppressed ghosts). Accepted dots gain a backing ring; rejected dots
+  show a cross marker. Snap-to-bar cursor mode, row↔chart sync (click a row
+  → chart jumps to that bar; go-to-date control; bar paging).
+- **Accept** — row action or click the dot → claim + mint via
+  `generatePaperSignalTrades`/`backfillSignalTrade` (§4d). Minted claims are
+  idempotent per occurrence.
+- **Reject** — Shift+click the dot or the row action → `setSignalRejection`
+  writes a `signal-rejection` doc; the disposition propagates to every
+  surface reading that symbol's occurrences.
+- **Delete** — `deletePaperTrades` cascade-removes minted trades (curated
+  deletes land under #1576).
+
+## 8. The trade-analysis pipeline (`/trading/analysis`) — Threads #1059/#906
+
+The forensics layer: ledger trades *and* modeled signal cohorts flattened to
+`TradeAnalysisRow`s, written as CSV datasets, and inspected in a workbench.
+
+- **Generation** — `generateTradeDataset` enqueues `analysisDatasetTask`,
+  which runs a pass over the configured scope and `writeDataset`s the rows
+  (dataset index doc + slice docs + CSV in storage; `fetchDatasetCsv`
+  serves the file). Two passes:
+  - **Live snapshot** (#1077) — current ledger trades snapshotted to rows:
+    status, realized/unrealized, marks, excursions to date.
+  - **Replay** (#1078) — SDS daily bars → the real detectors (zone V1/V2,
+    uptick + zero-cross) → each detected signal walked forward on daily
+    closes under the run's exit-registry grammar → one modeled row per
+    signal. Entry at the signal bar's close (`entryConvention
+    'signal-bar-close'`); signals that never trigger stay OPEN with a
+    provisional return vs the last close. Excursions walk intraday h/l;
+    `ind.*`/`strength.*` are the detector's own values at the signal index
+    (causal — index-i indicators depend only on bars ≤ i). `barRange`
+    bounds the data considered; `entryFilters` is provenance-only.
+- **Row shape** — `signalType`, `direction`, `expression`, `entryDate`/
+  `exitDate`, `tradeRetPct`/`symRetPct`, `mfePct`/`maePct` + dates,
+  `ind.*`/`strength.*`, `analysisCohort`, `source` (`live` vs `replay`),
+  `status`. Option-expression fan-outs and manual trades land as rows too —
+  the `expression` field carries the code (`EQ`, `CSP`, …).
+- **Workbench** — dataset library (persisted datasets + CSV load/parse),
+  run-config (symbols, `barRange`, exit rule, entry filters), and the
+  manifest-column table: multi-key sort chains, filters, quarantine bucket
+  for malformed rows.
+- **Options sibling** — the options-replay analyzer (Topic #1238) writes
+  `st-options-analysis-results` and reuses this row machinery; it's a
+  sibling surface, not this pane's pipeline.
+
+## 9. Callable surface
 
 | Callable | Direction | Purpose |
 |---|---|---|
@@ -175,10 +280,20 @@ default to `trailing-8`).
 | `getPaperStats` | FE → BE | Stats docs — one scope or all. |
 | `getPaperAccount` | FE → BE | Caller's account doc. |
 | `listExitVariants` | FE → BE | Registry of variant configs (drives the builder's governing-variant picker). |
-| `cancelPaperTrade` | BE only | Cancel a `PENDING` trade before its fill. **Deployed but no FE wiring yet.** |
-| `closePaperTrade` | BE only | Close an `OPEN` trade at the live quote, whole unit. **Deployed but no FE wiring yet.** |
+| `cancelPaperTrade` | FE → BE | Cancel a `PENDING` trade before its fill — wired on the dashboard (#671). |
+| `closePaperTrade` | FE → BE | Close an `OPEN` trade at the live quote, whole unit — wired on the dashboard (#670). |
+| `getSignalReviewQueue` | FE → BE | Symbol queue for the review pane — mintable-occurrence counts per symbol. |
+| `openSignalReview` | FE → BE | Per-symbol review seam — computed occurrences + stamps + claims; no `st-signals` read. |
+| `getSignalReviewBundle` | ~~FE → BE~~ | Retired (#1768) — persisted-occurrence join superseded by `openSignalReview` + computed candidates. |
+| `setSignalRejection` | FE → BE | Write/toggle a `signal-rejection` disposition doc for an occurrence. |
+| `generatePaperSignalTrades` | FE → BE | Curated mint — accepted occurrence → equity trade at signal-bar close (`backfillSignalTrade`). |
+| `deletePaperTrades` | FE → BE | Cascade delete of minted trades (shipped with curated-dims ingest + PRIMARY/SECONDARY widening, #1576). |
+| `generateTradeDataset` | FE → BE | Enqueue `analysisDatasetTask` for a run config (§8). |
+| `fetchDatasetCsv` | FE → BE | Serve a dataset's CSV from storage. |
+| `analysisDatasetTask` | Cloud Task | Dataset generation worker — live snapshot + replay passes. |
+| `stAutoPaperIngest` | Cloud Task | Auto-mint on run completion — **gated off** (`st-config/autoPaper.enabled`). |
 
-## 8. Usage walkthrough — what to do and what to expect
+## 10. Usage walkthrough — what to do and what to expect
 
 **Signal → paper:**
 1. Signal Order page → stage tickets as usual.
@@ -201,25 +316,55 @@ default to `trailing-8`).
 3. Same mark/eval/settle lifecycle as signal trades; group by "Strategy
    instance" on the dashboard to isolate it.
 
+**Signal curation (review pane):**
+1. `/signals/symbol-review` → the queue lists symbols by mintable count;
+   pick one (or filter/sort the queue).
+2. The pane shows the occurrence list + the daily chart with signal dots.
+   Scan: hover dots for detail, click a row to snap the chart to that bar.
+3. Accept a signal (row action or dot click) → equity trade mints at the
+   signal bar's close; the row/dot flips to accepted. Reject (Shift+click)
+   → rejection doc + cross marker, filtered from the undecided default.
+4. `/trading/paper` → the new trade appears under its signal cohort;
+   same lifecycle (marks, trailing-8, settlement) as everything else.
+
+**Trade analysis:**
+1. `/trading/analysis` → run-config (symbols, bar range, exit rule) →
+   generate → the task writes a dataset; it lands in the library.
+2. Open the dataset → the manifest table lists every `TradeAnalysisRow`;
+   sort/filter/quarantine as needed. Replay rows sit beside live rows —
+   `source` + `analysisCohort` distinguish them.
+
 **Expected healthy outcomes:**
 - No `OPEN` trade sits past its expiration date overnight.
 - Weekend-expiry trades settle at the Friday close, dated to Friday.
 - `openTradeCount` and realized P&L in the account header match the table.
 - Equity curves render per scope after the first nightly stats pass.
 
-## 9. Known limitations / not built yet
+## 11. Known limitations / not built yet
 
 - **#728** — engine ITM settlement has no outcome checker: ITM engine trades
   refuse to settle (error, stay OPEN) rather than guess. Fix = wire a real
   brokerage checker or compute the outcome locally.
 - **No manual option order entry** — `MANUAL` source exists in the enum but
   has no producer. Deferred follow-on thread.
-- **No close/cancel buttons in the UI** — `closePaperTrade`/`cancelPaperTrade`
-  callables are deployed but unwired; today exits happen via governing stops
-  or settlement only.
 - **No independent strategy launcher UI** — instances are managed in the
   existing Strategy Builder; a dedicated paper-strategy builder/launcher is
   a follow-on.
+- **Auto-mint is retired, not broken** — `stAutoPaperIngest` stays deployed
+  but gated off (`st-config/autoPaper.enabled = false`, #1652); the review
+  pane's curated accepts are the signal→paper path now.
+- **Curated mints are equity-only** — the review-pane mint produces no
+  expression tickets; per-accept option-expression fan-out is Thread #1829
+  (in planning).
+- **Blueprint #1647 closed 2026-12-19** — all eight tasks shipped: #1754
+  (daily-signal lifecycle — nightly `finalizeClosedPeriodSignals` sweep in
+  `startStRun` flips closed-period INTERIM docs → CONFIRMED with
+  `finalizedByRunId`/`finalizedAt` provenance; heals the stale corpus on
+  the first post-deploy run), #1774 (`'undefined'` doc-id BUG —
+  settlement-capture hole fixed, ghost doc deleted, `assertStDocId` floor
+  added), #1975 (floor generalized — every doc-path builder asserts,
+  `stTicketId` mint refuses `liv_undefined`-class composites, all `.doc(id)`
+  bypasses routed). #1768 done — bundle seam retired.
 - **No shadow/counterfactual variant runs** — single governing trailing stop
   per trade by design (variant-exit comparison belongs to backtesting).
 - **Signal-trade assignment not modeled** — ITM signal legs cash-settle at
@@ -231,7 +376,7 @@ default to `trailing-8`).
 - **Exit policies on instances** — `ROLL` and `EXIT_AND_REPLACE` are
   config-only (stored, not enforced; Topic #139).
 
-## 10. Ops notes
+## 12. Ops notes
 
 - Paper trading depends on Robinhood for **market data only** — fills/marks
   price off live RH MCP quotes and chains. The same `RH_CREDENTIAL_BUNDLE`
