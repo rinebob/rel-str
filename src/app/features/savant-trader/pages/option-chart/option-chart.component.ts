@@ -27,7 +27,12 @@ import {
 } from '../../components/options-contract-chart/options-contract-chart.component';
 import { plottedSeriesColor, UNDERLYING_COLOR } from '../../components/options-contract-chart/options-contract-chart-series.builder';
 import type { RejectedReason } from '../../utils/plotted-pairs.util';
-import type { DisplayWindow, PlottedContract } from '../../stores/plotted-contracts-feature';
+import {
+  isSpreadMeta,
+  type DisplayWindow,
+  type PlottedContract,
+  type PlottedSpreadMeta,
+} from '../../stores/plotted-contracts-feature';
 import { UiStateService } from '../../../../core/services/ui-state.service';
 import { padDateLabels, unionLabels } from '../../utils/chart-series.utils';
 import { OptionType, parseOccContractId, type ParsedOccContractId } from '@options-contract/contracts';
@@ -249,9 +254,14 @@ export class OptionChartComponent implements OnInit, OnDestroy {
 
   // ── View state: plotted/chips projection ────────────────────────────
 
-  /** Short legend/chip label like "600C 2026-01-16". */
-  private plottedLabel(parsed: ParsedOccContractId | null, fallback = 'Mark'): string {
+  /** Short legend/chip label — "600C 2026-01-16" for contracts; the
+   *  `{openDate} {templateId}` meta label for spreads (#1891). */
+  private plottedLabel(
+    parsed: ParsedOccContractId | PlottedSpreadMeta | null,
+    fallback = 'Mark',
+  ): string {
     if (!parsed) return fallback;
+    if (isSpreadMeta(parsed)) return parsed.label;
     const t = parsed.optionType === OptionType.CALL ? 'C' : 'P';
     return `${parsed.strike}${t} ${parsed.expiration}`;
   }
@@ -312,7 +322,9 @@ export class OptionChartComponent implements OnInit, OnDestroy {
         .map((c) => ({
           contractId: c.id,
           label: this.plottedLabel(c.parsed, c.id),
-          strike: c.parsed.strike,
+          // A spread record has no single strike — NaN lets the span
+          // marker suppression land in FE-3 without a sentinel (#1891).
+          strike: isSpreadMeta(c.parsed) ? NaN : c.parsed.strike,
           expiration: c.parsed.expiration,
           openDate: c.entry.openDate,
           markerDates: c.entry.markerDates ?? [],
@@ -328,16 +340,35 @@ export class OptionChartComponent implements OnInit, OnDestroy {
     // A focused contract keeps its plotted openDate so the span marker is
     // identical between set view and drill-down.
     const focusedId = this.store.chartFocusContractId();
-    const focusedEntry = focusedId != null
-      ? this.store.plottedContracts()[focusedId]?.entry
+    const focusedRecord = focusedId != null
+      ? this.store.plottedContracts()[focusedId]
       : null;
-    const openDate = focusedEntry?.openDate ?? null;
+    const openDate = focusedRecord?.entry.openDate ?? null;
     // The display-window clip applies here too — a focused contract with an
     // entry date clips the same way it does in the set.
     const raw = this.store.observations();
     const points = this.store.displayWindow() === 'position' && openDate
       ? raw.filter((p) => p.date >= openDate)
       : raw;
+    // A focused spread carries its own meta — the OCC-derived parsed/data
+    // fields don't apply (#1891).
+    if (focusedRecord && isSpreadMeta(focusedRecord.parsed)) {
+      const meta = focusedRecord.parsed;
+      return [
+        {
+          contractId: meta.contractID,
+          label: meta.label,
+          strike: NaN,
+          expiration: meta.expiration,
+          openDate,
+          markerDates: focusedRecord.entry.markerDates ?? [],
+          points,
+        },
+      ];
+    }
+    // Stale focus on a spread payload can't describe a contract — nothing
+    // to render (the meta arm above is the only spread path).
+    if (!('contractID' in data)) return [];
     return [
       {
         contractId: parsed?.contractID ?? data.contractID,
@@ -347,7 +378,7 @@ export class OptionChartComponent implements OnInit, OnDestroy {
         openDate,
         // A focused contract keeps every pick day — the drill-down marker is
         // identical to the set view's (dots at each selection date).
-        markerDates: focusedEntry?.markerDates ?? [],
+        markerDates: focusedRecord?.entry.markerDates ?? [],
         points,
       },
     ];
@@ -358,6 +389,27 @@ export class OptionChartComponent implements OnInit, OnDestroy {
   readonly hasEntryDates = computed(() =>
     this.plottedChartSeries().some((c) => c.openDate != null),
   );
+
+  /** Header-bar view model — a contract's own response fields, or the
+   *  focused spread's meta (`{openDate} {templateId}` label + span
+   *  endpoint; no strike/#1891). */
+  readonly contractHeader = computed((): {
+    id: string;
+    type: 'call' | 'put' | 'spread';
+    strike: string | null;
+    expiration: string;
+  } | null => {
+    const data = this.store.contractData();
+    if (!data) return null;
+    const focused = this.store.chartFocusContractId();
+    const record = focused != null ? this.store.plottedContracts()[focused] : null;
+    if (record && isSpreadMeta(record.parsed)) {
+      const meta = record.parsed;
+      return { id: meta.label, type: 'spread', strike: null, expiration: meta.expiration };
+    }
+    if (!('contractID' in data)) return null;
+    return { id: data.contractID, type: data.type, strike: data.strike, expiration: data.expiration };
+  });
 
   /** Interpolated-OHLC disclosure text — deduped across the focused
    *  contract and every loaded plotted contract (the chart footnote must

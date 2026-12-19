@@ -15,6 +15,7 @@ import {
 
 import { OptionsContractService } from '../services/options-contract.service';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../core/models/partner.types';
+import type { PlottedSeriesResponse } from '@options-contract/contracts';
 import {
   ContractCatalogState,
   initialCatalogState,
@@ -23,6 +24,7 @@ import {
 import {
   PlottedContractsState,
   initialPlottedState,
+  isSpreadMeta,
   withPlottedComputed,
   withAllDatesComputed,
   withPlottedContracts,
@@ -56,7 +58,10 @@ export interface OptionsContractViewerState
   occIdInput: string;
   loading: boolean;
   error: string | null;
-  contractData: PartnerHistoricalOptionsContractV2Response | null;
+  /** Focused-pane payload — the partner response for contract loads;
+   *  the normalized `spreadResultToPlottedData` shape for a focused
+   *  spread record (#1891). */
+  contractData: PartnerHistoricalOptionsContractV2Response | PlottedSeriesResponse | null;
   showUnderlying: boolean;
   showGreeks: boolean;
   showVolumeOI: boolean;
@@ -116,11 +121,16 @@ export const OptionsContractViewerStore = signalStore(
       return padObservations(parseObservations(data.series), state.chartPadDays());
     }),
 
-    /** Days to expiration from today. */
+    /** Days to expiration from today. A focused spread's contractData
+     *  has no expiration field — the span endpoint lives on the record's
+     *  meta (#1891). */
     dte: computed((): number | null => {
       const data = state.contractData();
-      if (!data?.expiration) return null;
-      return computeDte(data.expiration);
+      if (!data) return null;
+      if ('expiration' in data) return computeDte(data.expiration);
+      const focused = state.chartFocusContractId();
+      const parsed = focused != null ? state.plottedContracts()[focused]?.parsed : null;
+      return parsed && isSpreadMeta(parsed) ? computeDte(parsed.expiration) : null;
     }),
 
     /** Observation count. */

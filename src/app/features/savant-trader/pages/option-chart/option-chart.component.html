@@ -458,15 +458,17 @@
  >
           <span class="dse-icon">tune</span>
         </button>
-        @if (store.contractData(); as data) {
-        <span class="ch-id">{{ data.contractID }}</span>
+        @if (contractHeader(); as h) {
+        <span class="ch-id">{{ h.id }}</span>
         <span class="ch-sep">|</span>
-        <span class="ch-type" [class.call]="data.type === 'call'" [class.put]="data.type === 'put'">
-          {{ data.type === 'call' ? 'CALL' : 'PUT' }}
+        <span class="ch-type" [class.call]="h.type === 'call'" [class.put]="h.type === 'put'">
+          {{ h.type === 'spread' ? 'SPREAD' : h.type === 'call' ? 'CALL' : 'PUT' }}
         </span>
-        <span class="ch-strike">${{ data.strike }}</span>
+        @if (h.type !== 'spread') {
+        <span class="ch-strike">${{ h.strike }}</span>
         <span class="ch-sep">|</span>
-        <span class="ch-exp">{{ data.expiration }}</span>
+        }
+        <span class="ch-exp">{{ h.expiration }}</span>
         <span class="ch-sep">|</span>
         <span class="ch-length">{{ contractLength() ? lengthLabel() : '—' }}</span>
         <span class="ch-sep">|</span>

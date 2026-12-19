@@ -12,17 +12,71 @@ import { of, throwError, Subject, delay } from 'rxjs';
 
 import { OptionsContractViewerStore } from './options-contract-viewer.store';
 import { OptionsContractService } from '../services/options-contract.service';
+import { SpreadService } from '../services/spread.service';
 import { LocalBarReadService } from '../../../core/services/local-bar-read.service';
 import { getMarketDatePT } from '../../../core/common/pt-date-utils';
-import type { PlottedEntry } from '@options-contract/contracts';
+import { OptionType, type PlottedEntry, type PlottedSpreadEntry } from '@options-contract/contracts';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../core/models/partner.types';
 import type { OhlcBar } from '../../../core/models/market-data.types';
+import type { SpreadBatchItem, SpreadBatchResponse, SpreadLeg } from '@spread/contracts';
+import { DebitOrCredit, SpreadErrorCode, SpreadType } from '@spread/contracts';
+import { spreadRecordKey } from '@spread/definition-utils';
 
 const QQQ_PUT = 'QQQ260619P00470000';
 const QQQ_CALL = 'QQQ260619C00475000';
 
 function entry(contractId: string, openDate: string | null = null): PlottedEntry {
   return { contractId, openDate };
+}
+
+/** A 2-leg put-credit-spread fixture — the emitted PlottedSpreadEntry shape. */
+function spreadEntry(
+  openDate: string | null = '2026-06-01',
+  legs?: SpreadLeg[],
+  label = '2026-06-01 pcs',
+): PlottedSpreadEntry {
+  return {
+    spread: {
+      symbol: 'QQQ',
+      spreadType: SpreadType.VERTICAL,
+      legs: legs ?? [
+        { optionType: OptionType.PUT, strike: 645, expiration: '2026-06-19', direction: 'short' },
+        { optionType: OptionType.PUT, strike: 640, expiration: '2026-06-19', direction: 'long' },
+      ],
+    },
+    openDate,
+    markerDates: openDate ? [openDate] : undefined,
+    label,
+  };
+}
+
+function spreadBatchItem(index: number, dates = ['2026-06-01', '2026-06-02']): SpreadBatchItem {
+  return {
+    ok: true,
+    index,
+    spreadType: SpreadType.VERTICAL,
+    symbol: 'QQQ',
+    debitOrCredit: DebitOrCredit.CREDIT,
+    startDate: dates[0],
+    endDate: dates[dates.length - 1],
+    gaps: [],
+    ohlcMethod: 'interpolated',
+    ohlcDisclaimer: 'interpolated ohlc',
+    contractLength: '18',
+    series: dates.map((date) => ({
+      date, mark: '0.55', delta: '0.1', gamma: '0.01', theta: '-0.02', vega: '0.3', rho: '0.01',
+    })),
+  };
+}
+
+function spreadBatchResponse(items: SpreadBatchItem[]): SpreadBatchResponse {
+  return {
+    ok: true,
+    total: items.length,
+    succeeded: items.filter((i) => i.ok).length,
+    failed: items.filter((i) => !i.ok).length,
+    results: items,
+  };
 }
 
 const bar = (d: string, c = 100): OhlcBar => ({ d, o: c, h: c, l: c, c, v: 0 });
@@ -54,13 +108,19 @@ function contractResponse(
 interface Setup {
   store: InstanceType<typeof OptionsContractViewerStore>;
   optionsService: { getHistoricalOptionsContract$: jest.Mock };
+  spreadService: { getSpreadTimeSeriesBatch$: jest.Mock };
   barService: { getDailyBarsForRange$: jest.Mock };
 }
 
-function setup(getHistorical?: jest.Mock, bars: OhlcBar[] = []): Setup {
+function setup(getHistorical?: jest.Mock, bars: OhlcBar[] = [], batch?: jest.Mock): Setup {
   const optionsService = {
     getHistoricalOptionsContract$:
       getHistorical ?? jest.fn((_s: string, cid: string) => of(contractResponse(cid, ['2026-06-01', '2026-06-02']))),
+  };
+  const spreadService = {
+    getSpreadTimeSeriesBatch$:
+      batch ?? jest.fn((req: { spreads: unknown[] }) =>
+        of(spreadBatchResponse(req.spreads.map((_s, i) => spreadBatchItem(i))))),
   };
   const barService = { getDailyBarsForRange$: jest.fn(() => of(bars)) };
 
@@ -68,11 +128,12 @@ function setup(getHistorical?: jest.Mock, bars: OhlcBar[] = []): Setup {
     providers: [
       provideZonelessChangeDetection(),
       { provide: OptionsContractService, useValue: optionsService },
+      { provide: SpreadService, useValue: spreadService },
       { provide: LocalBarReadService, useValue: barService },
       OptionsContractViewerStore,
     ],
   });
-  return { store: TestBed.inject(OptionsContractViewerStore), optionsService, barService };
+  return { store: TestBed.inject(OptionsContractViewerStore), optionsService, spreadService, barService };
 }
 
 /** Flush the async worker pool (native awaits can't be fakeAsync'd). */
@@ -139,7 +200,7 @@ describe('plotted contracts feature', () => {
     expect(c.entry.openDate).toBe('2026-06-10');
     expect(c.entry.markerDates).toEqual(['2026-06-10']);
     expect(c.status).toBe('loaded');
-    expect(c.data?.contractID).toBe(QQQ_PUT);
+    expect((c.data as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(QQQ_PUT);
   });
 
   it('unions markerDates when the same entry list supplies a contract twice', async () => {
@@ -694,7 +755,7 @@ describe('plotted contracts feature', () => {
       await flush();
 
       expect(store.chartFocusContractId()).toBe(QQQ_PUT);
-      expect(store.contractData()?.contractID).toBe(QQQ_PUT);
+      expect((store.contractData() as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(QQQ_PUT);
       expect(store.plottedContracts()[QQQ_PUT].status).toBe('loaded');
     });
 
@@ -723,7 +784,7 @@ describe('plotted contracts feature', () => {
       await flush();
 
       expect(store.chartFocusContractId()).toBe(QQQ_CALL);
-      expect(store.contractData()?.contractID).toBe(QQQ_CALL);
+      expect((store.contractData() as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(QQQ_CALL);
     });
 
     it('clearChartFocus needs no refetch — the drill-down fetch already spans the context', async () => {
@@ -982,7 +1043,267 @@ describe('plotted contracts feature', () => {
 
       expect(store.plottedContracts()[QQQ_PUT]).toBeUndefined();
       expect(store.plottedContracts()[QQQ_CALL]).toBeDefined();
-      expect(store.contractData()?.contractID).toBe(FOREIGN);
+      expect((store.contractData() as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(FOREIGN);
+    });
+  });
+
+  describe('spread entries (batch pipeline)', () => {
+    const legs = spreadEntry().spread.legs;
+    const key = spreadRecordKey(legs);
+
+    it('creates a record keyed by the leg-set signature and loads it via the batch callable', async () => {
+      const { store, optionsService, spreadService } = setup();
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+
+      const c = store.plottedContracts()[key];
+      expect(c).toBeDefined();
+      expect(c.status).toBe('loaded');
+      expect(c.parsed).toMatchObject({
+        kind: 'spread',
+        contractID: key,
+        symbol: 'QQQ',
+        expiration: '2026-06-19',
+        label: '2026-06-01 pcs',
+      });
+      // Normalized PlottedSeriesResponse — mark/ohlc pass through, the
+      // batch envelope lands on data.
+      expect(c.data?.series[0]?.mark).toBe('0.55');
+      expect(c.data?.ohlcMethod).toBe('interpolated');
+      // The batch arm never touches the per-contract fetch.
+      expect(optionsService.getHistoricalOptionsContract$).not.toHaveBeenCalled();
+      expect(spreadService.getSpreadTimeSeriesBatch$).toHaveBeenCalledTimes(1);
+      expect(spreadService.getSpreadTimeSeriesBatch$).toHaveBeenCalledWith({
+        spreads: [expect.objectContaining({ symbol: 'QQQ', legs })],
+      });
+      expect(store.plottedLoadProgress()).toBeNull();
+    });
+
+    it('meta.expiration is the LATEST leg expiration (calendar spreads differ)', async () => {
+      const cal: SpreadLeg[] = [
+        { optionType: OptionType.PUT, strike: 645, expiration: '2026-07-17', direction: 'short' },
+        { optionType: OptionType.PUT, strike: 645, expiration: '2026-06-19', direction: 'long' },
+      ];
+      const { store } = setup();
+      store.loadPlotted([spreadEntry('2026-06-01', cal)]);
+      await flush();
+
+      expect(store.plottedContracts()[spreadRecordKey(cal)].parsed).toMatchObject({
+        expiration: '2026-07-17',
+      });
+    });
+
+    it('keeps a loaded spread record across lists without refetching; pick days are authoritative', async () => {
+      const { store, spreadService } = setup();
+      store.loadPlotted([spreadEntry('2026-06-01')]);
+      await flush();
+      store.loadPlotted([
+        { ...spreadEntry('2026-06-10'), markerDates: ['2026-06-10'] },
+      ]);
+      await flush();
+
+      expect(spreadService.getSpreadTimeSeriesBatch$).toHaveBeenCalledTimes(1);
+      const c = store.plottedContracts()[key];
+      expect(c.status).toBe('loaded');
+      expect(c.entry.openDate).toBe('2026-06-10');
+      expect(c.entry.markerDates).toEqual(['2026-06-10']);
+    });
+
+    it('unions markerDates when one list supplies the same leg-set twice — one batch item', async () => {
+      const { store, spreadService } = setup();
+      store.loadPlotted([
+        { ...spreadEntry('2026-06-01'), markerDates: ['2026-06-01'] },
+        { ...spreadEntry('2026-06-05'), markerDates: ['2026-06-05'] },
+      ]);
+      await flush();
+
+      expect(Object.keys(store.plottedContracts())).toEqual([key]);
+      expect(spreadService.getSpreadTimeSeriesBatch$).toHaveBeenCalledTimes(1);
+      const e = store.plottedContracts()[key].entry;
+      expect(e.openDate).toBe('2026-06-01');
+      expect(e.markerDates).toEqual(['2026-06-01', '2026-06-05']);
+    });
+
+    it('a per-item failure lands as error without affecting sibling results', async () => {
+      const other: SpreadLeg[] = [
+        { optionType: OptionType.CALL, strike: 700, expiration: '2026-06-19', direction: 'short' },
+        { optionType: OptionType.CALL, strike: 710, expiration: '2026-06-19', direction: 'long' },
+      ];
+      const batch = jest.fn(() => of(spreadBatchResponse([
+        spreadBatchItem(0),
+        { ok: false, index: 1, error: 'symbol not enabled', code: SpreadErrorCode.OPTIONS_NOT_ENABLED },
+      ])));
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry(), spreadEntry('2026-06-01', other, '2026-06-01 ccs')]);
+      await flush();
+
+      expect(store.plottedContracts()[key].status).toBe('loaded');
+      const failed = store.plottedContracts()[spreadRecordKey(other)];
+      expect(failed.status).toBe('error');
+      expect(failed.error).toBe('symbol not enabled');
+    });
+
+    it('a whole-call failure marks every in-flight record of the chunk error', async () => {
+      const batch = jest.fn(() => throwError(() => new Error('network down')));
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+
+      const c = store.plottedContracts()[key];
+      expect(c.status).toBe('error');
+      expect(c.error).toBe('network down');
+    });
+
+    it('an errored spread re-queues on the next loadPlotted', async () => {
+      const batch = jest.fn()
+        .mockImplementationOnce(() => throwError(() => new Error('down')))
+        .mockImplementation((req: { spreads: unknown[] }) =>
+          of(spreadBatchResponse(req.spreads.map((_s, i) => spreadBatchItem(i)))));
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+      expect(store.plottedContracts()[key].status).toBe('error');
+
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+      expect(store.plottedContracts()[key].status).toBe('loaded');
+      expect(batch).toHaveBeenCalledTimes(2);
+    });
+
+    it('chunks the batch request at 200 spreads per call — 201 → 2 calls', async () => {
+      const entries = Array.from({ length: 201 }, (_, i) =>
+        spreadEntry(`2026-06-${String((i % 28) + 1).padStart(2, '0')}`, [
+          { optionType: OptionType.PUT, strike: 600 + i, expiration: '2026-06-19', direction: 'short' },
+          { optionType: OptionType.PUT, strike: 590 + i, expiration: '2026-06-19', direction: 'long' },
+        ]),
+      );
+      const batch = jest.fn((req: { spreads: unknown[] }) =>
+        of(spreadBatchResponse(req.spreads.map((_s, i) => spreadBatchItem(i)))));
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted(entries);
+      await flush();
+
+      expect(batch).toHaveBeenCalledTimes(2);
+      expect(batch.mock.calls[0][0].spreads).toHaveLength(200);
+      expect(batch.mock.calls[1][0].spreads).toHaveLength(1);
+      expect(Object.values(store.plottedContracts()).every((c) => c.status === 'loaded')).toBe(true);
+    });
+
+    /** N distinct-leg spread entries for chunking specs. */
+    const mkSpreads = (n: number) => Array.from({ length: n }, (_, i) =>
+      spreadEntry('2026-06-01', [
+        { optionType: OptionType.PUT, strike: 600 + i, expiration: '2026-06-19', direction: 'short' },
+        { optionType: OptionType.PUT, strike: 590 + i, expiration: '2026-06-19', direction: 'long' },
+      ]),
+    );
+    const allOkBatch = () => jest.fn((req: { spreads: unknown[] }) =>
+      of(spreadBatchResponse(req.spreads.map((_s, i) => spreadBatchItem(i)))));
+
+    it('a contract-only load never calls the batch callable', async () => {
+      const batch = allOkBatch();
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([entry(QQQ_PUT)]);
+      await flush();
+      expect(batch).not.toHaveBeenCalled();
+    });
+
+    it('exactly 200 spreads → one call, no empty tail chunk', async () => {
+      const batch = allOkBatch();
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted(mkSpreads(200));
+      await flush();
+      expect(batch).toHaveBeenCalledTimes(1);
+      expect(batch.mock.calls[0][0].spreads).toHaveLength(200);
+    });
+
+    it('400 spreads → two full chunks', async () => {
+      const batch = allOkBatch();
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted(mkSpreads(400));
+      await flush();
+      expect(batch).toHaveBeenCalledTimes(2);
+      expect(batch.mock.calls[1][0].spreads).toHaveLength(200);
+    });
+
+    it('contracts and spreads share one progress total', async () => {
+      const gate = new Subject<SpreadBatchResponse>();
+      const batch = jest.fn(() => gate.asObservable());
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([entry(QQQ_PUT), spreadEntry()]);
+      await flush();
+
+      // Contract resolves first — progress shows 1 of 2 while the spread
+      // batch is still gated.
+      expect(store.plottedLoadProgress()).toEqual({ done: 1, total: 2 });
+      gate.next(spreadBatchResponse([spreadBatchItem(0)]));
+      gate.complete();
+      await flush();
+      expect(store.plottedLoadProgress()).toBeNull();
+      expect(store.plottedContracts()[key].status).toBe('loaded');
+    });
+
+    it('a spread removed while its batch is in flight stays gone', async () => {
+      const gate = new Subject<SpreadBatchResponse>();
+      const batch = jest.fn(() => gate.asObservable());
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+      store.removePlotted(key);
+      expect(store.plottedContracts()[key]).toBeUndefined();
+
+      gate.next(spreadBatchResponse([spreadBatchItem(0)]));
+      gate.complete();
+      await flush();
+      expect(store.plottedContracts()[key]).toBeUndefined();
+    });
+
+    it('clearPlotted mid-batch drops results and kills progress tracking', async () => {
+      const gate = new Subject<SpreadBatchResponse>();
+      const batch = jest.fn(() => gate.asObservable());
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+      store.clearPlotted();
+      expect(store.plottedContracts()).toEqual({});
+
+      gate.next(spreadBatchResponse([spreadBatchItem(0)]));
+      gate.complete();
+      await flush();
+      expect(store.plottedContracts()).toEqual({});
+      expect(store.plottedLoadProgress()).toBeNull();
+    });
+
+    it('an all-items-failed chunk still completes progress with every record errored', async () => {
+      const other: SpreadLeg[] = [
+        { optionType: OptionType.CALL, strike: 700, expiration: '2026-06-19', direction: 'short' },
+        { optionType: OptionType.CALL, strike: 710, expiration: '2026-06-19', direction: 'long' },
+      ];
+      const fail = (index: number): SpreadBatchItem => ({
+        ok: false, index, error: 'upstream', code: SpreadErrorCode.INTERNAL_ERROR,
+      });
+      const batch = jest.fn(() => of(spreadBatchResponse([fail(0), fail(1)])));
+      const { store } = setup(undefined, [], batch);
+      store.loadPlotted([spreadEntry(), spreadEntry('2026-06-01', other, '2026-06-01 ccs')]);
+      await flush();
+
+      expect(store.plottedContracts()[key].status).toBe('error');
+      expect(store.plottedContracts()[spreadRecordKey(other)].status).toBe('error');
+      expect(store.plottedLoadProgress()).toBeNull();
+    });
+
+    it('focusPlotted on a spread sets focus + contractData from the record — no refetch', async () => {
+      const { store, optionsService } = setup();
+      store.loadPlotted([spreadEntry()]);
+      await flush();
+      optionsService.getHistoricalOptionsContract$.mockClear();
+
+      store.focusPlotted(key);
+      await flush();
+
+      expect(optionsService.getHistoricalOptionsContract$).not.toHaveBeenCalled();
+      expect(store.chartFocusContractId()).toBe(key);
+      expect(store.contractData()?.series[0]?.mark).toBe('0.55');
+      expect(store.loading()).toBe(false);
     });
   });
 });

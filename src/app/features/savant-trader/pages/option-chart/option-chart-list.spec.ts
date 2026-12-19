@@ -36,6 +36,7 @@ import { OptionsAnalysisRunsService } from '../../backtest/services/options-anal
 import { EXIT_REGISTRY_VERSION } from '@options-analysis/registry';
 import { LIST_SESSION_VERSION, saveListSession } from '../../utils/contract-list-session-settings';
 import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
+import { Functions } from '@angular/fire/functions';
 import { LocalBarReadService } from '../../../../core/services/local-bar-read.service';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../../core/models/partner.types';
 
@@ -174,6 +175,7 @@ function setup(): Setup {
       },
       { provide: OptionsAnalysisRunsService, useValue: { getResultDoc$: jest.fn(() => of(null)) } },
       { provide: LocalBarReadService, useValue: { getDailyBarsForRange$: jest.fn(() => of([])) } },
+      { provide: Functions, useValue: {} },
       { provide: DsDialogService, useValue: dialog },
       { provide: ActivatedRoute, useValue: { queryParamMap: params$.asObservable(), snapshot: { queryParamMap: params$.value } } },
       { provide: Router, useValue: { navigate: jest.fn() } },

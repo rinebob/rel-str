@@ -21,6 +21,7 @@ import { OptionsContractService } from '../../services/options-contract.service'
 import { ContractAvailabilityService } from '../../services/contract-availability.service';
 import { OptionsReplayRunsService } from '../../backtest/services/options-replay-runs.service';
 import { OptionsAnalysisRunsService } from '../../backtest/services/options-analysis-runs.service';
+import { Functions } from '@angular/fire/functions';
 import { LocalBarReadService } from '../../../../core/services/local-bar-read.service';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../../core/models/partner.types';
 
@@ -76,6 +77,7 @@ function setup(): Setup {
         useValue: { watchRuns: jest.fn(() => of([])), watchContractList: jest.fn(() => of(null)) },
       },
       { provide: LocalBarReadService, useValue: { getDailyBarsForRange$: jest.fn(() => of([])) } },
+      { provide: Functions, useValue: {} },
       { provide: DsDialogService, useValue: { open: jest.fn(() => ({ afterClosed: () => of(undefined) })), openDialogs: [] } },
     ],
   });

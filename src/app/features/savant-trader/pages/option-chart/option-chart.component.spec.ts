@@ -19,6 +19,7 @@ import { OPTION_CHART_PAGE_PROVIDERS } from './option-chart-page.providers';
 import { OptionsAnalysisRunsService } from '../../backtest/services/options-analysis-runs.service';
 import { OptionsContractService } from '../../services/options-contract.service';
 import { ContractAvailabilityService } from '../../services/contract-availability.service';
+import { Functions } from '@angular/fire/functions';
 import { LocalBarReadService } from '../../../../core/services/local-bar-read.service';
 import { plottedSeriesColor } from '../../components/options-contract-chart/options-contract-chart-series.builder';
 import type { PartnerHistoricalOptionsContractV2Response } from '../../../../core/models/partner.types';
@@ -91,6 +92,7 @@ function setup(getHistorical?: jest.Mock, dialogResult = true, bars: OhlcBar[] =
       { provide: ContractAvailabilityService, useValue: { queryContractAvailability$: jest.fn() } },
       { provide: OptionsContractService, useValue: optionsService },
       { provide: LocalBarReadService, useValue: barService },
+      { provide: Functions, useValue: {} },
       { provide: DsDialogService, useValue: dialog },
       { provide: OptionsReplayRunsService, useValue: replayService },
       { provide: OptionsAnalysisRunsService, useValue: { getResultDoc$: jest.fn(() => of(null)) } },
@@ -289,7 +291,7 @@ describe('OptionChartComponent — chart projection', () => {
       component.onLoad();
       await flush();
 
-      expect(store.contractData()?.contractID).toBe(QQQ_PUT);
+      expect((store.contractData() as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(QQQ_PUT);
       expect(store.plottedContracts()).toEqual({});
       expect(component.rejectedEntries()).toEqual([]);
     });
@@ -560,7 +562,7 @@ describe('OptionChartComponent — chart projection', () => {
       expect(chips).toHaveLength(1);
       expect((chips[0].entry as PlottedContractEntry).contractId).toBe(QQQ_CALL);
       expect(chips[0].status).toBe('loaded');
-      expect(chips[0].data?.contractID).toBe(QQQ_CALL);
+      expect((chips[0].data as PartnerHistoricalOptionsContractV2Response | null)?.contractID).toBe(QQQ_CALL);
       expect(component.chipColor(chips[0])).toBe(plottedSeriesColor(0));
     });
 

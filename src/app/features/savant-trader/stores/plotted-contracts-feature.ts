@@ -3,12 +3,15 @@ import { computed, inject, Signal } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 
 import { OptionsContractService } from '../services/options-contract.service';
+import { SpreadService } from '../services/spread.service';
 import type {
   ParsedOccContractId,
-  PartnerHistoricalOptionsContractV2Response,
   PlottedEntry,
+  PlottedSeriesResponse,
 } from '@options-contract/contracts';
 import { isSpreadEntry } from '@options-contract/contracts';
+import type { SpreadDefinition } from '@spread/contracts';
+import { spreadRecordKey, spreadResultToPlottedData } from '@spread/definition-utils';
 import { type ParsedObservation, parseObservations } from '../utils/contract-observation.utils';
 import { unionLabels } from '../utils/chart-series.utils';
 import {
@@ -21,15 +24,35 @@ import type { OHLCDatum } from '../../shared/types/rs.interfaces';
 export type DisplayWindow = 'position' | 'lifetime';
 export type PlottedStatus = 'loading' | 'loaded' | 'error';
 
+/** Non-OCC `parsed` arm for spread records — carries the chip label and
+ *  span endpoint the contract arm derives from the OCC id. `contractID`
+ *  holds the leg-set signature (the record key), never an OCC id —
+ *  `parsed.contractID` read sites compile unchanged. */
+export interface PlottedSpreadMeta {
+  kind: 'spread';
+  contractID: string;
+  symbol: string;
+  /** Latest leg expiration — the spread's span endpoint. */
+  expiration: string;
+  /** `{openDate} {templateId}` from the emit path — the chip/series label. */
+  label: string;
+}
+
+export const isSpreadMeta = (
+  p: ParsedOccContractId | PlottedSpreadMeta,
+): p is PlottedSpreadMeta => 'kind' in p;
+
 /** One plotted contract: its (openDate, contractId) entry plus fetch state.
  *  `id` is the `plottedContracts` record key — the OCC contractID for
  *  contract entries; the leg-set signature for spread entries (#1891). */
 export interface PlottedContract {
   id: string;
   entry: PlottedEntry;
-  parsed: ParsedOccContractId;
+  parsed: ParsedOccContractId | PlottedSpreadMeta;
   status: PlottedStatus;
-  data: PartnerHistoricalOptionsContractV2Response | null;
+  /** Normalized series payload — the partner response for contracts,
+   *  `spreadResultToPlottedData` output for spreads. */
+  data: PlottedSeriesResponse | null;
   error: string | null;
 }
 
@@ -60,6 +83,8 @@ export const initialPlottedState: PlottedContractsState = {
 };
 
 const LOAD_CONCURRENCY = 6;
+/** getSpreadTimeSeriesBatch request ceiling (SA batch contract). */
+const SPREAD_BATCH_MAX = 200;
 
 /** State/props/methods this feature reads, cast off the loosely-typed
  *  `state`/`store` params bare withComputed/withMethods hand us. */
@@ -203,7 +228,10 @@ export function withAllDatesComputed() {
 }
 
 export function withPlottedContracts() {
-  return withMethods((store, optionsContractService = inject(OptionsContractService)) => {
+  return withMethods((store,
+    optionsContractService = inject(OptionsContractService),
+    spreadService = inject(SpreadService),
+  ) => {
     const s = asPlotted(store);
 
     return {
@@ -212,15 +240,57 @@ export function withPlottedContracts() {
        *  retain their loaded data but take the new list's pick days (openDate
        *  = earliest), previously-errored entries are re-queued.
        *  Per-contract failures land as status 'error' without affecting the
-       *  rest. */
+       *  rest. Contract entries fetch per-id (6-way worker pool); spread
+       *  entries batch through getSpreadTimeSeriesBatch in ≤200 chunks —
+       *  both arms share the one progress counter. */
       async loadPlotted(entries: PlottedEntry[]): Promise<void> {
         const next: Record<string, PlottedContract> = {};
         const toFetch: ParsedOccContractId[] = [];
+        const toFetchSpreads: { id: string; spread: SpreadDefinition }[] = [];
 
         for (const e of entries) {
-          // Spread entries route through the batch fetch branch (#1891) —
-          // no OCC id to parse here.
-          if (isSpreadEntry(e)) continue;
+          if (isSpreadEntry(e)) {
+            // Spread arm — the record key is the leg-set signature, parsed
+            // is the non-OCC meta carrying label + span endpoint (#1891).
+            const id = spreadRecordKey(e.spread.legs);
+            const dates = markerDatesOf(e);
+            const meta: PlottedSpreadMeta = {
+              kind: 'spread',
+              contractID: id,
+              symbol: e.spread.symbol,
+              expiration: e.spread.legs.map((l) => l.expiration).sort().pop()!,
+              label: e.label,
+            };
+            const incoming = next[id];
+            const prior = s.plottedContracts()[id];
+            if (incoming) {
+              const merged = [...new Set([...markerDatesOf(incoming.entry), ...dates])].sort();
+              next[id] = {
+                ...incoming,
+                parsed: meta,
+                entry: { ...incoming.entry, openDate: merged[0] ?? null, markerDates: merged },
+              };
+            } else if (prior && prior.status !== 'error') {
+              // Kept spread — data/status preserved; the new list's pick
+              // days and label are authoritative (label embeds openDate).
+              next[id] = {
+                ...prior,
+                parsed: meta,
+                entry: { ...e, openDate: dates[0] ?? null, markerDates: dates },
+              };
+            } else {
+              next[id] = {
+                id,
+                entry: { ...e, openDate: dates[0] ?? null, markerDates: dates },
+                parsed: meta,
+                status: 'loading',
+                data: null,
+                error: null,
+              };
+              toFetchSpreads.push({ id, spread: e.spread });
+            }
+            continue;
+          }
           const parsed = OptionsContractService.parseOccId(e.contractId);
           if (!parsed) continue;
           const id = parsed.contractID;
@@ -277,10 +347,27 @@ export function withPlottedContracts() {
         // underlyingWindow). Widen the bar fetch only when the last
         // requested range doesn't already cover it.
         s.ensureContextCoverage();
-        if (!toFetch.length) return;
+        const total = toFetch.length + toFetchSpreads.length;
+        if (!total) return;
 
-        patchState(store, { plottedLoadProgress: { done: 0, total: toFetch.length } });
+        patchState(store, { plottedLoadProgress: { done: 0, total } });
         let done = 0;
+        const tick = (): void => {
+          done++;
+          // Only advance progress while a batch is still tracking — a
+          // clearPlotted mid-flight already nulled it.
+          if (s.plottedLoadProgress()) {
+            patchState(store, {
+              plottedLoadProgress: done === total ? null : { done, total },
+            });
+          }
+        };
+        /** Hover/pin release on an errored record — error chips can't be
+         *  clicked to unpin, so either state would strand on a dead chip. */
+        const releaseChip = (id: string): Partial<PlottedContractsState> => ({
+          hoveredContractId: s.hoveredContractId() === id ? null : s.hoveredContractId(),
+          pinnedContractId: s.pinnedContractId() === id ? null : s.pinnedContractId(),
+        });
         const length = s.contractLength() ?? undefined;
         const queue = [...toFetch];
         const worker = async (): Promise<void> => {
@@ -318,29 +405,79 @@ export function withPlottedContracts() {
                       error: (err as Error)?.message ?? 'Failed to load contract',
                     },
                   },
-                  // A hover/pin on the now-errored contract releases
-                  // here — error chips can't be clicked to unpin, so
-                  // either state would strand on a dead chip.
-                  hoveredContractId:
-                    s.hoveredContractId() === parsed.contractID ? null : s.hoveredContractId(),
-                  pinnedContractId:
-                    s.pinnedContractId() === parsed.contractID ? null : s.pinnedContractId(),
+                  ...releaseChip(parsed.contractID),
                 });
               }
             }
-            done++;
-            // Only advance progress while a batch is still tracking — a
-            // clearPlotted mid-flight already nulled it.
-            if (s.plottedLoadProgress()) {
-              patchState(store, {
-                plottedLoadProgress: done === toFetch.length ? null : { done, total: toFetch.length },
-              });
-            }
+            tick();
           }
         };
         await Promise.all(
           Array.from({ length: Math.min(LOAD_CONCURRENCY, queue.length) }, () => worker()),
         );
+
+        // Spread arm — one callable round-trip per ≤200-entry chunk, run
+        // after the contract workers drain so both arms share the single
+        // progress counter. Per-item ok:false lands as an errored record
+        // without failing the rest; a rejected whole call errors the chunk.
+        for (let i = 0; i < toFetchSpreads.length; i += SPREAD_BATCH_MAX) {
+          const chunk = toFetchSpreads.slice(i, i + SPREAD_BATCH_MAX);
+          try {
+            const resp = await firstValueFrom(
+              spreadService.getSpreadTimeSeriesBatch$({ spreads: chunk.map((c) => c.spread) }),
+            );
+            const byIndex = new Map(resp.results.map((r) => [r.index, r]));
+            for (let j = 0; j < chunk.length; j++) {
+              const { id } = chunk[j];
+              const item = byIndex.get(j);
+              const current = s.plottedContracts()[id];
+              if (current?.status === 'loading') {
+                if (item?.ok) {
+                  const data = spreadResultToPlottedData(item);
+                  patchState(store, {
+                    plottedContracts: {
+                      ...s.plottedContracts(),
+                      [id]: { ...current, status: 'loaded', data },
+                    },
+                    // A spread focused while still loading fills its pane
+                    // here — the record is the payload (#1891).
+                    ...(s.chartFocusContractId() === id
+                      ? { contractData: data, loading: false }
+                      : {}),
+                  });
+                } else {
+                  const error =
+                    item && !item.ok ? item.error : 'no result for spread';
+                  patchState(store, {
+                    plottedContracts: {
+                      ...s.plottedContracts(),
+                      [id]: { ...current, status: 'error', error },
+                    },
+                    ...releaseChip(id),
+                    ...(s.chartFocusContractId() === id ? { loading: false, error } : {}),
+                  });
+                }
+              }
+              tick();
+            }
+          } catch (err) {
+            const error = (err as Error)?.message ?? 'Failed to load spreads';
+            for (const { id } of chunk) {
+              const current = s.plottedContracts()[id];
+              if (current?.status === 'loading') {
+                patchState(store, {
+                  plottedContracts: {
+                    ...s.plottedContracts(),
+                    [id]: { ...current, status: 'error', error },
+                  },
+                  ...releaseChip(id),
+                  ...(s.chartFocusContractId() === id ? { loading: false, error } : {}),
+                });
+              }
+              tick();
+            }
+          }
+        }
       },
 
       removePlotted(contractId: string): void {
@@ -400,8 +537,22 @@ export function withPlottedContracts() {
       /** Single-contract drill-down — pushes the contract through the existing
        *  loadContract path so the lower panes get full data. The focus flag
        *  (set inside loadContract) tells the page to render the focused
-       *  contract instead of the set. */
+       *  contract instead of the set. Spread records can't round-trip the
+       *  OCC-id path — the stored batch data IS the payload (#1891). */
       focusPlotted(contractId: string): void {
+        const record = s.plottedContracts()[contractId];
+        if (record && isSpreadMeta(record.parsed)) {
+          // Orphan any in-flight contract load so a late response can't
+          // overwrite the focused spread's pane.
+          s.orphanContractLoad();
+          patchState(store, {
+            chartFocusContractId: contractId,
+            contractData: record.data,
+            loading: record.status === 'loading',
+            error: record.error,
+          });
+          return;
+        }
         s.loadContract(contractId, s.contractLength());
       },
 
