@@ -8,7 +8,7 @@
 
 import type { CollectionReference, Firestore } from 'firebase-admin/firestore';
 import { db } from '../../firebase-admin-init';
-import { ST_STRATEGY_INSTANCES_ROOT } from '../../common/st-collections';
+import { ST_STRATEGY_INSTANCES_ROOT, stStrategyInstanceDocPath } from '../../common/st-collections';
 import type { StMode } from '@st/types';
 import { ST_MODES } from '@st/types';
 import type { StStrategyInstance } from '@st/strategy-instances';
@@ -241,7 +241,7 @@ function instancesCollection(firestoreDb: Firestore = db): CollectionReference {
 
 /** Document ref for `st-strategy-instances/{instanceId}` (#1006). */
 export function strategyInstanceRef(instanceId: string, firestoreDb: Firestore = db) {
-  return instancesCollection(firestoreDb).doc(instanceId);
+  return firestoreDb.doc(stStrategyInstanceDocPath(instanceId));
 }
 
 /**

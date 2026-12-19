@@ -30,6 +30,7 @@ import {
   ST_SIGNALS_ROOT,
   ST_SYMBOLS_ROOT,
   ST_SYMBOL_LISTS_ROOT,
+  stSymbolListDocPath,
   type AutoPaperConfig,
 } from '../../common/st-collections';
 import { getMarketDatePT, isValidMarketDate } from '../../common/pt-date-utils';
@@ -643,8 +644,7 @@ export function defaultAutoPaperIngestFillDeps(
     listMembers: async (listKey, ownerUid) => {
       if (ownerUid) {
         const doc = await db
-          .collection(ST_SYMBOL_LISTS_ROOT)
-          .doc(`${ownerUid}_${listKey}`)
+          .doc(stSymbolListDocPath(ownerUid, listKey))
           .get();
         return ((doc.data()?.symbols ?? []) as string[]);
       }

@@ -22,7 +22,7 @@ import {
 } from '@paper-trading/analysis';
 import { serializeDataset } from '@paper-trading/analysis-csv';
 import {
-  analysisDatasetsPath,
+  analysisDatasetDocPath,
   analysisDatasetGcsPath,
 } from '@paper-trading/ids';
 import { createArtifactWriter, type ArtifactWriter } from '../../screenshot-capture/storage-writer';
@@ -61,8 +61,7 @@ export async function writeDatasetChunks(
     const batch = db.batch();
     for (let j = i; j < Math.min(i + 450, chunks.length); j++) {
       const ref = db
-        .collection(analysisDatasetsPath())
-        .doc(datasetId)
+        .doc(analysisDatasetDocPath(datasetId))
         .collection('chunks')
         .doc(String(j).padStart(4, '0'));
       batch.set(ref, { i: j, data: chunks[j] });
@@ -76,7 +75,7 @@ export function datasetWriterDeps(db: Firestore, bucket: Bucket): DatasetWriterD
     writeObject: createArtifactWriter(bucket),
     writeChunks: (datasetId, csv) => writeDatasetChunks(db, datasetId, csv),
     updateIndex: (datasetId, fields) =>
-      db.collection(analysisDatasetsPath()).doc(datasetId).set(fields, { merge: true }).then(() => {}),
+      db.doc(analysisDatasetDocPath(datasetId)).set(fields, { merge: true }).then(() => {}),
     now: () => new Date(),
   };
 }

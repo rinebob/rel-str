@@ -24,7 +24,7 @@
  */
 import { logger as defaultLogger } from 'firebase-functions/v2';
 import { db as defaultDb } from '../firebase-admin-init';
-import { ST_POSITION_GROUPS_ROOT } from '../common/st-collections';
+import { stPositionGroupDocPath } from '../common/st-collections';
 import { isAlreadyExists, unionIds } from '../common/firestore-utils';
 import { stPositionGroupId } from '@st/ids';
 import type {
@@ -103,7 +103,7 @@ export class StPositionGroupWriter {
         });
         return null;
       }
-      const ref = this.db.collection(ST_POSITION_GROUPS_ROOT).doc(id);
+      const ref = this.db.doc(stPositionGroupDocPath(id));
       const doc = buildGroupDoc(id, input);
       try {
         await ref.create(doc);
@@ -143,7 +143,7 @@ export class StPositionGroupWriter {
    */
   async ensure(group: StPositionGroup): Promise<string | null> {
     try {
-      await this.db.collection(ST_POSITION_GROUPS_ROOT).doc(group.id).create(group);
+      await this.db.doc(stPositionGroupDocPath(group.id)).create(group);
       return group.id;
     } catch (err) {
       if (isAlreadyExists(err)) return group.id;
@@ -156,7 +156,7 @@ export class StPositionGroupWriter {
    *  the rest of the writer surface). */
   async get(groupId: string): Promise<StPositionGroup | null> {
     try {
-      const snap = await this.db.collection(ST_POSITION_GROUPS_ROOT).doc(groupId).get();
+      const snap = await this.db.doc(stPositionGroupDocPath(groupId)).get();
       return snap.exists ? (snap.data() as StPositionGroup) : null;
     } catch (err) {
       this.log.warn('st-position-group get failed', { groupId, error: String(err) });
@@ -177,7 +177,7 @@ export class StPositionGroupWriter {
     members: { ticketIds?: string[]; tradeIds?: string[]; brokerOrderIds?: string[] },
     now: string,
   ): Promise<boolean> {
-    const ref = this.db.collection(ST_POSITION_GROUPS_ROOT).doc(groupId);
+    const ref = this.db.doc(stPositionGroupDocPath(groupId));
     try {
       const applied = await this.db.runTransaction(async (txn: FirebaseFirestore.Transaction) => {
         const snap = await txn.get(ref);

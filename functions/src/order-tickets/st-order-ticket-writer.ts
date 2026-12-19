@@ -26,7 +26,7 @@
  */
 import { logger as defaultLogger } from 'firebase-functions/v2';
 import { db as defaultDb } from '../firebase-admin-init';
-import { ST_ORDER_TICKETS_ROOT } from '../common/st-collections';
+import { ST_ORDER_TICKETS_ROOT, stOrderTicketDocPath } from '../common/st-collections';
 import { isAlreadyExists } from '../common/firestore-utils';
 import { assertProdWritesAllowed } from '../common/prod-write-guard';
 import { stTicketId } from '@st/ids';
@@ -159,7 +159,7 @@ export class StOrderTicketWriter {
     }
 
     try {
-      const ref = this.db.collection(ST_ORDER_TICKETS_ROOT).doc(id);
+      const ref = this.db.doc(stOrderTicketDocPath(id));
       const doc: StOrderTicket = {
         id,
         origin: input.origin,
@@ -199,7 +199,7 @@ export class StOrderTicketWriter {
     fields: Record<string, unknown>,
     now: string,
   ): Promise<StTicketTransitionResult> {
-    const ref = this.db.collection(ST_ORDER_TICKETS_ROOT).doc(ticketId);
+    const ref = this.db.doc(stOrderTicketDocPath(ticketId));
     try {
       const result = await this.db.runTransaction(async (txn: FirebaseFirestore.Transaction) => {
         const snap = await txn.get(ref);
@@ -317,7 +317,7 @@ export class StOrderTicketWriter {
   /** Read a ticket doc — null when missing or unreadable (fail-soft). */
   async get(ticketId: string): Promise<StOrderTicket | null> {
     try {
-      const snap = await this.db.collection(ST_ORDER_TICKETS_ROOT).doc(ticketId).get();
+      const snap = await this.db.doc(stOrderTicketDocPath(ticketId)).get();
       return snap.exists ? (snap.data() as StOrderTicket) : null;
     } catch (err) {
       this.log.warn('st-order-ticket get failed', { ticketId, error: String(err) });
@@ -367,8 +367,7 @@ export class StOrderTicketWriter {
       // update() not set(merge): a missing doc must fail — merge would
       // mint a stateless {lastError,updatedAt} zombie.
       await this.db
-        .collection(ST_ORDER_TICKETS_ROOT)
-        .doc(ticketId)
+        .doc(stOrderTicketDocPath(ticketId))
         .update({ lastError: error, updatedAt: now });
     } catch (err) {
       this.log.warn('st-order-ticket noteError failed', {

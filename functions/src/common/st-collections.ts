@@ -49,6 +49,10 @@ export {
   ST_SCANNER_PROPOSALS_ANCHOR,
   stScannerProposalsPath,
   stScannerProposalDocPath,
+  stOrderTicketDocPath,
+  stStrategyInstanceDocPath,
+  stPositionGroupDocPath,
+  stSymbolListDocPath,
 } from '@st/collections';
 export type {
   StPaperTradingPathKind,

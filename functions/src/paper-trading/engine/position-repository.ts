@@ -82,7 +82,7 @@ function tradeRef(tradeId: string) {
 async function readTrade(tradeId: string): Promise<PaperTrade | null> {
   const snap = await tradeRef(tradeId).get();
   if (!snap.exists) return null;
-  const doc = { id: snap.id, ...(snap.data() as object) } as PaperTrade;
+  const doc = { ...(snap.data() as object), id: snap.id } as PaperTrade;
   return doc.kind === PaperTradingKind.TRADE ? doc : null;
 }
 
@@ -95,7 +95,7 @@ async function queryTrades(
   }
   const snap = await q.get();
   return snap.docs.map(
-    (doc) => ({ id: doc.id, ...(doc.data() as object) }) as PaperTrade,
+    (doc) => ({ ...(doc.data() as object), id: doc.id }) as PaperTrade,
   );
 }
 

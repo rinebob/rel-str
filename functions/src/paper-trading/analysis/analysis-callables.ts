@@ -35,7 +35,7 @@ import {
   type GenerateTradeDatasetResponse,
 } from '@paper-trading/analysis';
 import {
-  analysisDatasetsPath,
+  analysisDatasetDocPath,
   analysisDatasetGcsPath,
 } from '@paper-trading/ids';
 import { db } from '../../firebase-admin-init';
@@ -200,9 +200,9 @@ export async function handleGenerateTradeDataset(
 function prodDeps(): GenerateDatasetDeps {
   return {
     createIndexDoc: (id, doc) =>
-      db.collection(analysisDatasetsPath()).doc(id).set(doc).then(() => {}),
+      db.doc(analysisDatasetDocPath(id)).set(doc).then(() => {}),
     updateIndexDoc: (id, fields) =>
-      db.collection(analysisDatasetsPath()).doc(id).set(fields, { merge: true }).then(() => {}),
+      db.doc(analysisDatasetDocPath(id)).set(fields, { merge: true }).then(() => {}),
     enqueueTask: (payload) =>
       getFunctions().taskQueue('analysisDatasetTask').enqueue(payload).then(() => {}),
     now: () => new Date(),
@@ -280,8 +280,7 @@ function fetchDeps(): FetchDatasetDeps {
   return {
     readIndexDoc: (id) =>
       db
-        .collection(analysisDatasetsPath())
-        .doc(id)
+        .doc(analysisDatasetDocPath(id))
         .get()
         .then((s) => (s.exists ? (s.data() as AnalysisDatasetDoc) : null)),
     readObject: (gcsPath) =>

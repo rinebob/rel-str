@@ -34,7 +34,6 @@ import {
   CAPTURED_EVENTS_FIELD,
   CaptureEvent,
   PositionType,
-  ST_SCREENSHOTS_COLLECTION,
   type CapturedEventEntry,
   type CaptureChartResult,
   type CaptureChartSpec,
@@ -43,7 +42,7 @@ import {
   type ScreenshotIndexEntry,
 } from '@screenshot-capture/contracts';
 import { buildScreenshotIndexDocId } from '@screenshot-capture/utils';
-import { mergeCapturedEventMaps } from './tracking';
+import { mergeCapturedEventMaps, screenshotIndexDocPath } from './tracking';
 import { ST_ORDER_TICKETS_ROOT } from '../common/st-collections';
 import { assembleChartModels } from './chart-data-loader';
 import { executeCaptureChart, type CaptureChartSnapshotDeps } from './capture-chart';
@@ -314,7 +313,7 @@ export function createLifecycleCaptureDeps(db = getFirestore()): LifecycleCaptur
             );
           },
           writeIndex: (docId, entry) => {
-            t.set(db.collection(ST_SCREENSHOTS_COLLECTION).doc(docId), entry);
+            t.set(db.doc(screenshotIndexDocPath(docId)), entry);
           },
         }),
       ),

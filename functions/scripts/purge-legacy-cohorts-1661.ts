@@ -39,6 +39,7 @@
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../src/firebase-admin-init';
 import { cohortIdToGroupId } from '../../shared/paper-trading-ids';
+import { assertStDocId } from '../../shared/st-collections';
 
 const LEGACY_ROOT = 'paper-trading';
 const COHORTS = `${LEGACY_ROOT}/cohorts/items`;
@@ -152,7 +153,8 @@ async function main() {
   // ── 4a-ii. heal stamped-but-unlisted members into their groups ────────
   let healed = 0;
   for (const d of unlisted) {
-    const gid = cohortIdToGroupId(d.data().cohortId as string)!;
+    const gid = cohortIdToGroupId(d.data().cohortId as string);
+    assertStDocId(gid);
     batch.update(db.doc(`${GROUPS}/${gid}`), {
       memberTradeIds: FieldValue.arrayUnion(d.id),
     });

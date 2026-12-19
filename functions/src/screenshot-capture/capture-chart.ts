@@ -41,8 +41,8 @@ import {
   buildScreenshotStoragePath,
   symbolPathSegment,
 } from '@screenshot-capture/utils';
-import { ST_SCREENSHOTS_COLLECTION } from '@screenshot-capture/contracts';
 import type { ScreenshotIndexEntry } from '@screenshot-capture/contracts';
+import { screenshotIndexDocPath } from './tracking';
 import { ST_ALLOWED_ORIGINS } from '../st-cloud-function/cors';
 import {
   InsufficientBarsError,
@@ -321,7 +321,7 @@ export const captureChartSnapshot = onCall<unknown, Promise<CaptureChartResult>>
       rasterizeSvgToPng,
       writeArtifact: createArtifactWriter(getStorage().bucket()),
       writeIndexDoc: (docId, entry) =>
-        getFirestore().collection(ST_SCREENSHOTS_COLLECTION).doc(docId).set(entry),
+        getFirestore().doc(screenshotIndexDocPath(docId)).set(entry),
       now: () => new Date(),
     }),
 );

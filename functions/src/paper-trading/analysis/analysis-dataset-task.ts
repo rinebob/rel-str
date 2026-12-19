@@ -12,13 +12,13 @@ import { onTaskDispatched } from 'firebase-functions/v2/tasks';
 import { logger } from 'firebase-functions/v2';
 
 import type { AnalysisDatasetTaskPayload } from '@paper-trading/analysis';
-import { analysisDatasetsPath } from '@paper-trading/ids';
+import { analysisDatasetDocPath } from '@paper-trading/ids';
 import { db } from '../../firebase-admin-init';
 import { liveSnapshotDeps, runLiveSnapshot } from './live-snapshot';
 import { replayDeps, runReplay } from './replay';
 
 async function failIndex(datasetId: string, error: string): Promise<void> {
-  await db.collection(analysisDatasetsPath()).doc(datasetId).set(
+  await db.doc(analysisDatasetDocPath(datasetId)).set(
     { status: 'failed', error, generatedAt: new Date().toISOString() },
     { merge: true },
   );

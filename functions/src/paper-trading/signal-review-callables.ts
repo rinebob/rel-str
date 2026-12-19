@@ -23,7 +23,7 @@ import {
   AUTO_PAPER_CONFIG_DOC,
   SIGNAL_REVIEW_CONFIG_DOC,
   ST_SYMBOLS_ROOT,
-  ST_SYMBOL_LISTS_ROOT,
+  stSymbolListDocPath,
   StPaperTradingKind,
   stConfigDocPath,
   stPaperTradingDocPath,
@@ -287,8 +287,7 @@ export function signalReviewProdDeps(): SignalReviewDeps {
       listTrades(db, { symbol, source: PaperTradeSource.SIGNAL }),
     listMembers: async (listKey, ownerUid) => {
       const doc = await db
-        .collection(ST_SYMBOL_LISTS_ROOT)
-        .doc(`${ownerUid}_${listKey}`)
+        .doc(stSymbolListDocPath(ownerUid, listKey))
         .get();
       return (doc.data()?.symbols ?? []) as string[];
     },

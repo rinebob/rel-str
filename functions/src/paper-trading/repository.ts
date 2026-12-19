@@ -43,7 +43,7 @@ import {
 } from './engine/strategy-instance-repository';
 import type { StStrategyInstance } from '@st/strategy-instances';
 import { stTicketId } from '@st/ids';
-import { ST_ORDER_TICKETS_ROOT } from '../common/st-collections';
+import { stOrderTicketDocPath } from '../common/st-collections';
 import { createLogger } from './engine/logging';
 import type { RawQuote } from './engine/types';
 
@@ -59,7 +59,7 @@ async function getItem<T extends PaperTradingDoc>(
 ): Promise<T | null> {
   const snap = await paperDocRef(db, kind, id).get();
   if (!snap.exists) return null;
-  const doc = { id: snap.id, ...(snap.data() as object) } as PaperTradingDoc;
+  const doc = { ...(snap.data() as object), id: snap.id } as PaperTradingDoc;
   return guard(doc) ? doc : null;
 }
 
@@ -79,7 +79,7 @@ async function listItems<T extends PaperTradingDoc>(
 ): Promise<T[]> {
   const snap = await paperItemsRef(db, kind).get();
   return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as object) }) as PaperTradingDoc)
+    .map((d) => ({ ...(d.data() as object), id: d.id }) as PaperTradingDoc)
     .filter((d): d is T => guard(d));
 }
 
@@ -124,7 +124,7 @@ export async function listTrades(
   if (filters.ticketId) eq('ticket.ticketId', filters.ticketId);
   const snap = await query.get();
   return snap.docs
-    .map((d) => ({ id: d.id, ...(d.data() as object) }) as PaperTradingDoc)
+    .map((d) => ({ ...(d.data() as object), id: d.id }) as PaperTradingDoc)
     .filter(isPaperTrade);
 }
 
@@ -349,7 +349,7 @@ export async function markSignalTrade(
     if (!snap.exists) {
       throw new Error(`paper trade ${tradeId} not found`);
     }
-    const trade = { id: snap.id, ...(snap.data() as object) } as PaperTrade;
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     if (trade.status !== PaperTradeStatus.OPEN) {
       return false;
     }
@@ -438,7 +438,7 @@ export async function deleteTradeCascade(
   const outcome = await db.runTransaction(async (txn) => {
     const snap = await txn.get(ref);
     if (!snap.exists) return 'notFound';
-    const trade = { id: snap.id, ...(snap.data() as object) } as PaperTrade;
+    const trade = { ...(snap.data() as object), id: snap.id } as PaperTrade;
     if (trade.source !== PaperTradeSource.SIGNAL) return 'non-signal';
     if (trade.cohortId || trade.positionGroupId || trade.ticket) {
       return 'accept-flow';
@@ -471,7 +471,7 @@ export async function deleteTradeCascade(
     const batch = db.batch();
     for (const d of rqSnap.docs) batch.delete(d.ref);
     batch.delete(
-      db.collection(ST_ORDER_TICKETS_ROOT).doc(stTicketId('paper', tradeId)),
+      db.doc(stOrderTicketDocPath(stTicketId('paper', tradeId))),
     );
     await batch.commit();
   } catch (err) {
@@ -530,7 +530,7 @@ export function ledgerDeps(db: Firestore): LedgerDeps {
         ): Promise<T | null> => {
           const snap = await txn.get(paperDocRef(db, kind, id));
           if (!snap.exists) return null;
-          const doc = { id: snap.id, ...(snap.data() as object) } as PaperTradingDoc;
+          const doc = { ...(snap.data() as object), id: snap.id } as PaperTradingDoc;
           return guard(doc) ? doc : null;
         };
 

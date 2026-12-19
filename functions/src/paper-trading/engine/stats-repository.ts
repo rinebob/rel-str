@@ -65,7 +65,7 @@ function legacyToPaperStats(stats: StrategyStats, now: string): Omit<PaperStats,
 async function readStatsDoc(scope: string): Promise<PaperStats | null> {
   const snap = await statsDocRef(scope).get();
   if (!snap.exists) return null;
-  return { id: snap.id, ...(snap.data() as object) } as PaperStats;
+  return { ...(snap.data() as object), id: snap.id } as PaperStats;
 }
 
 // ── Recompute ─────────────────────────────────────────────────────────────────

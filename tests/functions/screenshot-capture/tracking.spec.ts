@@ -61,6 +61,12 @@ describe('carrier builders', () => {
     });
   });
 
+  it('orderTicketDocPath refuses unusable ticket ids — the writeCarrierEvent path can never mint st-order-tickets/undefined (#1975)', () => {
+    for (const bad of [undefined, '', '   ', 'undefined', 'null', 'a/b'] as const) {
+      expect(() => orderTicketDocPath(bad as string)).toThrow(/unusable doc id/);
+    }
+  });
+
   it('enginePositionCarrier passes the caller doc path through', () => {
     expect(enginePositionCarrier('paper-trading/positions/items/p1')).toEqual({
       kind: 'engine-position',

@@ -29,7 +29,7 @@ import {
   type LifecycleCarrier,
   type OrderTicketTrackingFields,
 } from '@screenshot-capture/contracts';
-import { ST_ORDER_TICKETS_ROOT } from '../common/st-collections';
+import { assertStDocId, stOrderTicketDocPath } from '../common/st-collections';
 
 export { CAPTURED_EVENTS_FIELD };
 
@@ -47,9 +47,10 @@ export interface TrackingDb {
 // ── Carrier builders ────────────────────────────────────────────────────────
 
 /** Canonical ticket doc path — `ticketId` is the `{liv|pap}_` ticket id
- *  post-#1003 (the carrier IS the ledger home). */
+ *  post-#1003 (the carrier IS the ledger home). Delegates to the guarded
+ *  shared builder (#1975). */
 export function orderTicketDocPath(ticketId: string): string {
-  return `${ST_ORDER_TICKETS_ROOT}/${ticketId}`;
+  return stOrderTicketDocPath(ticketId);
 }
 
 /** Carrier for detector-driven live captures — the ticket doc IS the
@@ -67,6 +68,7 @@ export function enginePositionCarrier(docPath: string): LifecycleCarrier {
 /** Full doc path for a `st-screenshots` index entry (pair with
  *  `buildScreenshotIndexDocId` from `@screenshot-capture/utils`). */
 export function screenshotIndexDocPath(docId: string): string {
+  assertStDocId(docId);
   return `${ST_SCREENSHOTS_COLLECTION}/${docId}`;
 }
 
