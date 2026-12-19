@@ -264,6 +264,8 @@ export type ContractListRowV1 = ContractListPickRowV1 | ContractListNoSelectionR
  *  verbatim plus the coordinate the leg resolved under and its side. */
 export interface PositionOptionLeg extends PickDocDay {
   kind: 'option';
+  /** Discriminator vs `MintedOptionLeg` — never present on pick-doc legs. */
+  minted?: never;
   side: TradeSide;
   coordinate: PickDocCoordinate;
 }
@@ -276,7 +278,39 @@ export interface PositionStockLeg {
   underlyingClose: number;
 }
 
-export type PositionLeg = PositionOptionLeg | PositionStockLeg;
+/** A strategy-instance position leg — ledger-minted, snapshot-free
+ *  (Thread #1963). `kind: 'option'` keeps every emit reader working
+ *  unchanged (`positionLegsToSpread`, `legsSignature`, `singleOptionLeg`
+ *  read only `kind/contractId/side/strike/expiration`); `minted`
+ *  discriminates it from `PositionOptionLeg` at display sites that need
+ *  pick-day snapshot fields — never fabricate those. `optionType` is
+ *  carried verbatim (the OCC contractId already encodes it — kept so
+ *  callers don't re-parse). */
+export interface MintedOptionLeg {
+  kind: 'option';
+  minted: true;
+  /** OCC contract id — the position leg's `contractID` normalized. */
+  contractId: string;
+  optionType: OptionType;
+  side: TradeSide;
+  strike: number;
+  /** ISO date. */
+  expiration: string;
+  openDate: string;
+  closeDate?: string;
+  quantity?: number;
+  premium?: number;
+  outcome?: string;
+}
+
+export type PositionLeg = PositionOptionLeg | PositionStockLeg | MintedOptionLeg;
+
+/** Narrow a position leg to the ledger-minted variant — the leg carries
+ *  no `PickDocDay` snapshot fields. Display sites that render Greeks /
+ *  quotes / pick-grid provenance must branch on this first. */
+export function isMintedOptionLeg(l: PositionLeg): l is MintedOptionLeg {
+  return l.kind === 'option' && 'minted' in l && l.minted === true;
+}
 
 /** Which leg failed to resolve for a no-selection day, and why. */
 export interface PositionLegMiss {

@@ -12,6 +12,7 @@
 import { TradeSide } from '@common';
 import { OptionType, parseOccContractId } from './options-common';
 import type {
+  MintedOptionLeg,
   PositionLeg,
   PositionOptionLeg,
 } from './options-replay-contracts';
@@ -100,7 +101,12 @@ export function positionLegsToSpread(
   symbol: string,
   dates?: SpreadDefinitionDates,
 ): PositionLegsToSpreadResult {
-  const optionLegs = legs.filter((l): l is PositionOptionLeg => l.kind === 'option');
+  // Admits both option-leg union members — minted legs carry the same
+  // contractId/side/strike/expiration fields this reads; PickDocDay fields
+  // must never be read here (they don't exist on MintedOptionLeg).
+  const optionLegs = legs.filter(
+    (l): l is PositionOptionLeg | MintedOptionLeg => l.kind === 'option',
+  );
   if (optionLegs.length === 0) return { reject: 'no-option-legs' };
   if (optionLegs.length !== legs.length) return { reject: 'contains-stock-leg' };
 

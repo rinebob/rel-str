@@ -2,6 +2,7 @@
  * @topic #1238 — Options Backtest, Thread #1240 (Selection Replay)
  * @task #1275 — SHARED: Replay contracts
  * @task #1493 — SHARED: Position-row v2 schema + v1 narrowing shim
+ * @task #2044 — SHARED: minted-position leg type (strategy-instance rows)
  *
  * Fixture-shape tests for the selection-replay shared contracts: pick-doc
  * wire types (SA-served shape), contract-list row union, run/list doc
@@ -17,6 +18,7 @@ import {
   ContractListPositionRow,
   ContractListRow,
   ContractListRowV1,
+  isMintedOptionLeg,
   isPickDocPick,
   legToPickDocCoordinate,
   positionRepeatsPrevious,
@@ -39,6 +41,8 @@ import {
   PickDocument,
   PickDocMeta,
   PickDocMiss,
+  MintedOptionLeg,
+  PositionLeg,
   PositionOptionLeg,
   PositionStockLeg,
   ReplayTemplate,
@@ -852,6 +856,96 @@ describe('options-replay-contracts', () => {
       const flipped: PositionStockLeg = { ...stock, side: TradeSide.SHORT };
       expect(positionRepeatsPrevious([stock], [{ ...stock, underlyingClose: 610.0 }])).toBe(true);
       expect(positionRepeatsPrevious([stock], [flipped])).toBe(false);
+    });
+  });
+
+  describe('MintedOptionLeg — strategy-instance position legs (task #2044)', () => {
+    const minted: MintedOptionLeg = {
+      kind: 'option',
+      minted: true,
+      contractId: 'QQQ261016C00710000',
+      optionType: OptionType.CALL,
+      side: TradeSide.LONG,
+      strike: 710,
+      expiration: '2026-10-16',
+      openDate: '2026-03-24',
+    };
+    const pickLeg: PositionOptionLeg = {
+      kind: 'option',
+      side: TradeSide.SHORT,
+      coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
+      underlyingClose: 603.21,
+      contractId: 'QQQ260130P00578000',
+      expiration: '2026-01-30',
+      dte: 45,
+      strike: 578,
+      delta: -0.148,
+      iv: 0.213,
+      mark: 3.01,
+      bid: 2.98,
+      ask: 3.05,
+      volume: 412,
+      openInterest: 5331,
+    };
+    const stock: PositionStockLeg = { kind: 'stock', side: TradeSide.LONG, underlyingClose: 603.21 };
+
+    it('is a PositionLeg member carrying only ledger fields — no entry-day snapshot', () => {
+      const leg: PositionLeg = minted;
+      expect(leg.kind).toBe('option');
+      expect(minted.contractId).toBe('QQQ261016C00710000');
+      // @ts-expect-error — minted legs never stored Greeks/quotes
+      void minted.delta;
+      // @ts-expect-error — no pick-grid provenance on a ledger-minted leg
+      void minted.coordinate;
+      // @ts-expect-error — no underlying close snapshot either
+      void minted.underlyingClose;
+    });
+
+    it('carries the ledger lifecycle fields — open/close dates, qty, premium, outcome', () => {
+      const closed: MintedOptionLeg = {
+        ...minted,
+        closeDate: '2026-08-03',
+        quantity: 2,
+        premium: 1.84,
+        outcome: 'EXPIRED_WORTHLESS',
+      };
+      expect(closed.closeDate).toBe('2026-08-03');
+      expect(closed.outcome).toBe('EXPIRED_WORTHLESS');
+    });
+
+    it('isMintedOptionLeg discriminates minted legs from pick-doc and stock legs', () => {
+      const legs: PositionLeg[] = [minted, pickLeg, stock];
+      expect(legs.filter(isMintedOptionLeg)).toHaveLength(1);
+      expect(isMintedOptionLeg(pickLeg)).toBe(false);
+      expect(isMintedOptionLeg(stock)).toBe(false);
+      const narrowed = legs.find(isMintedOptionLeg);
+      if (!narrowed) throw new Error('expected a minted leg');
+      expect(narrowed.openDate).toBe('2026-03-24');
+    });
+
+    it('a pick-doc leg cannot masquerade as minted — minted?: never on PositionOptionLeg', () => {
+      const leg: PositionOptionLeg = {
+        ...pickLeg,
+        // @ts-expect-error — the discriminator is exclusive to MintedOptionLeg
+        minted: true,
+      };
+      void leg;
+    });
+
+    it('position rows accept minted legs — ContractListPositionRow widened by the union', () => {
+      const row: ContractListPositionRow = {
+        kind: 'position',
+        entryDate: '2026-03-24',
+        legs: [minted],
+        repeatsPrevious: false,
+      };
+      expect(row.legs[0].kind).toBe('option');
+    });
+
+    it('positionRepeatsPrevious compares minted legs on contractId like pick-doc legs', () => {
+      const other: MintedOptionLeg = { ...minted, contractId: 'QQQ261016C00720000', strike: 720 };
+      expect(positionRepeatsPrevious([minted], [{ ...minted, premium: 2.1 }])).toBe(true);
+      expect(positionRepeatsPrevious([minted], [other])).toBe(false);
     });
   });
 });

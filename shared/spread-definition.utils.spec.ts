@@ -10,6 +10,7 @@
 import { TradeSide } from './common';
 import { OptionType } from './options-common';
 import type {
+  MintedOptionLeg,
   PositionLeg,
   PositionOptionLeg,
   PositionStockLeg,
@@ -66,6 +67,26 @@ const stockLeg = (): PositionStockLeg => ({
   kind: 'stock',
   side: TradeSide.LONG,
   underlyingClose: 600,
+});
+
+/** Minted (ledger) option leg — snapshot-free strategy-instance shape
+ *  (task #2044). `optionType` is carried verbatim; emit helpers read only
+ *  the fields every option leg shares. */
+const mintedLeg = (
+  contractId: string,
+  side: TradeSide,
+  strike: number,
+  type: OptionType,
+  expiration = EXP,
+): MintedOptionLeg => ({
+  kind: 'option',
+  minted: true,
+  contractId,
+  optionType: type,
+  side,
+  strike,
+  expiration,
+  openDate: '2026-03-24',
 });
 
 describe('classifySpreadType — SA validation truth table', () => {
@@ -227,6 +248,68 @@ describe('positionLegsToSpread', () => {
     expect('definition' in r && r.definition.entryDate).toBe('2026-06-01');
     expect('definition' in r && r.definition.startDate).toBe('2026-06-01');
     expect('definition' in r && r.definition.endDate).toBe('2026-10-16');
+  });
+});
+
+describe('positionLegsToSpread — minted option legs (task #2044)', () => {
+  it('classifies a minted vertical identically to the equivalent pick-doc legs', () => {
+    const minted: PositionLeg[] = [
+      mintedLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL),
+      mintedLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL),
+    ];
+    const pickDoc: PositionLeg[] = [
+      posLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL),
+      posLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL),
+    ];
+    expect(positionLegsToSpread(minted, 'QQQ')).toEqual(positionLegsToSpread(pickDoc, 'QQQ'));
+    const r = positionLegsToSpread(minted, 'QQQ');
+    expect('definition' in r && r.definition.spreadType).toBe(SpreadType.VERTICAL);
+  });
+
+  it('a single minted leg rejects non-classifiable — same as a pick-doc leg', () => {
+    const r = positionLegsToSpread(
+      [mintedLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL)],
+      'QQQ',
+    );
+    expect(r).toEqual({ reject: 'non-classifiable' });
+  });
+
+  it('rejects a minted leg whose contractId does not parse', () => {
+    const legs: PositionLeg[] = [
+      mintedLeg('NOT-A-REAL-OCC-ID', TradeSide.LONG, 710, OptionType.CALL),
+      mintedLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL),
+    ];
+    expect(positionLegsToSpread(legs, 'QQQ')).toEqual({ reject: 'non-classifiable' });
+  });
+
+  it('mixed minted + pick-doc option legs classify — the emit filter admits both', () => {
+    const legs: PositionLeg[] = [
+      mintedLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL),
+      posLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL),
+    ];
+    const r = positionLegsToSpread(legs, 'QQQ');
+    expect('definition' in r && r.definition.legs).toEqual([
+      { optionType: OptionType.CALL, strike: 710, expiration: EXP, direction: 'long' },
+      { optionType: OptionType.CALL, strike: 720, expiration: EXP, direction: 'short' },
+    ]);
+  });
+
+  it('quantity>1 on a minted leg does not break classification — emission is per-unit', () => {
+    const legs: PositionLeg[] = [
+      mintedLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL),
+      { ...mintedLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL), quantity: 3 },
+    ];
+    const r = positionLegsToSpread(legs, 'QQQ');
+    expect('definition' in r && r.definition.spreadType).toBe(SpreadType.VERTICAL);
+  });
+
+  it('dates propagate onto minted-leg definitions — openDate anchors the series', () => {
+    const legs: PositionLeg[] = [
+      mintedLeg('QQQ261016C00710000', TradeSide.LONG, 710, OptionType.CALL),
+      mintedLeg('QQQ261016C00720000', TradeSide.SHORT, 720, OptionType.CALL),
+    ];
+    const r = positionLegsToSpread(legs, 'QQQ', { entryDate: '2026-03-24', startDate: '2026-03-24' });
+    expect('definition' in r && r.definition.startDate).toBe('2026-03-24');
   });
 });
 
