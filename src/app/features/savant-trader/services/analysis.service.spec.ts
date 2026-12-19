@@ -16,11 +16,13 @@ const mockStorageRef = jest.fn((...args: unknown[]) => ({ path: args[1] }));
 jest.mock('@angular/fire/firestore', () => ({
   Firestore: class {},
   collection: jest.fn((_fs: unknown, path: string) => ({ path })),
-  // doc(collectionRef) mints an auto-id ref; doc(fs, path, id) addresses.
+  // doc(collectionRef) mints an auto-id ref; doc(fs, path[, id]) addresses —
+  // #1975 routed id sites through the guarded full-path builders, so the
+  // third segment is now absent (id baked into `b`).
   doc: jest.fn((a: unknown, b?: string, c?: string) =>
     b === undefined
       ? { path: `${(a as { path: string }).path}/auto-id`, id: 'auto-id' }
-      : { path: `${b}/${c}` }),
+      : { path: c === undefined ? `${b}` : `${b}/${c}` }),
   getDocs: jest.fn(),
   query: jest.fn((...args: unknown[]) => ({ args })),
   orderBy: jest.fn((field: string, dir: string) => ({ field, dir })),

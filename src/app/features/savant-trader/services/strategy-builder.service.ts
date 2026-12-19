@@ -16,7 +16,7 @@ import {
 } from '@angular/fire/firestore';
 import { Observable, throwError, map } from 'rxjs';
 
-import { ST_STRATEGY_INSTANCES_ROOT } from '@st/collections';
+import { ST_STRATEGY_INSTANCES_ROOT, stStrategyInstanceDocPath } from '@st/collections';
 import type { StStrategyInstance } from '@st/strategy-instances';
 import { LifecycleState } from '@options-strategy-engine/contracts';
 import { buildAccountId } from '@paper-trading/ids';
@@ -85,7 +85,7 @@ export class StrategyBuilderService {
     const uid = this.requireUserId();
     const now = new Date();
     const id = generateInstanceId(now, config.symbol, config.phases, config.frequency, config.openTimePT);
-    const ref = doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${id}`);
+    const ref = doc(this.firestore, stStrategyInstanceDocPath(id));
 
     const payload: Omit<StStrategyInstance, 'id'> = {
       ...config,
@@ -103,7 +103,7 @@ export class StrategyBuilderService {
   /** Merge partial changes into an existing strategy instance. */
   async updateInstance(id: string, changes: Partial<InstanceInput>): Promise<void> {
     this.requireUserId();
-    const ref = doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${id}`);
+    const ref = doc(this.firestore, stStrategyInstanceDocPath(id));
 
     await updateDoc(ref, {
       ...changes,
@@ -114,7 +114,7 @@ export class StrategyBuilderService {
   /** Soft-delete an instance by marking it STOPPED and recording the deletion time. */
   async deleteInstance(id: string): Promise<void> {
     this.requireUserId();
-    const ref = doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${id}`);
+    const ref = doc(this.firestore, stStrategyInstanceDocPath(id));
 
     await updateDoc(ref, {
       lifecycleState: LifecycleState.STOPPED,
@@ -126,7 +126,7 @@ export class StrategyBuilderService {
   /** Update only the lifecycle state of an instance. */
   async setLifecycleState(id: string, state: LifecycleState): Promise<void> {
     this.requireUserId();
-    const ref = doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${id}`);
+    const ref = doc(this.firestore, stStrategyInstanceDocPath(id));
 
     await updateDoc(ref, {
       lifecycleState: state,

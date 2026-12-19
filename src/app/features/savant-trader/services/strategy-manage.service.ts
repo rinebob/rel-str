@@ -27,7 +27,7 @@ import {
 } from '@angular/fire/firestore';
 import { Observable, throwError, map } from 'rxjs';
 
-import { ST_STRATEGY_INSTANCES_ROOT } from '@st/collections';
+import { ST_STRATEGY_INSTANCES_ROOT, stStrategyInstanceDocPath } from '@st/collections';
 import { buildAccountId } from '@paper-trading/ids';
 import {
   INSTANCE_RUN_STATES,
@@ -101,7 +101,7 @@ export class StrategyManageService {
    *  re-emits automatically — callers don't reload after the write. */
   async setRunState(id: string, runState: InstanceRunState): Promise<void> {
     this.requireUserId();
-    const ref = doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${id}`);
+    const ref = doc(this.firestore, stStrategyInstanceDocPath(id));
     await updateDoc(ref, { runState, updatedAt: new Date().toISOString() });
   }
 
@@ -142,7 +142,7 @@ export class StrategyManageService {
       seen.add(input.id);
       writes.push({
         id: input.id,
-        ref: doc(this.firestore, `${ST_STRATEGY_INSTANCES_ROOT}/${input.id}`),
+        ref: doc(this.firestore, stStrategyInstanceDocPath(input.id)),
         payload: {
           variantRef: input.variantRef,
           variant: input.variant,

@@ -41,7 +41,9 @@ import Papa from 'papaparse';
 import { requireUserId } from './firestore-helpers';
 import { CallableName } from '../../../core/common/constants';
 import {
+  analysisDatasetDocPath,
   analysisDatasetsPath,
+  analysisSliceDocPath,
   analysisSlicesPath,
 } from '@paper-trading/ids';
 import {
@@ -126,7 +128,7 @@ export class AnalysisService {
       take(1),
       switchMap(() =>
         this.inCtx(() =>
-          updateDoc(doc(this.firestore, analysisDatasetsPath(), datasetId), {
+          updateDoc(doc(this.firestore, analysisDatasetDocPath(datasetId)), {
             tags,
             ...(notes !== undefined ? { notes } : {}),
             updatedAt: new Date().toISOString(),
@@ -156,10 +158,10 @@ export class AnalysisService {
             }
           }
           const chunkSnap = await getDocs(
-            collection(doc(this.firestore, analysisDatasetsPath(), dataset.id), 'chunks'),
+            collection(doc(this.firestore, analysisDatasetDocPath(dataset.id)), 'chunks'),
           );
           for (const c of chunkSnap.docs) await deleteDoc(c.ref);
-          await deleteDoc(doc(this.firestore, analysisDatasetsPath(), dataset.id));
+          await deleteDoc(doc(this.firestore, analysisDatasetDocPath(dataset.id)));
         }),
       ),
     );
@@ -224,7 +226,7 @@ export class AnalysisService {
    */
   private async readDatasetCsv(dataset: AnalysisDatasetDoc): Promise<string> {
     const chunksQuery = query(
-      collection(doc(this.firestore, analysisDatasetsPath(), dataset.id), 'chunks'),
+      collection(doc(this.firestore, analysisDatasetDocPath(dataset.id)), 'chunks'),
       orderBy('i', 'asc'),
     );
     const snap = await getDocs(chunksQuery);
@@ -287,7 +289,7 @@ export class AnalysisService {
       take(1),
       switchMap(() =>
         this.inCtx(() =>
-          updateDoc(doc(this.firestore, analysisSlicesPath(), sliceId), {
+          updateDoc(doc(this.firestore, analysisSliceDocPath(sliceId)), {
             ...fields,
             updatedAt: new Date().toISOString(),
           }),
@@ -302,7 +304,7 @@ export class AnalysisService {
       take(1),
       switchMap(() =>
         this.inCtx(() =>
-          deleteDoc(doc(this.firestore, analysisSlicesPath(), sliceId)),
+          deleteDoc(doc(this.firestore, analysisSliceDocPath(sliceId))),
         ),
       ),
     );

@@ -132,7 +132,7 @@ describe('OrderTicketService (#1015 st-order-tickets cutover)', () => {
     await firstValueFrom(service.createTicket(TICKET));
 
     expect(mockDoc).toHaveBeenCalledWith(
-      expect.anything(), ST_ORDER_TICKETS_ROOT, 'liv_AAPL-BUY-261020-TUE-1200PT',
+      expect.anything(), 'st-order-tickets/liv_AAPL-BUY-261020-TUE-1200PT',
     );
     const payload = batch.set.mock.calls[0][1] as Record<string, unknown>;
     expect(payload).toEqual(expect.objectContaining({
@@ -212,7 +212,7 @@ describe('OrderTicketService (#1015 st-order-tickets cutover)', () => {
     mockGetDoc.mockResolvedValue({ exists: () => true, data: () => CANONICAL });
     const t = await firstValueFrom(service.loadTicket('AAPL-BUY-261020-TUE-1200PT'));
     expect(mockDoc).toHaveBeenCalledWith(
-      expect.anything(), ST_ORDER_TICKETS_ROOT, 'liv_AAPL-BUY-261020-TUE-1200PT',
+      expect.anything(), 'st-order-tickets/liv_AAPL-BUY-261020-TUE-1200PT',
     );
     expect(t?.status).toBe(OrderTicketStatus.SUBMITTED);
   });
@@ -220,7 +220,7 @@ describe('OrderTicketService (#1015 st-order-tickets cutover)', () => {
   it('deleteTicket targets the prefixed doc', async () => {
     await firstValueFrom(service.deleteTicket('pap_sig-9'));
     expect(mockDoc).toHaveBeenCalledWith(
-      expect.anything(), ST_ORDER_TICKETS_ROOT, 'pap_sig-9',
+      expect.anything(), 'st-order-tickets/pap_sig-9',
     );
     expect(batch.delete).toHaveBeenCalled();
   });

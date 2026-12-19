@@ -23,7 +23,7 @@ import {
 import { Observable, from } from 'rxjs';
 import { map, switchMap, take } from 'rxjs/operators';
 
-import { ST_ORDER_TICKETS_ROOT } from '@st/collections';
+import { ST_ORDER_TICKETS_ROOT, stOrderTicketDocPath } from '@st/collections';
 import type { StOrderTicket, StTicketFillSummary, StTicketState } from '@st/order-tickets';
 import { requireUserId } from './firestore-helpers';
 import {
@@ -82,7 +82,7 @@ export class OrderTicketService {
       take(1),
       switchMap((userId) => runInInjectionContext(this.injector, async () => {
         const stDoc = toStOrderTicket(ticket, userId);
-        const docRef = doc(this.firestore, ST_ORDER_TICKETS_ROOT, stDoc.id);
+        const docRef = doc(this.firestore, stOrderTicketDocPath(stDoc.id));
         await writeBatch(this.firestore)
           .set(docRef, stripUndefined(stDoc))
           .commit();
@@ -97,7 +97,7 @@ export class OrderTicketService {
     return requireUserId(this.auth, this.injector).pipe(
       take(1),
       switchMap(() => runInInjectionContext(this.injector, async () => {
-        const docRef = doc(this.firestore, ST_ORDER_TICKETS_ROOT, stDocId(id));
+        const docRef = doc(this.firestore, stOrderTicketDocPath(stDocId(id)));
         const nowIso = new Date().toISOString();
         // toStTicketPatch converts explicitly-undefined fields to
         // deleteField() sentinels on their canonical paths — a dropped
@@ -138,7 +138,7 @@ export class OrderTicketService {
         if (updates.length === 0) return;
         const batch = writeBatch(this.firestore);
         for (const { id, status, terminalAt, fillSummary, lastError } of updates) {
-          const docRef = doc(this.firestore, ST_ORDER_TICKETS_ROOT, stDocId(id));
+          const docRef = doc(this.firestore, stOrderTicketDocPath(stDocId(id)));
           const statePatch = toStTicketPatch({ status }, terminalAt);
           batch.update(docRef, {
             ...statePatch,
@@ -163,7 +163,7 @@ export class OrderTicketService {
     return requireUserId(this.auth, this.injector).pipe(
       take(1),
       switchMap(() => runInInjectionContext(this.injector, async () => {
-        const docRef = doc(this.firestore, ST_ORDER_TICKETS_ROOT, stDocId(id));
+        const docRef = doc(this.firestore, stOrderTicketDocPath(stDocId(id)));
         await writeBatch(this.firestore)
           .delete(docRef)
           .commit();
@@ -202,7 +202,7 @@ export class OrderTicketService {
     return requireUserId(this.auth, this.injector).pipe(
       take(1),
       switchMap(() => runInInjectionContext(this.injector, async () => {
-        const docRef = doc(this.firestore, ST_ORDER_TICKETS_ROOT, stDocId(id));
+        const docRef = doc(this.firestore, stOrderTicketDocPath(stDocId(id)));
         const snap = await getDoc(docRef);
         return snap.exists() ? fromStOrderTicket(snap.data() as StOrderTicket) : null;
       })),
