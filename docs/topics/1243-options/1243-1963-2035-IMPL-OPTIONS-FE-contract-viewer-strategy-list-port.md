@@ -115,6 +115,7 @@ export interface OptionsContractListUi {
 - `markerDates` for minted spread entries: `[openDate]` + `closeDate` when present (closed positions span open→close).
 - Rejection paths: rows with no usable legs → named reason (`missing-leg-data`); non-classifiable/stock-leg sets ride existing `unsupported-spread`/`stock-legs`.
 - `rowEmitKey`/`legsSignature`/`toPairLines`/`singleOptionLeg` need no changes (minted legs carry `kind/contractId/side`).
+- **As-built note (FE-1, #2045):** shipped as spec'd — closeDate markers land on BOTH the contract and spread arms (a closed single-leg minted position also spans open→close), `missing-leg-data` joined `RejectedReason` + the load service's label switch ('position has no leg data'), and `singleOptionLeg`/`legsSignature` gained `legs`-absent guards (typed non-empty, but minted-source rows can arrive legs-less — degrade, never throw).
 
 ### 7. `contract-list-picker.component` — minted-leg render arm (modified)
 
