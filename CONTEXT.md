@@ -430,6 +430,21 @@ _Avoid_: option intent, contract order
 The contract-choice UI on the Option tab: compact selects (expiration → strike → call/put) fed by `get_option_chains`/`get_option_instruments`, plus a paste field accepting contract details copied from the option-chain page. Either path resolves to a Robinhood `option_id` via `get_option_instruments`. Distinct from the OCC-contract-id selection used by the option-chain pages — the two instrument namespaces do not interoperate without a resolution step.
 _Avoid_: option selector, chain picker
 
+## Option Spread Order Ticket
+
+An `OptionOrderTicket` whose `legs` array carries more than one leg — v1 scope is a two-leg **vertical debit spread** (same expiration, same call/put type, long + short legs, `positionEffect = open` on both). The RH wire is legs-oriented (`{option_id, side, position_effect, ratio_quantity}` per leg); `direction` is never sent — RH derives debit/credit from the legs. `quantity` is spread count; `price` is the net per-spread limit (debit). Requires the account's `option_level_3` + margin — `option_level_2` covers only single-leg strategies. Thread #2020 / Topic #942.
+_Avoid_: multi-leg ticket (only OptionOrderTicket carries legs), combo order
+
+## Leg Input Mode
+
+One of three ways the Option tab's spread form produces its leg list: the **leg builder** (freeform per-leg side/type/expiry/strike selects, structure validated at submit), the **param builder** (type + DTE + target Δ pair → live leg resolution), and the **template list** (a `MANAGE_VARIANTS` cds/pds variant or strategy-manager session variant, expanded into the same param resolution). All three converge on one editable leg list — param/template output is inspectable and adjustable before submit.
+_Avoid_: preset, strategy picker
+
+## Live Leg Resolution
+
+Deriving orderable contracts from Δ/DTE parameters against the **live** RH chain — nearest-DTE expiration → `get_option_instruments` → `get_option_quotes` → pick the contract nearest each target Δ — the same algorithm the BE signal-expression fill pass uses (`resolveLegLive` + `selectContractAtCoordinate`). Shared between FE and BE via `shared/` so the two paths cannot drift. Deliberately distinct from **pick-doc resolution** (`partnerOptionsDeltaPicksV1`): pick docs are corpus-materialized and yesterday-stale, so they answer "which contract fit this coordinate on date X" (replay/fill domains), never "which contract should I order now." Uses RH quote `delta`, not modeled greeks — Black-Scholes is not needed for selection. Thread #2020.
+_Avoid_: delta pick (that's the pick-doc grid cell), strike guessing
+
 ## Savant Design System (savant-ds)
 
 The shared design vocabulary for all Savant-* apps — design tokens plus SCSS pattern mixins shipped as a standalone package at `C:\aa\projects\savant-ds`, consumed by ST and SA via npm `file:` dependency. SCSS/CSS-only by design so both Angular versions consume it identically. The long-term replacement for per-feature visual language files and, eventually, for Angular Material.
