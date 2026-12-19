@@ -70,6 +70,22 @@ export function scanSourceRecipeId(key: string): string | null {
   return isScanSource(key) ? key.slice(SCAN_SOURCE_PREFIX.length) : null;
 }
 
+/**
+ * Filter value for the derived dropdown's neutral option — "no derived
+ * filter applied" (the pool stays the full list pick). Distinct from
+ * 'ALL': 'ALL' anchors the LIST slot, DERIVED_ANY anchors the DERIVED
+ * slot — a stale zw:* in the list slot and a live derived pick never
+ * alias across the two controls (#1987).
+ */
+export const DERIVED_ANY = 'DERIVED_ANY';
+
+/**
+ * Union of every value the derived-filter dropdown can emit — derived
+ * zone-window keys today, future attribute-derived families later, plus
+ * the DERIVED_ANY neutral sentinel.
+ */
+export type DerivedListFilter = typeof DERIVED_ANY | (string & {});
+
 /** Prefix marking a derived zone-window list key. */
 export const ZONE_WINDOW_PREFIX = 'zw:';
 

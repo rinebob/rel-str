@@ -31,8 +31,7 @@ import { map } from 'rxjs/operators';
 import { SymbolListService } from '../services/symbol-list.service';
 import { SignalService } from '../services/signal.service';
 import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
-import { isLiveListFilter, isZoneWindowFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, type SymbolListFilter } from '../common/constants';
-import { isLiveListFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, type SymbolListFilter } from '../common/constants';
+import { isLiveListFilter, isZoneWindowFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, type DerivedListFilter, type SymbolListFilter } from '../common/constants';
 import type { RhSelectOption, RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import { SymbolListDef, SYSTEM_LIST_KEYS } from '../common/symbol-list-defs';
 import { normalizeTrackedSymbols } from '../utils/utils';
@@ -133,7 +132,8 @@ export const SymbolListStore = signalStore(
      * then 'My lists' (nonexclusive: Monitor + user lists). Hidden defs
      * are excluded. The 'show everything' sentinel is per-surface — its
      * label differs per surface — so it lives in the flat `options` slot,
-     * not in a group.
+     * not in a group. Derived zone-window options live on
+     * `derivedFilterOptionGroups` — the second dropdown (#1987).
      */
     const filterOptionGroups = computed((): RhSelectOptionGroup<SymbolListFilter>[] => {
       const toOption = (d: SymbolListDef): RhSelectOption<SymbolListFilter> =>
@@ -144,15 +144,6 @@ export const SymbolListStore = signalStore(
         { value: NO_MEMBERSHIP, label: 'Not triaged' },
       ];
       const myLists = visible.filter((d) => d.role === 'nonexclusive').map(toOption);
-      // Derived zone-window groups — one per distinct groupLabel, options
-      // always offered (an uncomputed status just filters to an empty list).
-      const zwGroups = [...new Set(ZONE_WINDOW_FILTERS.map((f) => f.groupLabel))].map((label) => ({
-        label,
-        options: ZONE_WINDOW_FILTERS.filter((f) => f.groupLabel === label).map(
-          (f): RhSelectOption<SymbolListFilter> => ({ value: f.key, label: f.label }),
-        ),
-      }));
-      const myLists = visible.filter((d) => d.role === 'nonexclusive').map(toOption);
       return [
         { label: 'Triage', options: triage },
         // Universe group — pseudo-filters over st-symbols flags, not list
@@ -162,10 +153,27 @@ export const SymbolListStore = signalStore(
         ...(myLists.length
           ? [{ label: 'My lists', options: myLists } satisfies RhSelectOptionGroup<SymbolListFilter>]
           : []),
-        ...zwGroups,
-          : []),
       ];
     });
+
+    /**
+     * Grouped derived-filter options for the second dropdown (#1987) —
+     * one group per distinct ZoneWindowFilterSpec.groupLabel, in
+     * ZONE_WINDOW_FILTERS order. These picks narrow the list selection
+     * (list ∩ derived) rather than replacing it; zw:* options lived in
+     * `filterOptionGroups` until #1987 split them into their own control.
+     * Options always offered — an uncomputed status just narrows to
+     * empty. The neutral 'Any window' sentinel is per-surface flat-slot
+     * state (`DERIVED_FILTER_SENTINEL_OPTIONS`), not a group.
+     */
+    const derivedFilterOptionGroups = computed((): RhSelectOptionGroup<DerivedListFilter>[] =>
+      [...new Set(ZONE_WINDOW_FILTERS.map((f) => f.groupLabel))].map((label) => ({
+        label,
+        options: ZONE_WINDOW_FILTERS.filter((f) => f.groupLabel === label).map(
+          (f): RhSelectOption<DerivedListFilter> => ({ value: f.key, label: f.label }),
+        ),
+      })),
+    );
 
     return {
       catalog,
@@ -175,6 +183,7 @@ export const SymbolListStore = signalStore(
       symbolLists,
       untriagedSymbols,
       filterOptionGroups,
+      derivedFilterOptionGroups,
       /** Compat alias for untriagedSymbols — same signal. */
       unlistedSymbols: untriagedSymbols,
       ...symbolProfilesComputed(state),
@@ -185,7 +194,6 @@ export const SymbolListStore = signalStore(
   withMethods((state, signalService = inject(SignalService)) =>
     symbolProfilesMethods(state, { signalService }),
   ),
-  withMethods((
   withMethods((
     state,
     listService = inject(SymbolListService),

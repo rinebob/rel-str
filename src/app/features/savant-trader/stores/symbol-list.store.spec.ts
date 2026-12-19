@@ -41,9 +41,9 @@ import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
 import { SignalService } from '../services/signal.service';
 import { SYSTEM_LIST_DEFS, type SymbolListDef } from '../common/symbol-list-defs';
 import type { SymbolListFilter } from '../common/constants';
-import { isLiveListFilter, isZoneWindowFilter, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, zoneWindowFilterSpec } from '../common/constants';
+import { DERIVED_ANY, isLiveListFilter, isZoneWindowFilter, OPTIONS_ENABLED, ZONE_WINDOW_FILTERS, zoneWindowFilterSpec } from '../common/constants';
+import { DERIVED_FILTER_SENTINEL_OPTIONS } from '../common/symbol-list-filter-options';
 import type { StSymbolProfile } from '../services/types';
-import { isLiveListFilter, OPTIONS_ENABLED } from '../common/constants';
 
 // =============================================================================
 // Fixtures
@@ -58,7 +58,6 @@ let optSubject: Subject<string[]>;
 const EMPTY_ZW_LISTS: Record<string, string[]> = Object.fromEntries(
   ZONE_WINDOW_FILTERS.map((f) => [f.key, []]),
 );
-let optSubject: Subject<string[]>;
 
 
 function def(key: string, over: Partial<SymbolListDef> = {}): SymbolListDef {
@@ -86,7 +85,6 @@ interface Setup {
 }
 
 function setup(tracked: string[] = [], profiles: StSymbolProfile[] = []): Setup {
-function setup(tracked: string[] = []): Setup {
   watchSubject = new Subject<SymbolListDef[]>();
   optSubject = new Subject<string[]>();
   const listService = {
@@ -111,7 +109,6 @@ function setup(tracked: string[] = []): Setup {
       { provide: SymbolListService, useValue: listService },
       { provide: RelStrDbV2Service, useValue: db },
       { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of(profiles)) } },
-      { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of([])) } },
       { provide: DsToastService, useValue: snackBar },
       SymbolListStore,
     ],
@@ -148,7 +145,6 @@ describe('SymbolListStore catalog', () => {
       MONITOR: ['AAPL', 'MSFT'],
       ...EMPTY_ZW_LISTS,
     });
-    expect(listStore.symbolLists()).toEqual({ PRIMARY: ['AAPL'], MONITOR: ['AAPL', 'MSFT'] });
     expect(listStore.symbolListsLoading()).toBe(false);
   });
 
@@ -377,12 +373,10 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
-    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'My lists', 'Zone window (W)']);
+    // zw:* moved to the derived dropdown — it is not a list pick (#1987).
     expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'My lists']);
     expect(groups[0].options.map((o) => o.value)).toEqual(['PRIMARY', 'NO_MEMBERSHIP']);
     expect(groups[1].options.map((o) => o.value)).toEqual(['OPTIONS_ENABLED']);
-    expect(groups[2].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
-    expect(groups[3].options.map((o) => o.value)).toEqual(['zw:w-long', 'zw:w-short']);
     expect(groups[2].options.map((o) => o.value)).toEqual(['MONITOR', 'my-picks']);
   });
 
@@ -395,7 +389,6 @@ describe('SymbolListStore.filterOptionGroups', () => {
     ]);
 
     const groups = listStore.filterOptionGroups();
-    expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe', 'Zone window (W)']);
     expect(groups.map((g) => g.label)).toEqual(['Triage', 'Universe']);
   });
 
@@ -406,6 +399,15 @@ describe('SymbolListStore.filterOptionGroups', () => {
 
     const universe = listStore.filterOptionGroups().find((g) => g.label === 'Universe');
     expect(universe?.options).toEqual([{ value: OPTIONS_ENABLED, label: 'Options enabled' }]);
+  });
+
+  it('carries no zw:* options — zone-window filters moved to the derived dropdown (#1987)', async () => {
+    const { listStore } = setup();
+    listStore.loadSymbolLists();
+    await emit([def('PRIMARY', { order: 0 })]);
+
+    const flat = listStore.filterOptionGroups().flatMap((g) => g.options.map((o) => o.value));
+    expect(flat.some((v) => String(v).startsWith('zw:'))).toBe(false);
   });
 
   it('falls back to ALL when the active user-list key disappears from a live snapshot', async () => {
@@ -677,6 +679,38 @@ describe('SymbolListStore zone-window lists', () => {
     await emit([def('PRIMARY', { order: 0 })]);
 
     expect(listStore.activeListFilter()).toBe('zw:w-long');
+  });
+});
+
+// =============================================================================
+// derivedFilterOptionGroups — second-dropdown options (#1987)
+// =============================================================================
+
+describe('SymbolListStore.derivedFilterOptionGroups', () => {
+  it('emits one group per ZONE_WINDOW_FILTERS groupLabel in dropdown order', () => {
+    const { listStore } = setup();
+    const groups = listStore.derivedFilterOptionGroups();
+    expect(groups.map((g) => g.label)).toEqual(['Zone window (W)']);
+    expect(groups[0].options.map((o) => [o.value, o.label])).toEqual([
+      ['zw:w-long', 'Long window open'],
+      ['zw:w-short', 'Short window open'],
+    ]);
+  });
+
+  it('emits groups even before profiles load — an uncomputed window just narrows to empty', () => {
+    const { listStore } = setup();
+    expect(listStore.derivedFilterOptionGroups().length).toBeGreaterThan(0);
+  });
+});
+
+describe('derived-filter vocabulary (#1987)', () => {
+  it('DERIVED_ANY is the derived dropdown neutral sentinel — not a live list filter', () => {
+    expect(DERIVED_ANY).toBe('DERIVED_ANY');
+    expect(isLiveListFilter(DERIVED_ANY, () => false)).toBe(false);
+  });
+
+  it('DERIVED_FILTER_SENTINEL_OPTIONS carries the neutral option for the flat slot', () => {
+    expect(DERIVED_FILTER_SENTINEL_OPTIONS).toEqual([{ value: DERIVED_ANY, label: 'Any window' }]);
   });
 });
 
