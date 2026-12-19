@@ -112,6 +112,7 @@ const scripts = [
   'paper-trading-1825-2d-ingest-whitelist.ts',
   'indicator-lib-2015-ibs-algo-version.ts',
   'indicator-lib-2017-emit-all-candidates.ts',
+  'options-spread-live-resolution-2031.ts',
 ];
 
 let passed = 0;

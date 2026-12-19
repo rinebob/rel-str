@@ -121,6 +121,7 @@ npx tsx scripts/verify/{script-name}.ts
 | #2015 | `indicator-lib-2015-ibs-algo-version.ts` | `IBS_ALGO_VERSION` export — `@st/ibs` alias resolution under functions tsconfig (the path #2016 `toZoneSignal` stamps through), positive-integer/===1 contract, neighbor `computeIbs` smoke leg (no env, read-only) | [indicator-lib-2015-ibs-algo-version.md](indicator-lib-2015-ibs-algo-version.md) |
 | #1938 | `data-pipeline-1938-wick-sanity.ts` | normalizeBar wick sanity — seam self-test (implausible-wick flag + structural repair, FAIL-loud), then prod symbol-data census: >50% daily wicks FAIL outside `KNOWN_REAL_SPIKES`, >50% weekly report-only, same-ISO-week dup count (needs ADC, read-only) | [data-pipeline-1938-wick-sanity.md](data-pipeline-1938-wick-sanity.md) |
 | #2017 | `indicator-lib-2017-emit-all-candidates.ts` | emit-all-candidates census — offline self-test (suppressed-class LONG/SHORT fixtures still emit stamped records, FAIL-loud) + recompute parity: per stamped `(timeframe,barDate)` group persisted == emitted∪suppressed + `ibsVersion` stamp audit + would-be-suppressed count via direction+ibs+T re-derivation; `SINCE` window, `EXPECT_LIVE=1` post-deploy mode (needs ADC, read-only) | [indicator-lib-2017-emit-all-candidates.md](indicator-lib-2017-emit-all-candidates.md) |
+| #2031 | `options-spread-live-resolution-2031.ts` | spread live leg resolution — dry fixture (mirrors `signal-expression-fill` LIVE_* blocks): CDS set long-50Δ/short-40Δ DTE-30 resolves 560c/580c with cross-leg dedup, per-{type\|dte} single fetch round, nearest-DTE ordering, per-leg `no_contract`; no env, no writes | [options-spread-live-resolution-2031.md](options-spread-live-resolution-2031.md) |
 
 ## Order across tasks
 
@@ -210,6 +211,7 @@ npx tsx scripts/verify/{script-name}.ts
 90. **#2015** — `indicator-lib-2015-ibs-algo-version.ts` (`IBS_ALGO_VERSION` export: `@st/ibs` alias resolution under functions tsconfig + positive-integer/===1 contract + neighbor `computeIbs` smoke; no env, read-only)
 91. **#1938** — `data-pipeline-1938-wick-sanity.ts` (wick sanity: normalizeBar flag/repair self-test, then prod census — >50% daily wicks FAIL outside `KNOWN_REAL_SPIKES`, weekly + elevated bands report-only, ISO-week dup count; needs ADC, read-only)
 92. **#2017** — `indicator-lib-2017-emit-all-candidates.ts` (post-deploy emit-all census: suppressed-class self-test fixtures FAIL-loud + per-barDate persisted==recomputed parity on stamped groups + ibsVersion stamp audit + would-be-suppressed count; `SINCE` window + `EXPECT_LIVE=1` post-deploy mode; needs ADC, read-only)
+93. **#2031** — `options-spread-live-resolution-2031.ts` (shared live leg-resolution dry fixture: CDS 50Δ/40Δ DTE-30 → 560c/580c with dedup, per-coordinate fetch cache, `no_contract` per-leg; no env, read-only, run-all safe)
 
 <!-- #1661 — purge-legacy-cohorts-1661.ts is a destructive one-shot (drains
 paper-trading/cohorts, backfills trade.positionGroupId) — dry-run by default,
