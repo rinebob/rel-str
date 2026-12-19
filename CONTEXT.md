@@ -500,6 +500,11 @@ _Avoid_: watchlist, symbol list, tracked list (ambiguous without "universe")
 The sign of a symbol's most recent higher-timeframe `zoneV2` value — `long` (> 0), `short` (< 0), or `neutral` (= 0) — mirroring what the zone-window indicators plot on the chart (green dot = long window open, red = short, both = neutral). Persisted per symbol on `st-symbols/{SYM}` as `weeklyZoneWindow` / `monthlyZoneWindow` (+ `*BarDate`, `zoneWindowComputedAt`), stamped by `stProcessSymbol` on every worker run. Surfaced to users as derived `zw:{tf}-{status}` filter keys in the list-picker — pseudo-lists like `OPTIONS_ENABLED`: an attribute of the universe, not a Symbol List (no per-user doc, no membership to toggle). `barDate` records which HTF bar produced the status — it is always "as of the last worker run".
 _Avoid_: zone window state (ambiguous with the on-chart window open/close rendering), zone list (collides with Symbol List vocabulary)
 
+## Derived List Filter
+
+A pseudo-filter over the Tracked Symbol Universe whose membership derives from symbol attributes (worker-written `st-symbols` fields) rather than a `st-symbol-lists` doc — e.g. `zw:w-long`, `zw:w-short`. Selected via the **derived-filter dropdown**, the second picker beside the list dropdown on the four list surfaces; the list pick decides the pool and the derived pick narrows it by intersection (`list ∩ derived`). Single-select + neutral "none" per surface, session-scoped (app-wide pick persistence is deferred to Topic #1983). `OPTIONS_ENABLED` is attribute-derived too but deliberately stays in the list picker's `Universe` group (committed vocabulary), not in the derived dropdown.
+_Avoid_: pseudo-filter (names the class, not the dropdown concept), zone filter (ambiguous with on-chart zone indicators)
+
 ## Untracked Symbol
 
 A symbol returned by a scan (or entered manually) that is absent from the Tracked Symbol Universe — the scanner badges it "new". Untracked symbols have no synced `symbol-data` bars and no list memberships; they can still be filed into triage lists (membership ≠ tracking — universe enrollment stays upstream, ADR-011) and chart via on-demand RH historicals.
