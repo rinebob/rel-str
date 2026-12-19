@@ -36,6 +36,11 @@
  */
 
 import type { PaperTradingKind } from './paper-trading-ids';
+import { assertStDocId } from './st-ids';
+
+// Canonical home is st-ids.ts (leaf module — id mints assert there without
+// a cycle); re-exported so existing st-collections import sites keep working.
+export { assertStDocId };
 
 // ── Flat roots ─────────────────────────────────────────────────────────────
 
@@ -90,6 +95,7 @@ export interface StOptionsEnabledSymbolsDoc {
 
 /** `st-config/{docId}` — hosts heterogeneous singletons/user docs (status, autoPaper, {uid} trading config). */
 export function stConfigDocPath(docId: string): string {
+  assertStDocId(docId);
   return `${ST_CONFIG_ROOT}/${docId}`;
 }
 
@@ -150,11 +156,14 @@ export const ST_JOBS_SUBCOLLECTION_NAME = 'jobs';
  * Job docs are ephemeral — deleted by the 7-day TTL pass (BE task #1010).
  */
 export function stRunJobsPath(runId: string): string {
+  assertStDocId(runId);
   return `${ST_RUNS_ROOT}/${runId}/${ST_JOBS_SUBCOLLECTION_NAME}`;
 }
 
 /** Job document path: `st-runs/{runId}/jobs/{SYM}` (even segments). Symbol normalized to uppercase, matching peer builders. */
 export function stRunJobDocPath(runId: string, symbol: string): string {
+  assertStDocId(runId);
+  assertStDocId(symbol);
   return `${stRunJobsPath(runId)}/${symbol.toUpperCase()}`;
 }
 
@@ -218,27 +227,6 @@ export function stPaperTradingItemsPath(kind: StPaperTradingPathKind): string {
   return `${ST_PAPER_TRADING_ROOT}/${stPaperTradingAnchor(kind)}/items`;
 }
 
-/** Doc-id floor for items paths (#1774): stored docs never persist `id`
- *  (it's the doc id), so every path builder interpolates a caller-supplied
- *  value — an undefined/empty input mints a literal 'undefined' doc.
- *  Refuse at the path boundary rather than writing garbage: non-strings,
- *  blank/whitespace ids, '/'-bearing ids (even-segment violation), and the
- *  stringified-garbage literals `String()` produces for undefined/null/
- *  NaN/{}. */
-export function assertStDocId(id: unknown): asserts id is string {
-  if (
-    typeof id !== 'string' ||
-    id.trim() === '' ||
-    id === 'undefined' ||
-    id === 'null' ||
-    id === 'NaN' ||
-    id === '[object Object]' ||
-    id.includes('/')
-  ) {
-    throw new Error(`unusable doc id '${String(id)}' — refusing to build an items path`);
-  }
-}
-
 /** Document path for a paper-trading record (even segments). */
 export function stPaperTradingDocPath(kind: StPaperTradingPathKind, id: string): string {
   assertStDocId(id);
@@ -277,6 +265,7 @@ export function stPortfolioItemsPath(kind: StPortfolioKind): string {
 
 /** Document path for a portfolio record (even segments). */
 export function stPortfolioDocPath(kind: StPortfolioKind, id: string): string {
+  assertStDocId(id);
   return `${stPortfolioItemsPath(kind)}/${id}`;
 }
 
@@ -302,6 +291,7 @@ export function stScannerProposalsPath(): string {
 
 /** Document path for a curation proposal (even segments). */
 export function stScannerProposalDocPath(id: string): string {
+  assertStDocId(id);
   return `${stScannerProposalsPath()}/${id}`;
 }
 
@@ -318,5 +308,37 @@ export function stScannerLatestRunsPath(): string {
  * recipeId — setDoc overwrite keeps the cache exactly one doc per recipe.
  */
 export function stScannerLatestRunDocPath(recipeId: string): string {
+  assertStDocId(recipeId);
   return `${stScannerLatestRunsPath()}/${recipeId}`;
+}
+
+/** Order-ticket doc path — `st-order-tickets/{liv|pap}_{id}` (#1975: the
+ *  canonical guarded home; tracking.ts's `orderTicketDocPath` delegates
+ *  here so the ticket-id floor can't be bypassed by a raw
+ *  `collection(ST_ORDER_TICKETS_ROOT).doc(...)`). */
+export function stOrderTicketDocPath(ticketId: string): string {
+  assertStDocId(ticketId);
+  return `${ST_ORDER_TICKETS_ROOT}/${ticketId}`;
+}
+
+/** Document path for a strategy instance — `st-strategy-instances/{id}`
+ *  (#1975: previously interpolated raw at 7 FE/BE sites). */
+export function stStrategyInstanceDocPath(instanceId: string): string {
+  assertStDocId(instanceId);
+  return `${ST_STRATEGY_INSTANCES_ROOT}/${instanceId}`;
+}
+
+/** Document path for a position group — `st-position-groups/{id}` (#1975). */
+export function stPositionGroupDocPath(groupId: string): string {
+  assertStDocId(groupId);
+  return `${ST_POSITION_GROUPS_ROOT}/${groupId}`;
+}
+
+/** Document path for a symbol-list membership doc —
+ *  `st-symbol-lists/{ownerUid}_{listKey}` (#1975: composite id minted inline
+ *  at the call sites; both segments floored). */
+export function stSymbolListDocPath(ownerUid: string, listKey: string): string {
+  assertStDocId(ownerUid);
+  assertStDocId(listKey);
+  return `${ST_SYMBOL_LISTS_ROOT}/${ownerUid}_${listKey}`;
 }

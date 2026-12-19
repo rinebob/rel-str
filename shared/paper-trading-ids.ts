@@ -20,7 +20,7 @@
 import { formatDelta, formatDte, formatYYMMDD } from './id-format';
 import { stPositionGroupId } from './st-ids';
 import { TradeSide } from './common';
-import { stPaperTradingItemsPath, StPaperTradingKind } from './st-collections';
+import { assertStDocId, stPaperTradingDocPath, stPaperTradingItemsPath, StPaperTradingKind } from './st-collections';
 // Type-only — paper-trading-contracts imports PaperTradingKind from this
 // module as a value, so a runtime import here would create a cycle.
 import type { PaperTradeSource } from './paper-trading-contracts';
@@ -229,13 +229,26 @@ export function analysisDatasetsPath(): string {
   return stPaperTradingItemsPath(StPaperTradingKind.ANALYSIS_DATASET);
 }
 
+/** `st-paper-trading/analysis-datasets/items/{id}` — guarded doc path
+ *  (#1975 — routes the `.collection(path).doc(id)` bypass sites through
+ *  the assertStDocId floor). */
+export function analysisDatasetDocPath(datasetId: string): string {
+  return stPaperTradingDocPath(StPaperTradingKind.ANALYSIS_DATASET, datasetId);
+}
+
 /** `st-paper-trading/analysis-slices/items` — saved slice collection. */
 export function analysisSlicesPath(): string {
   return stPaperTradingItemsPath(StPaperTradingKind.ANALYSIS_SLICE);
 }
 
+/** `st-paper-trading/analysis-slices/items/{id}` — guarded doc path (#1975). */
+export function analysisSliceDocPath(sliceId: string): string {
+  return stPaperTradingDocPath(StPaperTradingKind.ANALYSIS_SLICE, sliceId);
+}
+
 /** GCS object path for a dataset's CSV payload: `analysis-datasets/{id}.csv`. */
 export function analysisDatasetGcsPath(datasetId: string): string {
+  assertStDocId(datasetId);
   return `analysis-datasets/${datasetId}.csv`;
 }
 

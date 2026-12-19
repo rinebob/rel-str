@@ -78,6 +78,29 @@ export function stSignalOccurrenceId(symbol: string, barDate: string, signalType
   return `${symbol.toUpperCase()}_${barDate}_${signalType}`;
 }
 
+/** Doc-id floor (#1774, generalized #1975): stored docs never persist `id`
+ *  (it's the doc id), so every path/id builder interpolates a caller-supplied
+ *  value — an undefined/empty input mints a literal 'undefined' doc, and
+ *  composite mints like `liv_${id}` produce `liv_undefined` that no
+ *  downstream floor can see. Refuse at the mint/path boundary: non-strings,
+ *  blank/whitespace ids, '/'-bearing ids (even-segment violation), and the
+ *  stringified-garbage literals `String()` produces for undefined/null/
+ *  NaN/{}. Lives in the leaf id module so both path builders and id mints
+ *  can assert without an import cycle. */
+export function assertStDocId(id: unknown): asserts id is string {
+  if (
+    typeof id !== 'string' ||
+    id.trim() === '' ||
+    id === 'undefined' ||
+    id === 'null' ||
+    id === 'NaN' ||
+    id === '[object Object]' ||
+    id.includes('/')
+  ) {
+    throw new Error(`unusable doc id '${String(id)}' — refusing to build an items path`);
+  }
+}
+
 /** Order-ticket doc id: `{liv|pap}_{id}` — the mode prefix mirrors
  *  `StOrderTicket.mode`; `id` is the caller-minted opaque segment
  *  (uuid, or a symbol-first trade-style id). */
@@ -85,10 +108,7 @@ export function stTicketId(mode: StMode, id: string): string {
   if (mode !== 'live' && mode !== 'paper') {
     throw new Error(`stTicketId: invalid mode '${mode}'`);
   }
-  if (!id) {
-    throw new Error('stTicketId: id segment must be non-empty');
-  }
-  requireFirestoreSafe('id', id);
+  assertStDocId(id);
   return `${mode === 'live' ? 'liv' : 'pap'}_${id}`;
 }
 

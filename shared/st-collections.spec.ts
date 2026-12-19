@@ -42,7 +42,16 @@ import {
   stOptionsContractListDocId,
   stOptionsAnalysisResultDocId,
   stConfigDocPath,
+  stOrderTicketDocPath,
+  stStrategyInstanceDocPath,
+  stPositionGroupDocPath,
+  stSymbolListDocPath,
 } from './st-collections';
+import {
+  analysisDatasetDocPath,
+  analysisDatasetGcsPath,
+  analysisSliceDocPath,
+} from './paper-trading-ids';
 import type { StOptionsEnabledSymbolsDoc } from './st-collections';
 import {
   PaperTradingKind,
@@ -316,5 +325,59 @@ describe('st-options analysis-result doc ids (#1368)', () => {
   it('composes a single-segment doc id (no path separators)', () => {
     const docId = stOptionsAnalysisResultDocId('or-abc123_QQQ', 'expiry');
     expect(docId.includes('/')).toBe(false);
+  });
+});
+
+describe('doc-id floor across every id-interpolating builder (#1975)', () => {
+  // Every `${itemsPath}/${id}` builder shares the #1774 hole: an
+  // undefined/garbage caller id mints a literal 'undefined' doc. The
+  // assertStDocId floor must sit inside each builder, not at call sites.
+  const BAD_IDS = [
+    undefined, null, '', '   ', 'undefined', 'null', 'NaN', '[object Object]', 'a/b',
+  ] as const;
+
+  const BUILDERS: ReadonlyArray<[string, (id: string) => string]> = [
+    ['stConfigDocPath', (id) => stConfigDocPath(id)],
+    ['stRunJobDocPath.runId', (id) => stRunJobDocPath(id, 'SPY')],
+    ['stRunJobDocPath.symbol', (id) => stRunJobDocPath('run-1', id)],
+    ['stPortfolioDocPath', (id) => stPortfolioDocPath(StPortfolioKind.BUCKET, id)],
+    ['stScannerProposalDocPath', (id) => stScannerProposalDocPath(id)],
+    ['stScannerLatestRunDocPath', (id) => stScannerLatestRunDocPath(id)],
+    ['stRunJobsPath.runId', (id) => stRunJobsPath(id)],
+    ['stOrderTicketDocPath', (id) => stOrderTicketDocPath(id)],
+    ['stStrategyInstanceDocPath', (id) => stStrategyInstanceDocPath(id)],
+    ['stPositionGroupDocPath', (id) => stPositionGroupDocPath(id)],
+    ['stSymbolListDocPath.ownerUid', (id) => stSymbolListDocPath(id, 'list-1')],
+    ['stSymbolListDocPath.listKey', (id) => stSymbolListDocPath('uid-1', id)],
+    ['analysisDatasetDocPath', (id) => analysisDatasetDocPath(id)],
+    ['analysisSliceDocPath', (id) => analysisSliceDocPath(id)],
+    ['analysisDatasetGcsPath', (id) => analysisDatasetGcsPath(id)],
+  ];
+
+  for (const [name, build] of BUILDERS) {
+    it(`${name} refuses unusable ids`, () => {
+      for (const bad of BAD_IDS) {
+        expect(() => build(bad as string)).toThrow(/unusable doc id/);
+      }
+    });
+  }
+
+  it('stOrderTicketDocPath composes st-order-tickets/{id} (even segments)', () => {
+    expect(stOrderTicketDocPath('pap_abc-123')).toBe('st-order-tickets/pap_abc-123');
+  });
+
+  it('new flat-root builders compose their paths', () => {
+    expect(stStrategyInstanceDocPath('inst-1')).toBe('st-strategy-instances/inst-1');
+    expect(stPositionGroupDocPath('grp-1')).toBe('st-position-groups/grp-1');
+    expect(stSymbolListDocPath('uid-1', 'list-1')).toBe('st-symbol-lists/uid-1_list-1');
+  });
+
+  it('analysis doc-path builders compose the anchored items path', () => {
+    expect(analysisDatasetDocPath('ds-1')).toBe(
+      'st-paper-trading/analysis-datasets/items/ds-1',
+    );
+    expect(analysisSliceDocPath('sl-1')).toBe(
+      'st-paper-trading/analysis-slices/items/sl-1',
+    );
   });
 });

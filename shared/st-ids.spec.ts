@@ -58,7 +58,15 @@ describe('stTicketId', () => {
   });
 
   it('throws on an empty id segment', () => {
-    expect(() => stTicketId('paper', '')).toThrow(/non-empty/);
+    expect(() => stTicketId('paper', '')).toThrow(/unusable doc id/);
+  });
+
+  it('refuses stringified-garbage id segments (#1975 — liv_undefined mint)', () => {
+    for (const bad of ['undefined', 'null', 'NaN', '[object Object]', '   ', 'a/b']) {
+      expect(() => stTicketId('paper', bad)).toThrow(/unusable doc id/);
+    }
+    // @ts-expect-error — deliberate bad runtime input
+    expect(() => stTicketId('live', undefined)).toThrow(/unusable doc id/);
   });
 });
 
