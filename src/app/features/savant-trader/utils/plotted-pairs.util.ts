@@ -10,7 +10,10 @@ export type RejectedReason =
    *  spread entry — an option-leg set no named SA shape classifies, or a
    *  set containing a stock leg. */
   | 'unsupported-spread'
-  | 'stock-legs';
+  | 'stock-legs'
+  /** Minted-source emit (#2045): a position row whose `legs` is absent or
+   *  empty at runtime — the ledger leg payload was missing. */
+  | 'missing-leg-data';
 
 export interface RejectedEntry {
   raw: string;

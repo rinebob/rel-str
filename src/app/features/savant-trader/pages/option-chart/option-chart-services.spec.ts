@@ -438,6 +438,7 @@ describe('OptionChartLoadService — emit seam', () => {
       'option legs do not form a supported spread',
     );
     expect(load.rejectionReasonLabel('stock-legs')).toBe('position contains a stock leg');
+    expect(load.rejectionReasonLabel('missing-leg-data')).toBe('position has no leg data');
   });
 
   it('a send while the >50 confirm is pending drops — no stacked dialog, no queued load', async () => {

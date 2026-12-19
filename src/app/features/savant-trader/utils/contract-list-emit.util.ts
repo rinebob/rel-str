@@ -14,6 +14,9 @@
  *   entry per distinct leg-set signature (markerDates unioned across pick
  *   days, `spreadLabel` name), stock-leg and non-classifiable sets land on
  *   named `rejected` entries for the load path's rejection channel.
+ *   Minted (strategy-instance) legs flow the same arms — a closed minted
+ *   row's `closeDate` joins markerDates so the emitted span marks
+ *   open→close; legs-less rows reject `missing-leg-data` (#2045).
  */
 import type {
   ContractListPositionRow,
@@ -43,9 +46,11 @@ export const positionRowsOf = (rows: ContractListRow[] | undefined): ContractLis
   (rows ?? []).filter((r): r is ContractListPositionRow => r.kind === 'position');
 
 /** The single option leg when the row is a 1-option-leg position — the
- *  contract-emittable shape (shared by the replay slice, #1890). */
+ *  contract-emittable shape (shared by the replay slice, #1890). `legs`
+ *  is non-empty by type but minted-source data can arrive legs-less —
+ *  degrade to null rather than throw (#2045). */
 export const singleOptionLeg = (row: ContractListPositionRow) =>
-  row.legs.length === 1 && row.legs[0].kind === 'option' ? row.legs[0] : null;
+  row.legs?.length === 1 && row.legs[0].kind === 'option' ? row.legs[0] : null;
 
 /** Pick-doc option leg — the only union member carrying entry-day
  *  snapshot fields (Δ/IV/mark/…). Template display arms bind via `as` —
@@ -66,7 +71,7 @@ export const stockLeg = (leg: PositionLeg): PositionStockLeg | null =>
  *  classifiable all-option sets the emit path keys on `spreadRecordKey`
  *  instead; this signature exists so ANY leg set — stock or
  *  non-classifiable — still groups deterministically. */
-const legsSignature = (legs: readonly PositionLeg[]): string =>
+const legsSignature = (legs: readonly PositionLeg[] = []): string =>
   legs
     .map((l) => (l.kind === 'option' ? `opt:${l.contractId}:${l.side}` : `stock:${l.side}`))
     .sort()
@@ -129,11 +134,24 @@ export function rowsToMixedEntries(
   };
 
   for (const row of positionRowsOf(rows)) {
+    if (!row.legs?.length) {
+      const b = bucketFor('r:missing-leg-data');
+      b.rejectReason = 'missing-leg-data';
+      b.legCount = 0;
+      b.dates.add(row.entryDate);
+      continue;
+    }
+    // Minted legs carry the position's closeDate — a closed position
+    // marks open→close on the emitted span (#2045).
+    const rowDates = [row.entryDate];
+    for (const l of row.legs) {
+      if (isMintedOptionLeg(l) && l.closeDate) rowDates.push(l.closeDate);
+    }
     const leg = singleOptionLeg(row);
     if (leg) {
       const b = bucketFor(`c:${leg.contractId}`);
       b.contractId = leg.contractId;
-      b.dates.add(row.entryDate);
+      rowDates.forEach((d) => b.dates.add(d));
       continue;
     }
     const res = positionLegsToSpread([...row.legs], opts.symbol);
@@ -144,14 +162,14 @@ export function rowsToMixedEntries(
         legs: res.definition.legs,
         spreadType: res.definition.spreadType,
       };
-      b.dates.add(row.entryDate);
+      rowDates.forEach((d) => b.dates.add(d));
       continue;
     }
     const b = bucketFor(`r:${legsSignature(row.legs)}`);
     b.rejectReason =
       res.reject === 'non-classifiable' ? 'unsupported-spread' : 'stock-legs';
     b.legCount = row.legs.length;
-    b.dates.add(row.entryDate);
+    rowDates.forEach((d) => b.dates.add(d));
   }
 
   const entries: PlottedEntry[] = [];

@@ -206,6 +206,8 @@ export class OptionChartLoadService {
         return 'option legs do not form a supported spread';
       case 'stock-legs':
         return 'position contains a stock leg';
+      case 'missing-leg-data':
+        return 'position has no leg data';
     }
   }
 }

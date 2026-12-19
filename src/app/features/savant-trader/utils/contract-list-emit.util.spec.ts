@@ -71,6 +71,18 @@ const posRow = (
 });
 
 /** 1-option-leg row — the shape every legacy pick row narrows to. */
+const minted = (over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
+  kind: 'option',
+  minted: true,
+  contractId: 'QQQ261016C00710000',
+  optionType: OptionType.CALL,
+  side: TradeSide.LONG,
+  strike: 710,
+  expiration: '2026-10-16',
+  openDate: '2026-03-24',
+  ...over,
+});
+
 const single = (entryDate: string, contractId = 'QQQ261016C00710000', side = TradeSide.LONG): ContractListPositionRow =>
   posRow(entryDate, [
     optLeg({ contractId, side, strike: +contractId.slice(10, 18) / 1000 }),
@@ -269,17 +281,6 @@ describe('rowEmitKey', () => {
 });
 
 describe('minted option legs — strategy-instance rows (task #2044)', () => {
-  const minted = (over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
-    kind: 'option',
-    minted: true,
-    contractId: 'QQQ261016C00710000',
-    optionType: OptionType.CALL,
-    side: TradeSide.LONG,
-    strike: 710,
-    expiration: '2026-10-16',
-    openDate: '2026-03-24',
-    ...over,
-  });
 
   it('1-leg minted rows emit contract entries and pair lines identically to pick-doc legs', () => {
     const row = posRow('2026-03-24', [minted()]);
@@ -316,5 +317,63 @@ describe('minted option legs — strategy-instance rows (task #2044)', () => {
     ]);
     expect(rowEmitKey(forward)).toBe(rowEmitKey(reversed));
     expect(rowEmitKey(forward)).toBe(rowEmitKey(forward));
+  });
+});
+
+describe('minted rows — lifecycle markers + malformed legs (task #2045)', () => {
+
+  it('a closed minted spread adds closeDate to markerDates — open→close span', () => {
+    const row = posRow('2026-03-24', [
+      minted({ closeDate: '2026-04-10' }),
+      minted({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720, closeDate: '2026-04-10' }),
+    ]);
+    const { entries, rejected } = rowsToMixedEntries([row], EMIT);
+    expect(rejected).toEqual([]);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ markerDates: ['2026-03-24', '2026-04-10'] });
+  });
+
+  it('a closed single-leg minted position marks open + close on the contract entry', () => {
+    const row = posRow('2026-03-24', [minted({ closeDate: '2026-04-10' })]);
+    const { entries } = rowsToMixedEntries([row], EMIT);
+    expect(entries).toEqual([
+      {
+        contractId: 'QQQ261016C00710000',
+        openDate: '2026-03-24',
+        markerDates: ['2026-03-24', '2026-04-10'],
+      },
+    ]);
+  });
+
+  it('an open minted position keeps markerDates = [openDate] — no phantom close', () => {
+    const row = posRow('2026-03-24', [
+      minted(),
+      minted({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+    ]);
+    const { entries } = rowsToMixedEntries([row], EMIT);
+    expect(entries[0]).toMatchObject({ markerDates: ['2026-03-24'] });
+  });
+
+  it('a legs-absent or empty-legs position rejects as missing-leg-data — never throws', () => {
+    const empty = posRow('2026-03-24', [] as unknown as [PositionLeg, ...PositionLeg[]]);
+    const absent = {
+      ...posRow('2026-03-25', [minted()]),
+      legs: undefined,
+    } as unknown as ContractListPositionRow;
+    const { entries, rejected } = rowsToMixedEntries([empty, absent], EMIT);
+    expect(entries).toEqual([]);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBe('missing-leg-data');
+    expect(toPairLines([empty, absent])).toEqual([]);
+    expect(rowEmitKey(absent)).toBe(rowEmitKey(empty));
+  });
+
+  it('pick-doc rows emit no closeDate markers — lifecycle dates are minted-only', () => {
+    const row = posRow('2026-03-24', [
+      optLeg(),
+      optLeg({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+    ]);
+    const { entries } = rowsToMixedEntries([row], EMIT);
+    expect(entries[0]).toMatchObject({ markerDates: ['2026-03-24'] });
   });
 });
