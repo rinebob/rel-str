@@ -9,6 +9,9 @@
  */
 
 import { isPlainObject } from '@robinhood-mcp/utils';
+import { parseNum } from '@common';
+import type { LiveOptionFetchers } from '@options/live-resolution';
+import type { OptionType } from '@options/common';
 
 export const MCP_PREFIX = 'mcp__robinhood-trading__';
 
@@ -73,11 +76,9 @@ export interface RhQuoteItem {
   close?: RhOptionClose;
 }
 
-export function parseNum(v: unknown): number | undefined {
-  if (v === null || v === undefined) return undefined;
-  const n = Number(String(v).replace(/,/g, ''));
-  return Number.isFinite(n) ? n : undefined;
-}
+// Canonical home is shared/common.ts (#2030 — the shared live-resolution
+// module needs the same tolerant parse without reaching into functions/).
+export { parseNum } from '@common';
 
 /**
  * Pull the first array found at `data.{keys[]}` or root `{keys[]}` — MCP
@@ -197,6 +198,24 @@ export async function fetchOptionQuotes(
     }
   }
   return byId;
+}
+
+/** `callTool`-backed `LiveOptionFetchers` for shared `resolveOptionLegLive`
+ *  (#2030) — the single adapter every BE live-resolution caller uses
+ *  (signal-expression-fill, expression-fill-pass). */
+export function liveOptionFetchers(
+  callTool: RhMcpToolCaller,
+): LiveOptionFetchers {
+  return {
+    fetchExpirations: (symbol) => fetchOptionExpirations(callTool, symbol),
+    fetchInstruments: (symbol, expiration, type: OptionType) =>
+      fetchAllOptionInstruments(callTool, {
+        chain_symbol: symbol,
+        expiration_dates: expiration,
+        type,
+      }),
+    fetchQuotes: (instrumentIds) => fetchOptionQuotes(callTool, instrumentIds),
+  };
 }
 
 /** Instrument id for a quote item — item-level, or nested in quote/close. */

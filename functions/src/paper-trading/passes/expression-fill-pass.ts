@@ -24,21 +24,11 @@
  * broker mutations exist on this path.
  */
 
-import {
-  buildOccContractId,
-  OptionQuoteSource,
-  selectContractAtCoordinate,
-} from '@options/common';
+import { OptionQuoteSource } from '@options/common';
+import { resolveOptionLegLive } from '@options/live-resolution';
+import type { OptionLeg } from '@options-replay/contracts';
 import type { PaperTrade } from '@paper-trading/contracts';
-import { calendarDaysBetween } from '../../common/pt-date-utils';
-import type { HistoricalOptionContract } from '../../types/partner';
-import {
-  fetchAllOptionInstruments,
-  fetchOptionExpirations,
-  fetchOptionQuotes,
-  parseNum,
-  type RhInstrument,
-} from '../engine/rh-mcp-shapes';
+import { liveOptionFetchers } from '../engine/rh-mcp-shapes';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { PaperTradeSource, PaperTradeStatus, SIGNAL_GOVERNING_VARIANT } from '@paper-trading/contracts';
 import type { SignalExpressionTemplate } from '@paper-trading/contracts';
@@ -70,8 +60,6 @@ import { createLogger } from '../engine/logging';
 
 const logger = createLogger('ExpressionFillPass');
 
-/** Bound on per-trade instrument lookups — nearest-DTE expirations only. */
-const MAX_EXPIRATIONS = 4;
 /** Concurrent fill paths per pass — bounds RH MCP burst + acct-doc contention. */
 const FILL_CONCURRENCY = 4;
 /** Lost seq race retry — a second pass re-scans; beyond that it's a real error. */
@@ -139,21 +127,6 @@ export interface ExpressionFillPassSummary {
   unfillable: number;
   errors: { id: string; error: string }[];
 }
-
-// ── MCP fetch helpers ──────────────────────────────────────────────────────
-
-/** Fetch instruments for one expiration via `get_option_instruments` (paginated). */
-const fetchInstruments = (
-  callTool: ExpressionFillPassDeps['callTool'],
-  symbol: string,
-  expiration: string,
-  rhType: 'put' | 'call',
-): Promise<RhInstrument[]> =>
-  fetchAllOptionInstruments(callTool, {
-    chain_symbol: symbol,
-    expiration_dates: expiration,
-    type: rhType,
-  });
 
 // ── Pass ───────────────────────────────────────────────────────────────────
 
@@ -269,7 +242,12 @@ function sameAcceptMember(ticket: StOrderTicket, trade: PaperTrade): boolean {
   );
 }
 
-/** Contract selection — shared by the minted and in-place fill paths. */
+/** Contract selection — shared by the minted and in-place fill paths.
+ *  Delegates to shared `resolveOptionLegLive` (#2030) over `callTool`-
+ *  backed fetchers: nearest-DTE expirations → instruments → quotes →
+ *  `selectContractAtCoordinate` (SA pick-doc semantics — concrete cell,
+ *  no window). The template's unsigned targetDelta is signed by option
+ *  type (put < 0, call > 0) to match the selector's convention. */
 async function selectContract(
   marketDate: string,
   label: string,
@@ -282,82 +260,37 @@ async function selectContract(
   expiration: string;
   mark: number;
 } | null> {
-  const rhType = template.optionType === 'call' ? 'call' : 'put';
-
-  // Expirations nearest the template's concrete DTE — the selector's own
-  // nearest-DTE stage resolves inside this bounded fetch set, so the
-  // nearest *listed* expiration is always a candidate (the nearest
-  // *eligible* expiration may sit outside the slice if the nearer ones
-  // yield no usable instruments — an accepted bound of the machinery).
-  // dte > 0 floors out same-day expirations — the retired scorer's
-  // dte<=0 reject, kept at fetch level; a 0-DTE fill is never a valid
-  // substitute.
-  // Equidistant → longer DTE, matching the selector's tie-break.
-  const nearest = (await fetchOptionExpirations(deps.callTool, symbol))
-    .map((expiration) => ({ expiration, dte: calendarDaysBetween(marketDate, expiration) }))
-    .filter((e) => e.dte > 0)
-    .sort((a, b) =>
-      Math.abs(a.dte - template.targetDte) - Math.abs(b.dte - template.targetDte) || b.dte - a.dte)
-    .slice(0, MAX_EXPIRATIONS);
-
-  if (nearest.length === 0) {
-    logger.info(`${label}: no usable expiration for ${symbol} on ${marketDate}`);
-    return null;
-  }
-
-  // instruments (parallel over the nearest expirations) → quotes → candidates
-  const instrumentPages = await Promise.all(
-    nearest.map(({ expiration }) => fetchInstruments(deps.callTool, symbol, expiration, rhType)),
-  );
-  const instruments = instrumentPages.flat();
-  const quotes = await fetchOptionQuotes(
-    deps.callTool,
-    instruments.map((i) => i.id).filter((id): id is string => !!id),
-  );
-
-  const candidates: HistoricalOptionContract[] = [];
-  for (const inst of instruments) {
-    const strike = parseNum(inst.strike_price);
-    const q = inst.id ? quotes.get(inst.id) : undefined;
-    if (!inst.expiration_date || strike === undefined || !q) continue;
-    candidates.push({
-      contractID: buildOccContractId(symbol, inst.expiration_date, template.optionType, strike),
-      symbol,
-      expiration: inst.expiration_date,
-      strike: String(strike),
-      type: template.optionType,
-      mark: q.mark === undefined ? undefined : String(q.mark),
-      delta: q.delta === undefined ? undefined : String(q.delta),
-    });
-  }
-
-  // Shared coordinate selector (SA pick-doc semantics — concrete cell, no
-  // window). Template targetDelta is an unsigned magnitude; the selector's
-  // signed argmin wants the option-type convention (put < 0, call > 0).
-  const selected = selectContractAtCoordinate(marketDate, candidates, {
+  const leg: OptionLeg = {
+    kind: 'option',
     type: template.optionType,
     targetDelta:
       template.optionType === 'put'
         ? -Math.abs(template.targetDelta)
         : Math.abs(template.targetDelta),
     dte: template.targetDte,
-  });
-
-  if (!selected) {
-    logger.info(`${label}: no selectable contract (${candidates.length} candidates)`);
+    side: template.side, // resolution ignores side — pass-through
+  };
+  const res = await resolveOptionLegLive(
+    liveOptionFetchers(deps.callTool),
+    marketDate,
+    symbol,
+    leg,
+  );
+  if (res.kind === 'no_contract') {
+    logger.info(`${label}: ${res.reason}`);
     return null;
   }
   // The pick is identity-fixed; a missing mark means no fill price — skip,
   // never silently fall to a second-choice contract.
-  if (selected.mark === undefined) {
-    logger.info(`${label}: selected ${selected.contractId} has no mark — cannot price the fill`);
+  if (res.mark === undefined) {
+    logger.info(`${label}: selected ${res.contractId} has no mark — cannot price the fill`);
     return null;
   }
   return {
-    contractID: selected.contractId,
-    strike: selected.strike,
-    expiration: selected.expiration,
-    mark: selected.mark,
+    contractID: res.contractId,
+    strike: res.strike,
+    expiration: res.expiration,
+    mark: res.mark,
   };
 }
 

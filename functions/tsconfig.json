@@ -22,6 +22,7 @@
       "@options-analysis/contracts": ["../shared/options-analysis-contracts.ts"],
       "@options-analysis/registry": ["../shared/options-analysis-registry.ts"],
       "@options/position-math": ["../shared/options-position-math.ts"],
+      "@options/live-resolution": ["../shared/option-live-resolution.ts"],
       "@common": ["../shared/common.ts"],
       "@spread/contracts": ["../shared/spread-contracts.ts"],
       "@spread/definition-utils": ["../shared/spread-definition.utils.ts"],

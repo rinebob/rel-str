@@ -14,9 +14,10 @@
  *    `no_chain`/`no_match` miss is TERMINAL (`unfillable`); an absent
  *    day-entry leaves the ticket staged (SA publishes overnight — the
  *    next pass retries).
- *  - Live (`signalDate == marketDate`): `selectContractAtCoordinate` per
- *    leg over RH `callTool` chains/instruments/quotes. A selection miss
- *    keeps retry semantics (staged, `no_contract` stamped).
+ *  - Live (`signalDate == marketDate`): shared `resolveOptionLegLive`
+ *    (#2030) per leg over RH `callTool` chains/instruments/quotes —
+ *    `selectContractAtCoordinate` underneath. A selection miss keeps
+ *    retry semantics (staged, `no_contract` stamped).
  *
  * Mint is all-or-nothing: every leg resolves or nothing is written.
  * Sizing is `floor(terms.dollarAmount / (netDebit × 100))` contracts —
@@ -31,11 +32,11 @@
  * services — pick-doc/AV/MCP fetches only; no broker mutation calls.
  */
 
+import { OptionQuoteSource } from '@options/common';
 import {
-  buildOccContractId,
-  OptionQuoteSource,
-  selectContractAtCoordinate,
-} from '@options/common';
+  resolveOptionLegsLive,
+  type LiveLegResolution,
+} from '@options/live-resolution';
 import type { OptionLeg } from '@options-replay/contracts';
 import { isPickDocPick } from '@options-replay/contracts';
 import { TradeSide } from '@common';
@@ -50,24 +51,18 @@ import type {
 import { stTradeId } from '@st/ids';
 import type { HistoricalOptionContract } from '../../types/partner';
 import {
-  fetchAllOptionInstruments,
-  fetchOptionExpirations,
-  fetchOptionQuotes,
+  liveOptionFetchers,
   parseNum,
-  type RhInstrument,
 } from '../engine/rh-mcp-shapes';
 import type { EntryFillInput } from '../ledger';
 import type { PickDocTransport } from '../../options-replay/pick-doc-client';
 import { pickDocDeltaPct } from '../../options-replay/pick-doc-client';
-import { calendarDaysBetween } from '../../common/pt-date-utils';
 import type { AvEodOptionQuoteProvider } from '../engine/quote-providers/av-eod-option-quote-provider';
 import type { StPositionGroupEmitter } from '../../position-groups/st-position-group-writer';
 import { createLogger } from '../engine/logging';
 
 const logger = createLogger('SignalExpressionFill');
 
-/** Bound on per-leg instrument lookups — nearest-DTE expirations only. */
-const MAX_EXPIRATIONS = 4;
 /** Lost seq race retry — a second fill re-scans; beyond that it's a real error. */
 const MINT_ATTEMPTS = 2;
 
@@ -213,81 +208,26 @@ async function resolveLegViaPickDoc(
   };
 }
 
-/** Live: nearest-DTE expirations → instruments → quotes → coordinate
- *  select — mirrors the pass's single-leg `selectContract`, keyed on the
- *  frozen `OptionLeg` instead of a `SignalExpressionTemplate`. The leg's
- *  `targetDelta` is already sign-conventioned (puts negative). */
-async function resolveLegLive(
-  marketDate: string,
-  label: string,
-  symbol: string,
-  leg: OptionLeg,
-  callTool: NonNullable<SignalExpressionFillDeps['callTool']>,
-): Promise<LegResolution> {
-  const rhType = leg.type === 'call' ? 'call' : 'put';
-  const nearest = (await fetchOptionExpirations(callTool, symbol))
-    .map((expiration) => ({ expiration, dte: calendarDaysBetween(marketDate, expiration) }))
-    .filter((e) => e.dte > 0)
-    .sort((a, b) => Math.abs(a.dte - leg.dte) - Math.abs(b.dte - leg.dte) || b.dte - a.dte)
-    .slice(0, MAX_EXPIRATIONS);
-
-  if (nearest.length === 0) {
-    logger.info(`${label}: no usable expiration for ${symbol} on ${marketDate}`);
+/** Live-resolution outcome → the pass's fill vocabulary. Mark-required
+ *  is fill-pass policy, not a selection criterion — the order path
+ *  resolves mark-less legs and prices them later. */
+function toFillResolution(res: LiveLegResolution, label: string): LegResolution {
+  if (res.kind === 'no_contract') {
+    logger.info(`${label}: ${res.reason}`);
     return { kind: 'no_contract' };
   }
-
-  const instrumentPages = await Promise.all(
-    nearest.map(({ expiration }) =>
-      fetchAllOptionInstruments(callTool, {
-        chain_symbol: symbol,
-        expiration_dates: expiration,
-        type: rhType,
-      }),
-    ),
-  );
-  const instruments: RhInstrument[] = instrumentPages.flat();
-  const quotes = await fetchOptionQuotes(
-    callTool,
-    instruments.map((i) => i.id).filter((id): id is string => !!id),
-  );
-
-  const candidates: HistoricalOptionContract[] = [];
-  for (const inst of instruments) {
-    const strike = parseNum(inst.strike_price);
-    const q = inst.id ? quotes.get(inst.id) : undefined;
-    if (!inst.expiration_date || strike === undefined || !q) continue;
-    candidates.push({
-      contractID: buildOccContractId(symbol, inst.expiration_date, leg.type, strike),
-      symbol,
-      expiration: inst.expiration_date,
-      strike: String(strike),
-      type: leg.type,
-      mark: q.mark === undefined ? undefined : String(q.mark),
-      delta: q.delta === undefined ? undefined : String(q.delta),
-    });
-  }
-
-  const selected = selectContractAtCoordinate(marketDate, candidates, {
-    type: leg.type,
-    targetDelta: leg.targetDelta,
-    dte: leg.dte,
-  });
-  if (!selected) {
-    logger.info(`${label}: no selectable contract (${candidates.length} candidates)`);
-    return { kind: 'no_contract' };
-  }
-  if (selected.mark === undefined) {
-    logger.info(`${label}: selected ${selected.contractId} has no mark — cannot price the fill`);
+  if (res.mark === undefined) {
+    logger.info(`${label}: selected ${res.contractId} has no mark — cannot price the fill`);
     return { kind: 'no_contract' };
   }
   return {
     kind: 'resolved',
     resolved: {
-      leg,
-      contractID: selected.contractId,
-      strike: selected.strike,
-      expiration: selected.expiration,
-      mark: selected.mark,
+      leg: res.leg,
+      contractID: res.contractId,
+      strike: res.strike,
+      expiration: res.expiration,
+      mark: res.mark,
     },
   };
 }
@@ -387,9 +327,20 @@ async function fillTicket(
 
   // Resolve every leg first — all-or-nothing: a terminal miss on any leg
   // kills the ticket; a retryable miss leaves it staged for the next pass.
+  // Live legs resolve in one deduped pass (#2030) — two coordinates can
+  // never mint the same contract, and same-{type,dte} legs share one
+  // fetch round.
+  const liveResults = historical
+    ? null
+    : await resolveOptionLegsLive(
+        liveOptionFetchers(requireDep(deps.callTool, 'callTool', ticket.id)),
+        marketDate,
+        symbol,
+        legs,
+      );
   const resolved: ResolvedLeg[] = [];
   let underlyingClose: number | undefined;
-  for (const leg of legs) {
+  for (const [i, leg] of legs.entries()) {
     const res = historical
       ? await resolveLegViaPickDoc(
         symbol,
@@ -397,13 +348,7 @@ async function fillTicket(
         leg,
         requireDep(deps.pickDoc, 'pickDoc', ticket.id),
       )
-      : await resolveLegLive(
-        marketDate,
-        ticket.id,
-        symbol,
-        leg,
-        requireDep(deps.callTool, 'callTool', ticket.id),
-      );
+      : toFillResolution(liveResults![i], ticket.id);
     if (res.kind !== 'resolved') {
       if (res.kind === 'miss') {
         await deps.markTicketUnfillable(
