@@ -130,6 +130,34 @@ describe('SignalHistogramStore', () => {
       expect(options.industries).toEqual(['PHARMA', 'SEMIS', 'SOFTWARE', UNCLASSIFIED]);
       expect(options.marketCapTiers).toEqual(['LARGE', 'MEGA', UNCLASSIFIED]);
       expect(options.lists).toEqual(['OPTIONS_ENABLED', 'PRIMARY', 'SECONDARY']);
+      // Artifact-sourced id+label entries — the type select's data source.
+      expect(options.signalTypes).toEqual([
+        { id: 'D_ST_TREND_RIDER_V1', label: 'Trend Rider V1' },
+        { id: 'D_ST_TREND_RIDER_V2', label: 'Trend Rider V2' },
+      ]);
+    });
+
+    it('filterOptions().signalTypes appends unregistered row t ids as raw-id entries (label fallback)', async () => {
+      const artifact = fixtureArtifact();
+      artifact.signals = [
+        ...artifact.signals,
+        { s: 'AAPL', d: '2026-08-18', dir: 'long', t: ['D_FUTURE_TYPE_X'] },
+      ];
+      seed(artifact);
+      await store.ensureLoaded();
+
+      expect(store.filterOptions().signalTypes).toEqual([
+        { id: 'D_ST_TREND_RIDER_V1', label: 'Trend Rider V1' },
+        { id: 'D_ST_TREND_RIDER_V2', label: 'Trend Rider V2' },
+        { id: 'D_FUTURE_TYPE_X', label: 'D_FUTURE_TYPE_X' },
+      ]);
+
+      // The unregistered id still filters — the registry is display
+      // metadata, not a gate.
+      store.setFilters({ signalTypes: new Set(['D_FUTURE_TYPE_X']) });
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-18', longs: 1, shorts: 0, longSymbols: ['AAPL'], shortSymbols: [] },
+      ]);
     });
 
     it('fetches the artifact only once across repeated ensureLoaded calls (rapid toggling)', async () => {
@@ -159,7 +187,7 @@ describe('SignalHistogramStore', () => {
     });
 
     it('version mismatch → loadError naming the regenerate path', async () => {
-      seed({ ...fixtureArtifact(), version: 999 });
+      seed({ ...fixtureArtifact(), version: 1 });
       await store.ensureLoaded();
 
       expect(store.artifact()).toBeNull();
@@ -215,6 +243,65 @@ describe('SignalHistogramStore', () => {
       expect(store.categories()).toEqual([]);
       expect(store.loadError()).toBeNull();
     });
+
+    it('signalTypes filter narrows buckets to rows whose t intersects the selection', () => {
+      store.setFilters({ signalTypes: new Set(['D_ST_TREND_RIDER_V2']) });
+
+      // Hand-counted: JNJ's co-fired rows count under V2 (t contains it).
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-14', longs: 1, shorts: 1, longSymbols: ['MSFT'], shortSymbols: ['JNJ'] },
+        { date: '2026-08-15', longs: 0, shorts: 1, longSymbols: [], shortSymbols: ['PFE'] },
+        { date: '2026-08-16', longs: 0, shorts: 2, longSymbols: [], shortSymbols: ['JNJ', 'MSFT'] },
+        { date: '2026-08-17', longs: 1, shorts: 0, longSymbols: ['JNJ'], shortSymbols: [] },
+      ]);
+    });
+
+    it('signalTypes filter narrows buckets under V1 too (co-fired rows count)', () => {
+      store.setFilters({ signalTypes: new Set(['D_ST_TREND_RIDER_V1']) });
+
+      // Hand-counted: V1-only rows + JNJ's co-fired rows; V2-only rows drop.
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-14', longs: 1, shorts: 1, longSymbols: ['AAPL'], shortSymbols: ['JNJ'] },
+        { date: '2026-08-15', longs: 3, shorts: 0, longSymbols: ['AAPL', 'AMD', 'UNK1'], shortSymbols: [] },
+        { date: '2026-08-16', longs: 0, shorts: 1, longSymbols: [], shortSymbols: ['JNJ'] },
+        { date: '2026-08-17', longs: 2, shorts: 1, longSymbols: ['AAPL', 'JNJ'], shortSymbols: ['UNK1'] },
+      ]);
+    });
+
+    it('type filter ANDs with a member dimension (US-3: V2 ∩ TECHNOLOGY)', () => {
+      store.setFilters({
+        signalTypes: new Set(['D_ST_TREND_RIDER_V2']),
+        sectors: new Set(['TECHNOLOGY']),
+      });
+
+      // Hand-counted: MSFT's V2 rows only — JNJ/PFE are HEALTHCARE.
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-14', longs: 1, shorts: 0, longSymbols: ['MSFT'], shortSymbols: [] },
+        { date: '2026-08-16', longs: 0, shorts: 1, longSymbols: [], shortSymbols: ['MSFT'] },
+      ]);
+    });
+
+    it('OR-within-selection: both types selected restores merged totals (co-fired rows counted once)', () => {
+      store.setFilters({ signalTypes: new Set(['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2']) });
+
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-14', longs: 2, shorts: 1, longSymbols: ['AAPL', 'MSFT'], shortSymbols: ['JNJ'] },
+        { date: '2026-08-15', longs: 3, shorts: 1, longSymbols: ['AAPL', 'AMD', 'UNK1'], shortSymbols: ['PFE'] },
+        { date: '2026-08-16', longs: 0, shorts: 2, longSymbols: [], shortSymbols: ['JNJ', 'MSFT'] },
+        { date: '2026-08-17', longs: 2, shorts: 1, longSymbols: ['AAPL', 'JNJ'], shortSymbols: ['UNK1'] },
+      ]);
+    });
+
+    it('empty signalTypes selection is the merged view (regression-identical totals)', () => {
+      store.setFilters({ signalTypes: new Set() });
+
+      expect(store.buckets()).toEqual([
+        { date: '2026-08-14', longs: 2, shorts: 1, longSymbols: ['AAPL', 'MSFT'], shortSymbols: ['JNJ'] },
+        { date: '2026-08-15', longs: 3, shorts: 1, longSymbols: ['AAPL', 'AMD', 'UNK1'], shortSymbols: ['PFE'] },
+        { date: '2026-08-16', longs: 0, shorts: 2, longSymbols: [], shortSymbols: ['JNJ', 'MSFT'] },
+        { date: '2026-08-17', longs: 2, shorts: 1, longSymbols: ['AAPL', 'JNJ'], shortSymbols: ['UNK1'] },
+      ]);
+    });
   });
 
   describe('stacking', () => {
@@ -255,6 +342,13 @@ describe('SignalHistogramStore', () => {
       });
 
       expect(store.stacking()?.dim).toBe('sectors');
+    });
+
+    it('stays null under a type-only filter — signalTypes is filter-only, never a stack dim', () => {
+      store.setFilters({ signalTypes: new Set(['D_ST_TREND_RIDER_V1']) });
+
+      expect(store.stacking()).toBeNull();
+      expect(store.segments()).toEqual([]);
     });
 
     it('drops back to null when the last filter clears', () => {
@@ -338,6 +432,20 @@ describe('SignalHistogramStore', () => {
         date: '2026-08-15',
         longSymbols: ['AAPL', 'AMD'],
         shortSymbols: [],
+      });
+    });
+
+    it('selection follows the type filter (drill-down lists only symbols the selection fired)', async () => {
+      seed();
+      await store.ensureLoaded();
+
+      store.setFilters({ signalTypes: new Set(['D_ST_TREND_RIDER_V2']) });
+      store.selectDate('2026-08-15');
+
+      expect(store.selectedDateDetail()).toEqual({
+        date: '2026-08-15',
+        longSymbols: [],
+        shortSymbols: ['PFE'],
       });
     });
   });

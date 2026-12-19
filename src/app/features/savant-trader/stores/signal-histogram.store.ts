@@ -25,6 +25,7 @@ import {
   UNCLASSIFIED,
   type SignalHistogramArtifact,
   type SignalHistogramSymbolAttrs,
+  type SignalHistogramTypeEntry,
 } from '@st/signal-histogram';
 import {
   aggregateSignalRows,
@@ -49,6 +50,10 @@ export interface SignalHistogramFilterOptions {
   industries: string[];
   marketCapTiers: string[];
   lists: string[];
+  /** Artifact's registry snapshot (id = row.t value, label = display).
+   *  Row-carried ids missing from the table append as raw-id entries —
+   *  the dropdown must never hide a type the data actually carries. */
+  signalTypes: SignalHistogramTypeEntry[];
 }
 
 export interface SignalHistogramSelectedDetail {
@@ -116,12 +121,24 @@ export const SignalHistogramStore = signalStore(
      *  selections can't reference phantom buckets; UNCLASSIFIED is always
      *  a selectable scalar bucket (contract: "also a selectable filter
      *  bucket") — a symbol missing from the table is only reachable through
-     *  it. `lists` has no UNCLASSIFIED: attr-miss symbols carry `[]`. */
+     *  it. `lists` has no UNCLASSIFIED: attr-miss symbols carry `[]`.
+     *  `signalTypes` is the exception: it derives from the artifact's
+     *  registry snapshot + a row.t scan (unregistered-id fallback), not
+     *  the attr table. */
     filterOptions: computed<SignalHistogramFilterOptions>(() => {
-      const symbols = artifact()?.symbols ?? {};
+      const art = artifact();
+      const symbols = art?.symbols ?? {};
       const lists = new Set<string>();
       for (const attrs of Object.values(symbols)) {
         for (const l of attrs.lists) lists.add(l);
+      }
+      const types = art?.signalTypes ?? [];
+      const registered = new Set(types.map((t) => t.id));
+      const unregistered = new Set<string>();
+      for (const row of art?.signals ?? []) {
+        for (const id of row.t) {
+          if (!registered.has(id)) unregistered.add(id);
+        }
       }
       return {
         sectors: [...distinctSorted(symbols, (a) => a.sector), UNCLASSIFIED],
@@ -131,6 +148,10 @@ export const SignalHistogramStore = signalStore(
           UNCLASSIFIED,
         ],
         lists: [...lists].sort(),
+        signalTypes: [
+          ...types,
+          ...[...unregistered].sort().map((id) => ({ id, label: id })),
+        ],
       };
     }),
 

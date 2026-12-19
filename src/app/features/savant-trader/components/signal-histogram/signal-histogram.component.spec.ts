@@ -104,6 +104,10 @@ const FILTER_OPTIONS: SignalHistogramFilterOptions = {
   industries: ['Banks', 'Semiconductors', 'unclassified'],
   marketCapTiers: ['LARGE', 'MEGA', 'unclassified'],
   lists: ['PRIMARY', 'SECONDARY'],
+  signalTypes: [
+    { id: 'D_ST_TREND_RIDER_V1', label: 'Trend Rider V1' },
+    { id: 'D_ST_TREND_RIDER_V2', label: 'Trend Rider V2' },
+  ],
 };
 
 function makeStoreStub() {
@@ -470,6 +474,30 @@ describe('SignalHistogramComponent', () => {
     store.filters.set({ sectors: new Set(['FINANCIAL SERVICES']) });
     fixture.detectChanges();
     expect(sel.value).toEqual(['FINANCIAL SERVICES']);
+  });
+
+  it('renders the signal-type select with artifact-sourced labels (id values)', async () => {
+    await create();
+    const sel = matSelectAt('filter-signaltypes');
+    expect(sel.options.map((o) => [o.value, o.viewValue])).toEqual([
+      ['D_ST_TREND_RIDER_V1', 'Trend Rider V1'],
+      ['D_ST_TREND_RIDER_V2', 'Trend Rider V2'],
+    ]);
+  });
+
+  it('wires the signal-type select to setFilters — ids into a Set, empty clears', async () => {
+    await create();
+    const sel = matSelectAt('filter-signaltypes');
+    sel.selectionChange.emit({ value: ['D_ST_TREND_RIDER_V1'], source: sel });
+    expect(store.setFilters).toHaveBeenCalledWith({
+      signalTypes: new Set(['D_ST_TREND_RIDER_V1']),
+    });
+    sel.selectionChange.emit({ value: [], source: sel });
+    expect(store.setFilters).toHaveBeenLastCalledWith({ signalTypes: new Set() });
+    // [value] reflects the store's Set back into the picker
+    store.filters.set({ signalTypes: new Set(['D_ST_TREND_RIDER_V2']) });
+    fixture.detectChanges();
+    expect(sel.value).toEqual(['D_ST_TREND_RIDER_V2']);
   });
 
   it('wires the overlay picker to setOverlaySymbol', async () => {

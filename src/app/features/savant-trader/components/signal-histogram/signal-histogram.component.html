@@ -40,6 +40,16 @@
     </mat-select>
   </label>
   <label class="field">
+    Signal type
+    <mat-select class="field-input" data-testid="filter-signaltypes" multiple
+                [value]="selectedFilters('signalTypes')"
+                (selectionChange)="onFilterSelect('signalTypes', $event.value)">
+      @for (o of store.filterOptions().signalTypes; track o.id) {
+        <mat-option [value]="o.id">{{ o.label }}</mat-option>
+      }
+    </mat-select>
+  </label>
+  <label class="field">
     Overlay
     <mat-select class="field-input" data-testid="overlay-input"
                 [value]="store.overlaySymbol()"
