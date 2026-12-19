@@ -7,9 +7,9 @@
 **Topic Parent:** #1900  
 **Domain:** BACKTEST  
 **Type:** TEST  
-**Status:** Approved  
+**Status:** Complete  
 **Created:** 2026-12-14  
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-19  
 
 # Test Plan — FE: Signal-Type Filtering
 
