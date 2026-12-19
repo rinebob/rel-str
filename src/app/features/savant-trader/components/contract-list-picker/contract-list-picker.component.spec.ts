@@ -21,6 +21,7 @@ import type {
   ContractListNoSelectionRow,
   ContractListPositionRow,
   ContractListRow,
+  MintedOptionLeg,
   NoSelectionReason,
   PickDocCoordinate,
   PositionLeg,
@@ -66,6 +67,32 @@ const pick = (
   kind: 'position',
   entryDate,
   legs: [optionLeg(contractId)],
+  repeatsPrevious: false,
+  ...over,
+});
+
+/** Minted position leg (OSM/ledger source — #2044): real fields only.
+ *  The picker renders '—' for the absent entry-day snapshot cells. */
+const mintedLeg = (contractId: string, over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
+  kind: 'option',
+  minted: true,
+  contractId,
+  optionType: OptionType.CALL,
+  side: TradeSide.LONG,
+  strike: 620,
+  expiration: '2026-05-15',
+  openDate: '2026-06-01',
+  ...over,
+});
+
+const mintedPick = (
+  entryDate: string,
+  contractId: string,
+  over: Partial<ContractListPositionRow> = {},
+): ContractListPositionRow => ({
+  kind: 'position',
+  entryDate,
+  legs: [mintedLeg(contractId)],
   repeatsPrevious: false,
   ...over,
 });
@@ -228,6 +255,24 @@ describe('ContractListPickerComponent', () => {
     // Entry-date weekday cell — the default fixture starts Mon 2026-06-01.
     const firstRow = el(fixture).querySelector<HTMLElement>('.rows-table tbody tr.pick-row')!;
     expect(firstRow.querySelector('.dow-cell')!.textContent?.trim()).toBe('Mon');
+  });
+
+  it('renders a minted leg row — real fields, — snapshot cells, no repeat badge (#2044)', async () => {
+    await setup(
+      listDoc({
+        rows: [mintedPick('2026-06-01', 'SPY260515C00620000'), pick('2026-06-02', 'AAA')],
+      }),
+    );
+    const fixture = await render();
+
+    const row = el(fixture).querySelector<HTMLElement>('.rows-table tbody tr.pick-row')!;
+    const text = row.textContent!;
+    expect(text).toContain('SPY260515C00620000');
+    expect(text).toContain('620.00');
+    expect(text).toContain('2026-05-15');
+    expect(row.querySelector('.repeat-badge')).toBeNull();
+    const nums = Array.from(row.querySelectorAll('td.num')).map((td) => td.textContent!.trim());
+    expect(nums).toEqual(['—', '—', '—', '—', '620.00', '—', '—', '—', '—', '—']);
   });
 
   it('renders the provenance line from the active doc', async () => {

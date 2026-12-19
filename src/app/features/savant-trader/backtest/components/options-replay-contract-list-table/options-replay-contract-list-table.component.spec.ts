@@ -11,6 +11,7 @@ import { OptionType } from '@options/common';
 import type {
   ContractListRow,
   ContractListPositionRow,
+  MintedOptionLeg,
   PickDocCoordinate,
   PositionOptionLeg,
 } from '@options-replay/contracts';
@@ -56,6 +57,20 @@ function makeRow(
     ...over,
   };
 }
+
+/** Minted position leg (OSM/ledger source — #2044): real fields only,
+ *  no entry-day snapshot. The table renders '—' for absent cells. */
+const mintedLeg = (over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
+  kind: 'option',
+  minted: true,
+  contractId: 'SPY260515C00620000',
+  optionType: OptionType.CALL,
+  side: TradeSide.LONG,
+  strike: 620,
+  expiration: '2026-05-15',
+  openDate: '2026-04-01',
+  ...over,
+});
 
 const noSel = (entryDate: string): ContractListRow => ({
   kind: 'no-selection',
@@ -166,6 +181,27 @@ describe('OptionsReplayContractListTableComponent', () => {
     buttons[0].click();
     expect(emitted.length).toBe(1);
     expect(emitted[0].contractId).toBe('SPY260220P00550000');
+  });
+
+  it('renders a minted leg with real fields, — snapshot cells, and no inspect action (#2044)', async () => {
+    const fixture = await setup([
+      {
+        kind: 'position',
+        entryDate: '2026-04-01',
+        legs: [mintedLeg()],
+        repeatsPrevious: false,
+      },
+    ]);
+    const text: string = fixture.nativeElement.textContent;
+    expect(text).toContain('SPY260515C00620000');
+    expect(text).toContain('BTO');
+    expect(text).toContain('2026-05-15');
+    expect(text).toContain('620.00');
+    const nums = [...fixture.nativeElement.querySelectorAll('.pick-row td.num')].map(
+      (el: Element) => el.textContent.trim(),
+    );
+    expect(nums).toEqual(['620.00', '—', '—', '—', '—', '—', '—', '—']);
+    expect(fixture.nativeElement.querySelector('.inspect-button')).toBeNull();
   });
 
   it('maps side to STO for short and BTO for long', async () => {

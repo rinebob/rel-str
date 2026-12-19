@@ -26,6 +26,11 @@ import type { NoSelectionReason } from '@options-replay/contracts';
 import { DAYS, daysBetween } from '../../../shared/utils/date.util';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
 import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
+import {
+  mintedLeg,
+  pickDocLeg,
+  stockLeg,
+} from '../../utils/contract-list-emit.util';
 import { OptionGroupGeneratorStore } from '../../stores/option-group-generator.store';
 import {
   CHUNK_SIZE_OPTIONS,
@@ -279,6 +284,10 @@ export class ContractListPickerComponent {
   sideLabel(side: TradeSide): string {
     return side === TradeSide.SHORT ? 'STO' : 'BTO';
   }
+
+  readonly pickDocLeg = pickDocLeg;
+  readonly mintedLeg = mintedLeg;
+  readonly stockLeg = stockLeg;
 
   noSelectionLabel(reason?: NoSelectionReason): string {
     switch (reason) {

@@ -18,8 +18,12 @@
 import type {
   ContractListPositionRow,
   ContractListRow,
+  MintedOptionLeg,
   PositionLeg,
+  PositionOptionLeg,
+  PositionStockLeg,
 } from '@options-replay/contracts';
+import { isMintedOptionLeg } from '@options-replay/contracts';
 import type {
   PlottedContractEntry,
   PlottedEntry,
@@ -42,6 +46,20 @@ export const positionRowsOf = (rows: ContractListRow[] | undefined): ContractLis
  *  contract-emittable shape (shared by the replay slice, #1890). */
 export const singleOptionLeg = (row: ContractListPositionRow) =>
   row.legs.length === 1 && row.legs[0].kind === 'option' ? row.legs[0] : null;
+
+/** Pick-doc option leg — the only union member carrying entry-day
+ *  snapshot fields (Δ/IV/mark/…). Template display arms bind via `as` —
+ *  minted and stock legs render `—` cells instead. */
+export const pickDocLeg = (leg: PositionLeg): PositionOptionLeg | null =>
+  leg.kind === 'option' && !isMintedOptionLeg(leg) ? leg : null;
+
+/** Ledger-minted option leg (strategy-instance rows) — real contract
+ *  fields, no snapshot cells. */
+export const mintedLeg = (leg: PositionLeg): MintedOptionLeg | null =>
+  isMintedOptionLeg(leg) ? leg : null;
+
+export const stockLeg = (leg: PositionLeg): PositionStockLeg | null =>
+  leg.kind === 'stock' ? leg : null;
 
 /** Order-independent leg-set signature — groups repeats of the same
  *  position across pick days (and collapses repeated rejections). For

@@ -14,6 +14,7 @@ import { OptionType } from '@options-contract/contracts';
 import type {
   ContractListNoSelectionRow,
   ContractListPositionRow,
+  MintedOptionLeg,
   PickDocCoordinate,
   PositionLeg,
   PositionOptionLeg,
@@ -264,5 +265,56 @@ describe('rowEmitKey', () => {
         ]),
       ),
     );
+  });
+});
+
+describe('minted option legs — strategy-instance rows (task #2044)', () => {
+  const minted = (over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
+    kind: 'option',
+    minted: true,
+    contractId: 'QQQ261016C00710000',
+    optionType: OptionType.CALL,
+    side: TradeSide.LONG,
+    strike: 710,
+    expiration: '2026-10-16',
+    openDate: '2026-03-24',
+    ...over,
+  });
+
+  it('1-leg minted rows emit contract entries and pair lines identically to pick-doc legs', () => {
+    const row = posRow('2026-03-24', [minted()]);
+    const { entries, rejected } = rowsToMixedEntries([row], EMIT);
+    expect(rejected).toEqual([]);
+    expect(entries).toEqual([
+      { contractId: 'QQQ261016C00710000', openDate: '2026-03-24', markerDates: ['2026-03-24'] },
+    ]);
+    expect(toPairLines([row])).toEqual(['2026-03-24,QQQ261016C00710000']);
+    expect(rowEmitKey(row)).toBe('QQQ261016C00710000');
+  });
+
+  it('minted spread legs emit the same spread entry as the equivalent pick-doc legs', () => {
+    const mintedRow = posRow('2026-03-24', [
+      minted(),
+      minted({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+    ]);
+    const pickDocRow = posRow('2026-03-24', [
+      optLeg(),
+      optLeg({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+    ]);
+    expect(rowsToMixedEntries([mintedRow], EMIT)).toEqual(rowsToMixedEntries([pickDocRow], EMIT));
+    expect(rowEmitKey(mintedRow)).toBe(rowEmitKey(pickDocRow));
+  });
+
+  it('the minted leg-set signature is deterministic and order-independent', () => {
+    const forward = posRow('2026-03-24', [
+      minted(),
+      minted({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+    ]);
+    const reversed = posRow('2026-03-24', [
+      minted({ contractId: 'QQQ261016C00720000', side: TradeSide.SHORT, strike: 720 }),
+      minted(),
+    ]);
+    expect(rowEmitKey(forward)).toBe(rowEmitKey(reversed));
+    expect(rowEmitKey(forward)).toBe(rowEmitKey(forward));
   });
 });

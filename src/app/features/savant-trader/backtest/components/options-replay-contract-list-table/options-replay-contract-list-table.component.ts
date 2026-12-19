@@ -21,6 +21,11 @@ import type {
   NoSelectionReason,
 } from '@options-replay/contracts';
 import type { PickDocMeta } from '../../common/options-replay.types';
+import {
+  mintedLeg,
+  pickDocLeg,
+  stockLeg,
+} from '../../../utils/contract-list-emit.util';
 
 /** View row — a position row verbatim, or a marker row with a resolved label. */
 interface TableRow {
@@ -62,6 +67,9 @@ export class OptionsReplayContractListTableComponent {
   readonly inspect = output<ContractInspectTarget>();
 
   readonly sideLabel = sideLabel;
+  readonly pickDocLeg = pickDocLeg;
+  readonly mintedLeg = mintedLeg;
+  readonly stockLeg = stockLeg;
 
   /** Coverage header text — only on success docs carrying pickDocMeta. */
   readonly coverageText = computed(() => {

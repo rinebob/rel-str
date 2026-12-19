@@ -16,7 +16,7 @@ import type {
   ContractListPositionRow,
   ContractListRow,
   PickDocCoordinate,
-  PositionLeg,
+  PositionOptionLeg,
 } from '@options-replay/contracts';
 import type { OptionsContractListUi } from '../backtest/common/options-replay.types';
 import { ContractListService } from '../services/contract-list.service';
@@ -38,8 +38,8 @@ const COORDINATE: PickDocCoordinate = {
 const leg = (
   contractId: string,
   side = TradeSide.LONG,
-  over: Partial<PositionLeg> = {},
-): PositionLeg => ({
+  over: Partial<PositionOptionLeg> = {},
+): PositionOptionLeg => ({
   kind: 'option',
   side,
   coordinate: COORDINATE,

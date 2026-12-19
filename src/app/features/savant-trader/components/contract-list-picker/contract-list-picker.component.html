@@ -113,12 +113,12 @@
                         </td>
                         <td class="entry-date">{{ first ? row.entryDate : '' }}</td>
                         <td class="dow-cell">{{ first ? dow(row.entryDate) : '' }}</td>
-                        <td class="num">{{ leg.underlyingClose | number:'1.2-2' }}</td>
-                        @if (leg.kind === 'option') {
-                          <td class="num">{{ leg.delta | number:'1.2-2' }}</td>
-                          <td class="num">{{ leg.iv | percent:'1.0-1' }}</td>
-                          <td class="contract-id" [title]="leg.contractId">
-                            {{ leg.contractId }}
+                        @if (pickDocLeg(leg); as pl) {
+                          <td class="num">{{ pl.underlyingClose | number:'1.2-2' }}</td>
+                          <td class="num">{{ pl.delta | number:'1.2-2' }}</td>
+                          <td class="num">{{ pl.iv | percent:'1.0-1' }}</td>
+                          <td class="contract-id" [title]="pl.contractId">
+                            {{ pl.contractId }}
                             @if (first && row.repeatsPrevious) {
                               <span class="repeat-badge" title="Same position as the prior trading day — still a distinct position entry">↻ repeat</span>
                             }
@@ -126,18 +126,37 @@
                               <span class="legs-badge" title="Position row — the checkbox selects the whole day">{{ row.legs.length }} legs</span>
                             }
                           </td>
-                          <td class="num">{{ leg.mark | number:'1.2-2' }}</td>
-                          <td class="num">{{ leg.strike | number:'1.2-2' }}</td>
-                          <td>{{ leg.expiration }}</td>
-                          <td class="num">{{ leg.dte }}</td>
-                          <td class="num">{{ leg.bid | number:'1.2-2' }}</td>
-                          <td class="num">{{ leg.ask | number:'1.2-2' }}</td>
-                          <td class="num">{{ leg.volume }}</td>
-                          <td class="num">{{ leg.openInterest }}</td>
-                        } @else {
+                          <td class="num">{{ pl.mark | number:'1.2-2' }}</td>
+                          <td class="num">{{ pl.strike | number:'1.2-2' }}</td>
+                          <td>{{ pl.expiration }}</td>
+                          <td class="num">{{ pl.dte }}</td>
+                          <td class="num">{{ pl.bid | number:'1.2-2' }}</td>
+                          <td class="num">{{ pl.ask | number:'1.2-2' }}</td>
+                          <td class="num">{{ pl.volume }}</td>
+                          <td class="num">{{ pl.openInterest }}</td>
+                        } @else if (mintedLeg(leg); as ml) {
                           <td class="num">—</td>
                           <td class="num">—</td>
-                          <td class="contract-id" title="Stock leg — plots only inside a supported option-leg set">STOCK {{ sideLabel(leg.side) }}</td>
+                          <td class="num">—</td>
+                          <td class="contract-id" [title]="ml.contractId">
+                            {{ ml.contractId }}
+                            @if (first && row.legs.length > 1) {
+                              <span class="legs-badge" title="Position row — the checkbox selects the whole day">{{ row.legs.length }} legs</span>
+                            }
+                          </td>
+                          <td class="num">—</td>
+                          <td class="num">{{ ml.strike | number:'1.2-2' }}</td>
+                          <td>{{ ml.expiration }}</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                        } @else if (stockLeg(leg); as sl) {
+                          <td class="num">{{ sl.underlyingClose | number:'1.2-2' }}</td>
+                          <td class="num">—</td>
+                          <td class="num">—</td>
+                          <td class="contract-id" title="Stock leg — plots only inside a supported option-leg set">STOCK {{ sideLabel(sl.side) }}</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td>—</td>
