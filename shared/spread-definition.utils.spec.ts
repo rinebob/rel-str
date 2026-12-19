@@ -308,16 +308,17 @@ describe('spreadResultToPlottedData', () => {
     expect(out.series).toHaveLength(2);
   });
 
-  it('passes string marks/OHLC/greeks through verbatim — negatives and zeros survive', () => {
+  it('passes string marks/OHLC/bid-ask through verbatim — negatives and zeros survive', () => {
     const out = spreadResultToPlottedData(item);
     const [d1, d2] = out.series;
     expect(d1.mark).toBe('-1.24');
     expect(d1.open).toBe('-1.30');
     expect(d1.high).toBe('-1.10');
     expect(d1.low).toBe('-1.45');
-    expect(d1.delta).toBe('-0.31');
     expect(d1.bid).toBe('-1.40');
     expect(d1.ask).toBe('-1.10');
+    expect(d1.delta).toBe('-0.31');
+    expect(d1.rho).toBe('-0.05');
     expect(d2.mark).toBe('0.00');
   });
 

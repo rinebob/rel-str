@@ -153,10 +153,11 @@ export function spreadLabel(
 
 /**
  * Normalize a successful SA batch item into the common plotted-series
- * shape — string marks/OHLC/greeks pass through verbatim (absent stays
- * absent, never zeroed); `legs`/`gaps`/`spreadType`/`debitOrCredit`/
- * `index`/legacy `price` never leak. Envelope fields pass through so
- * `chartOhlcDisclaimer` dedupe works unchanged.
+ * shape — pass through only the fields `PlottedSeriesResponse` carries:
+ * string values verbatim (absent stays absent, never zeroed); `legs`,
+ * `gaps`, `spreadType`, `debitOrCredit`, `index`, legacy `price` never
+ * leak. Envelope fields pass through so `chartOhlcDisclaimer` dedupe
+ * works unchanged.
  */
 export function spreadResultToPlottedData(
   item: SpreadBatchItemSuccess,
