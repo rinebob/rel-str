@@ -28,9 +28,13 @@ spot-check symbol list.
 **Legs:**
 
 1. **Artifact shape** — parses as `SignalHistogramArtifact`; version,
-   `generatedAt`, `universe`, `symbols`, `signals` all well-formed;
-   every row's symbol is keyed in the attr table; rows sorted by
-   `(d, s)` and fully deduped on `(s, d, dir)`.
+   `generatedAt`, `signalTypes`, `universe`, `symbols`, `signals` all
+   well-formed; every row's symbol is keyed in the attr table; rows
+   sorted by `(d, s)` and fully deduped on `(s, d, dir)`. Per-row `t`
+   is a non-empty sorted `string[]` of registered type ids
+   (`signalTypeId`); `signalTypes` deep-equals the code registry
+   (`SIGNAL_HISTOGRAM_TYPES`); the co-fire census (`t.length > 1`)
+   is counted and every `t` id resolves against the registry.
 2. **Ground truth vs `st-signals`** — per spot symbol, each real
    `CONFIRMED` doc (symbol, timeframe `D`, signalType contains
    `ST_TREND_RIDER`) must sit within **±5 calendar days** of a
@@ -70,7 +74,9 @@ CONFIRMED keys; JPM/MSFT mid-Oct clusters sit at the 50% per-symbol
 floor. The gates catch a *broken* recompute (≈0% overlap) while
 tolerating structural drift.
 
-Reference numbers as of 2026-12-10 (drift expected — counts are sanity
-bounds, not pinned): 344 processed / 5 skipped, 74,913 deduped rows
-(94,787 pre-dedupe), 349 attr-table symbols, date range
-2019-08-19 → 2026-12-10, artifact ≈3.2 MB.
+Reference numbers as of the v2 regen on 2026-12-16 (drift expected —
+counts are sanity bounds, not pinned): 344 processed / 5 skipped,
+75,051 deduped rows (94,951 pre-dedupe → 19,900 co-fired rows
+carrying `t.length > 1`; V1-only 30,265, V2-only 24,886),
+349 attr-table symbols, date range 2019-08-19 → 2026-12-16,
+artifact ≈5.5 MB.

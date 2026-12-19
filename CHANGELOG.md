@@ -28,6 +28,12 @@
 ### Fixed
 - [Portfolio Dashboard] 219-953_FE-BUG-PORTFOLIO: whole-share stop gate surfaced on fractional positions — shared `stop-loss-form` `quantityNote` renders `<1 sh` → "Stop orders require whole shares — this position holds X", fractional ≥1 → "Stop covers N of X shares", 0 → "No shares to protect"; dialog passes raw `formQuantity` (ticket-bound `quantity` stays truncated per spec); resolves the silent dead-end found in QA (F-1) where SNDK's Stop button appeared to do nothing — the broker refuses fractional stop orders and the UI now explains why
 
+## [2026-12-18]
+
+### Added
+- [Signal Analytics] 1900-1981_BE-IMPL-BACKTEST: v2 histogram asset regenerated + committed (Thread #1969, Blueprint #1978) — `src/assets/data/signal-histogram.json` rewritten by the live generator run (read-only, tmp+rename): 75,051 deduped rows from 94,951 emitted → 19,900 co-fired rows carrying `t:["D_ST_TREND_RIDER_V1","D_ST_TREND_RIDER_V2"]` (V1-only 30,265 / V2-only 24,886), `version: 2`, `signalTypes` registry snapshot, range 2019-08-19 → 2026-12-16; `universe.union` contract-declared (review fix — field shipped in the v1 asset but was never typed; added to `SignalHistogramArtifact.universe`, `assembleArtifact` param, and all construct sites); `1921-generate` verify extended for v2 (per-row sorted non-empty `t`, registry deep-equals, co-fire census, unregistered-id gate); legacy verify scripts repaired under the required-`t` contract (1919 literals + `signalTypes`/`union` + version pin 1→2; 1920 literals + `t`-union assert); 81/81 histogram specs + 24,616/24,616 full suite
+- [Signal Analytics] 1900-1981_DOCS-BACKTEST: Task #1981 docs — IMPL/TEST-BACKTEST-BE (Complete — regen + verify scope), CODE-REVIEW (PASS — `union` contract drift + unregistered-id error detail fixed in-gate), UAT (Complete, QA #2024 — S1–S6 green, 16/16 tsx asset checks, verify ×3 live green) + verify-guide v2 numbers + CONTEXT.md glossary (Canonical signal-type id, Co-fire set) + changelog
+
 ## [2026-12-17]
 
 ### Added

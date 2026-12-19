@@ -16,6 +16,14 @@ _Avoid_: Savant Trader app vs SA confusion, frontend
 
 One detected signal identified by its source run, symbol, timeframe, and signal type. A later detection is a different occurrence even when it has the same symbol.
 
+## Canonical signal-type id
+
+The interval-namespaced, direction-stripped identifier a histogram row carries in `t` (e.g. `D_ST_TREND_RIDER_V1`). Derived from the emitted `signalType` by stripping a trailing `_(LONG|SHORT)` (the row's `dir` already carries direction). Families embedding direction mid-string register explicit ids — `signalTypeId()` is the TR-family default, not a universal parser.
+
+## Co-fire set
+
+The `t: string[]` on a `SignalHistogramRow` — every canonical signal-type id that fired on the row's (symbol, date, direction). Sorted, ≥1 entry; >1 means detectors co-fired (e.g. V1+V2 same day). Produced by `dedupeSignals` unioning the collapsed rows' type sets.
+
 ## ACCEPT
 
 A durable decision that a signal occurrence is a worthwhile trading candidate. Accepting creates an Order Ticket. Toggling accept off deletes the ticket.
