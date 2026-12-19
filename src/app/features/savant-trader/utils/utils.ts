@@ -226,12 +226,19 @@ export function shouldShowInListFilter(
   filter: SymbolListFilter,
   exclusiveKeys: readonly string[],
   optionsEnabledSymbols: ReadonlySet<string>,
+  /** Active derived-filter membership - uppercase symbols, same convention
+   *  as `lists` values/`optionsEnabledSymbols`. Intersects BEFORE any
+   *  filter branch: `undefined` = no narrowing, an empty set empties every
+   *  pool including ALL (#1988). */
+  derivedSymbols?: ReadonlySet<string>,
 ): boolean {
+  const sym = symbol.toUpperCase();
+  if (derivedSymbols !== undefined && !derivedSymbols.has(sym)) return false;
   if (filter === 'ALL') return true;
-  if (filter === OPTIONS_ENABLED) return optionsEnabledSymbols.has(symbol.toUpperCase());
+  if (filter === OPTIONS_ENABLED) return optionsEnabledSymbols.has(sym);
   if (filter === NO_MEMBERSHIP) return isUntriaged(symbol, lists, exclusiveKeys);
   const list = lists[filter] ?? [];
-  return list.includes(symbol.toUpperCase());
+  return list.includes(sym);
 }
 
 /** Market cap tier display label. */
@@ -698,6 +705,8 @@ export interface BuildFilteredCandidatesInput {
   exclusiveListKeys: readonly string[];
   /** Options-enabled mirror as a Set — the OPTIONS_ENABLED pseudo-filter's membership source (#1868). */
   optionsEnabledSymbols: ReadonlySet<string>;
+  /** Active derived-filter membership — intersect-narrows the candidate pool when set (#1988). */
+  derivedSymbols?: ReadonlySet<string>;
   activeListFilter: SymbolListFilter;
 }
 
@@ -709,7 +718,7 @@ export interface BuildFilteredCandidatesInput {
 export function buildFilteredCandidates(input: BuildFilteredCandidatesInput): StSymbolProfile[] {
   const {
     signalSymbols, allSymbols, showAll, symbolLists,
-    exclusiveListKeys, optionsEnabledSymbols, activeListFilter,
+    exclusiveListKeys, optionsEnabledSymbols, derivedSymbols, activeListFilter,
   } = input;
   const signalSet = new Set(signalSymbols.map((s) => s.symbol));
   const candidates = [
@@ -717,7 +726,7 @@ export function buildFilteredCandidates(input: BuildFilteredCandidatesInput): St
     ...(showAll ? allSymbols.filter((p) => !signalSet.has(p.symbol)) : []),
   ];
   return candidates.filter((p) =>
-    shouldShowInListFilter(p.symbol, symbolLists, activeListFilter, exclusiveListKeys, optionsEnabledSymbols),
+    shouldShowInListFilter(p.symbol, symbolLists, activeListFilter, exclusiveListKeys, optionsEnabledSymbols, derivedSymbols),
   );
 }
 
@@ -732,6 +741,8 @@ export interface BuildSymbolGroupsInput {
   exclusiveListKeys: readonly string[];
   /** Options-enabled mirror as a Set — threaded to buildFilteredCandidates (#1868). */
   optionsEnabledSymbols: ReadonlySet<string>;
+  /** Active derived-filter membership — threaded to buildFilteredCandidates (#1988). */
+  derivedSymbols?: ReadonlySet<string>;
   activeListFilter: SymbolListFilter;
   /** Set of symbols flagged for review (bookmark), independent of ticket actions. */
   reviewFlagSymbols: Set<string>;
@@ -754,6 +765,7 @@ export function buildSymbolGroups(input: BuildSymbolGroupsInput): SymbolGroup[] 
     symbolLists,
     exclusiveListKeys,
     optionsEnabledSymbols,
+    derivedSymbols,
     activeListFilter,
     reviewFlagSymbols,
     historyCache,
@@ -771,6 +783,7 @@ export function buildSymbolGroups(input: BuildSymbolGroupsInput): SymbolGroup[] 
     symbolLists,
     exclusiveListKeys,
     optionsEnabledSymbols,
+    derivedSymbols,
     activeListFilter,
   });
 

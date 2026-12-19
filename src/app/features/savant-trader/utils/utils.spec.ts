@@ -246,6 +246,36 @@ describe('buildSymbolGroups', () => {
     const symbols = groups.flatMap((g) => g.rows.map((r) => r.profile.symbol));
     expect(symbols).toEqual(expect.arrayContaining(['AAPL', 'SPY']));
   });
+  describe('derivedSymbols (#1988)', () => {
+  it('threads derivedSymbols to the candidate filter — intersect narrows the groups', () => {
+    const input = baseInput({
+      signalSymbols: [
+        mockProfile(TEST_CREATED_AT, { symbol: 'AAPL', sector: 'Technology', marketCap: 1000 }),
+        mockProfile(TEST_CREATED_AT, { symbol: 'XOM', sector: 'Energy', marketCap: 500 }),
+      ],
+      symbolLists: { PRIMARY: ['AAPL', 'XOM'] },
+      exclusiveListKeys: ['PRIMARY'],
+      activeListFilter: 'PRIMARY',
+      derivedSymbols: new Set(['AAPL']),
+    });
+    const groups = buildSymbolGroups(input);
+    expect(groups.length).toBe(1);
+    expect(groups[0].label).toBe('Technology');
+    expect(groups[0].rows.map((r) => r.profile.symbol)).toEqual(['AAPL']);
+  });
+
+  it('empty derived set produces zero groups — no fallback', () => {
+    const input = baseInput({
+      signalSymbols: [mockProfile(TEST_CREATED_AT, { symbol: 'AAPL' })],
+      symbolLists: { PRIMARY: ['AAPL'] },
+      exclusiveListKeys: ['PRIMARY'],
+      activeListFilter: 'PRIMARY',
+      derivedSymbols: new Set<string>(),
+    });
+    expect(buildSymbolGroups(input)).toEqual([]);
+  });
+  });
+
 });
 
 describe('mapSymbolProfile', () => {
@@ -371,6 +401,52 @@ describe('shouldShowInListFilter', () => {
 
   it('OPTIONS_ENABLED membership is case-insensitive', () => {
     expect(shouldShowInListFilter('aapl', lists, OPTIONS_ENABLED, exclusiveKeys, enabled)).toBe(true);
+  });
+
+  describe('derivedSymbols intersect (#1988)', () => {
+    const derived = new Set(['AAPL']);
+
+    it('narrows the list pick both directions — member-not-derived and derived-not-member both drop', () => {
+      // AAPL in PRIMARY ∩ derived → kept; MSFT in PRIMARY but not derived → dropped.
+      expect(shouldShowInListFilter('AAPL', lists, 'PRIMARY', exclusiveKeys, noEnabled, derived)).toBe(true);
+      expect(shouldShowInListFilter('MSFT', lists, 'PRIMARY', exclusiveKeys, noEnabled, derived)).toBe(false);
+      // TSLA in derived would still need list membership — derived never widens the pool.
+      const derivedWithTsla = new Set(['AAPL', 'TSLA']);
+      expect(shouldShowInListFilter('TSLA', lists, 'PRIMARY', exclusiveKeys, noEnabled, derivedWithTsla)).toBe(false);
+    });
+
+    it('narrows ALL — the sentinel pool still intersects', () => {
+      expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys, noEnabled, derived)).toBe(true);
+      expect(shouldShowInListFilter('NVDA', lists, 'ALL', exclusiveKeys, noEnabled, derived)).toBe(false);
+    });
+
+    it('narrows OPTIONS_ENABLED and NO_MEMBERSHIP the same way', () => {
+      expect(shouldShowInListFilter('AAPL', lists, OPTIONS_ENABLED, exclusiveKeys, enabled, derived)).toBe(true);
+      expect(shouldShowInListFilter('MSFT', lists, OPTIONS_ENABLED, exclusiveKeys, enabled, derived)).toBe(false);
+      // NVDA is untriaged + in derived → kept; AAPL is triaged → dropped regardless.
+      const derivedNvda = new Set(['NVDA']);
+      expect(shouldShowInListFilter('NVDA', lists, NO_MEMBERSHIP, exclusiveKeys, noEnabled, derivedNvda)).toBe(true);
+      expect(shouldShowInListFilter('AAPL', lists, NO_MEMBERSHIP, exclusiveKeys, noEnabled, derivedNvda)).toBe(false);
+    });
+
+    it('empty derived set → empty intersect, no fallback to the list pool', () => {
+      const empty = new Set<string>();
+      expect(shouldShowInListFilter('AAPL', lists, 'PRIMARY', exclusiveKeys, noEnabled, empty)).toBe(false);
+      expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys, noEnabled, empty)).toBe(false);
+    });
+
+    it('undefined derived leaves the pool unchanged — no signature break', () => {
+      expect(shouldShowInListFilter('MSFT', lists, 'PRIMARY', exclusiveKeys, noEnabled, undefined)).toBe(true);
+      expect(shouldShowInListFilter('NVDA', lists, 'ALL', exclusiveKeys, noEnabled)).toBe(true);
+    });
+
+    it('derived membership is case-insensitive like list membership', () => {
+      expect(shouldShowInListFilter('aapl', lists, 'ALL', exclusiveKeys, noEnabled, derived)).toBe(true);
+      // Set-side contract pinned: derived sets carry uppercase symbols (the
+      // store's zw derivation + catalog values are uppercase by construction);
+      // a lowercase set silently narrows to nothing.
+      expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys, noEnabled, new Set(['aapl']))).toBe(false);
+    });
   });
 });
 

@@ -186,6 +186,30 @@ describe('filterGalleryCards', () => {
     const out = filterGalleryCards(cards, { ...allFilter, listFilter: NO_MEMBERSHIP }, lists, noRejections);
     expect(out.map((c) => c.symbol)).toEqual(['TSLA']);
   });
+
+  it('derivedSymbols narrows the list pick — intersect, not override (#1988)', () => {
+    const lists: GalleryListContext = {
+      symbolLists: { PRIMARY: ['AAPL', 'TSLA'] },
+      exclusiveListKeys: ['PRIMARY'],
+      optionsEnabledSymbols: new Set<string>(),
+      derivedSymbols: new Set(['AAPL']),
+    };
+    const out = filterGalleryCards(cards, { ...allFilter, listFilter: 'PRIMARY' }, lists, noRejections);
+    expect(out.map((c) => c.symbol)).toEqual(['AAPL']);
+    // No derived pick → the same list context yields both members.
+    const wide = filterGalleryCards(cards, { ...allFilter, listFilter: 'PRIMARY' }, { ...lists, derivedSymbols: undefined }, noRejections);
+    expect(wide.map((c) => c.symbol).sort()).toEqual(['AAPL', 'TSLA']);
+  });
+
+  it('empty derived set drops every card — no fallback to the list pool (#1988)', () => {
+    const lists: GalleryListContext = {
+      symbolLists: { PRIMARY: ['AAPL'] },
+      exclusiveListKeys: ['PRIMARY'],
+      optionsEnabledSymbols: new Set<string>(),
+      derivedSymbols: new Set<string>(),
+    };
+    expect(filterGalleryCards(cards, { ...allFilter, listFilter: 'ALL' }, lists, noRejections)).toEqual([]);
+  });
 });
 
 describe('groupGalleryCards (#783) — mirrors signal-review buildSymbolGroups', () => {

@@ -80,6 +80,8 @@ export interface PositionListContext {
   exclusiveListKeys: readonly string[];
   /** Options-enabled mirror as a Set — the OPTIONS_ENABLED pseudo-filter's membership source (#1868). */
   optionsEnabledSymbols: ReadonlySet<string>;
+  /** Active derived-filter membership — intersect-narrows cards when set (#1988). */
+  derivedSymbols?: ReadonlySet<string>;
 }
 
 /** Calendar days between an ISO entry timestamp and `now`. */
@@ -175,7 +177,8 @@ export function buildPositionCards(
 }
 
 /** Side + symbol-list filters — same semantics as the signal gallery's
- *  list filter (`ALL` passes everything; a named list requires membership). */
+ *  list filter (`ALL` passes everything; a named list requires membership);
+ *  an active `derivedSymbols` intersects the list pool (#1988). */
 export function filterPositionCards(
   cards: PositionCard[],
   filter: PositionCardFilter,
@@ -184,7 +187,7 @@ export function filterPositionCards(
   return cards.filter(
     (c) =>
       (filter.side === 'all' || c.side === filter.side) &&
-      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys, lists.optionsEnabledSymbols),
+      shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys, lists.optionsEnabledSymbols, lists.derivedSymbols),
   );
 }
 

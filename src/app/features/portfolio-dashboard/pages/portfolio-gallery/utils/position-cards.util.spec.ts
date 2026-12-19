@@ -265,6 +265,30 @@ describe('filterPositionCards', () => {
     const out = filterPositionCards(cards, { ...NO_FILTERS, listFilter: 'PRIMARY' }, lists);
     expect(out.map((c) => c.symbol)).toEqual(['AAPL']);
   });
+
+  it('derivedSymbols narrows the list pick — intersect, not override (#1988)', () => {
+    const lists = {
+      symbolLists: { PRIMARY: ['AAPL', 'MSFT'] },
+      exclusiveListKeys: ['PRIMARY'],
+      optionsEnabledSymbols: new Set<string>(),
+      derivedSymbols: new Set(['MSFT']),
+    };
+    const out = filterPositionCards(cards, { ...NO_FILTERS, listFilter: 'PRIMARY' }, lists);
+    expect(out.map((c) => c.symbol)).toEqual(['MSFT']);
+    // No derived pick → the same list context yields both members.
+    const wide = filterPositionCards(cards, { ...NO_FILTERS, listFilter: 'PRIMARY' }, { ...lists, derivedSymbols: undefined });
+    expect(wide.map((c) => c.symbol).sort()).toEqual(['AAPL', 'MSFT']);
+  });
+
+  it('empty derived set drops every card — no fallback to the list pool (#1988)', () => {
+    const lists = {
+      symbolLists: {},
+      exclusiveListKeys: [] as string[],
+      optionsEnabledSymbols: new Set<string>(),
+      derivedSymbols: new Set<string>(),
+    };
+    expect(filterPositionCards(cards, NO_FILTERS, lists)).toEqual([]);
+  });
 });
 
 describe('sortFlatPositionCards', () => {
