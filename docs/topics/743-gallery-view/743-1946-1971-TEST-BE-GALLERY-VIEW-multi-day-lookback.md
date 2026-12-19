@@ -7,9 +7,9 @@
 **Topic Parent:** #743  
 **Domain:** GALLERY-VIEW  
 **Type:** TEST  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-16  
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-18  
 
 # Test Plan — BE: Multi-Day Signal Lookback
 

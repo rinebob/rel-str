@@ -7,9 +7,9 @@
 **Topic Parent:** #743  
 **Domain:** GALLERY-VIEW  
 **Type:** IMPL  
-**Status:** Draft  
+**Status:** Complete  
 **Created:** 2026-12-16  
-**Last Updated:** 2026-12-16  
+**Last Updated:** 2026-12-18  
 
 # Implementation Plan — BE: Multi-Day Signal Lookback
 
@@ -41,7 +41,13 @@ same-day shape end-to-end. Dedupe (`signalDedupeKey`) stays keyed on the
 functions/src/paper-trading/passes/backfill-signal-trade.ts   — modified: entry-date
                                                                  resolution + staged-drain
                                                                  branch reads entryAsOf
+functions/src/paper-trading/signal-trade-callables.ts         — modified: in-gate fix —
+                                                                 pick normalization
+                                                                 propagates+validates
+                                                                 entryAsOf
 tests/functions/paper-trading/backfill-signal-trade.test.ts   — modified: action-day legs
+functions/scripts/verify/paper-trading-2005-action-day-entry.ts/.md — added: seam replay
+                                                                 + static wiring pin
 ```
 
 ## Modules
@@ -119,5 +125,33 @@ npx tsc --noEmit
 - Action day with no stored bar at all (fresh symbol, ingest gap) →
   `lastTradingDay` finds nothing → same `no stored bar` error as a
   same-day mint hits; acceptable — spec pins it.
-- Auto-paper ingest never sends `entryAsOf` — verify the whitelist path
-  stays on the default branch (a spec pin, not a code change).
+- Auto-paper ingest never sends `entryAsOf` — verified: the pass builds
+  `applyEntryFill` inputs directly and never constructs a `SignalPick`;
+  verify-script leg 2 pins it statically.
+
+## Implementation notes (as-built)
+
+- `handleGeneratePaperSignalTrades` normalization re-enumerated pick
+  keys and would have dropped `entryAsOf` — same class of in-gate bug
+  the #2004 review caught in `signalPickFromReviewOccurrence`. Fixed
+  in-task: the field passes through + an `invalid-argument` arm rejects
+  unknown values; a spec leg pins both.
+- The cohort shares the entry basis (review pass-2 fixes): group
+  `idDate` keys on `entryDate` (PRD: "the group's create date stays the
+  action date") and staged expression tickets stamp
+  `terms.signalDate: entryDate` — that field is the fill path's
+  resolution coordinate, not provenance, so option legs resolve at the
+  entry day's pick-doc/live quotes alongside the equity fill.
+  `signalContext.barDate`/`origin.signalId` remain signal-dated.
+- Resume keys `entryIdx` on the stored entry fill (`seededEntry.date`,
+  ledger truth) — re-mints audit/walk bars since the real entry, not
+  today's action-day resolution; also lets a cross-basis pick complete
+  a crashed mint's missing marks instead of only deduping.
+- `entryDate < signalBarDate` refuses — a future-dated pick or a stale
+  corpus would mint an entry before the signal existed.
+- Resume audit + walk iterate a `postEntryBars` slice bounded at
+  `marketDate` for action-day mints — a stray future-dated stored bar
+  can neither mint a mark nor read as "missing" on re-mint.
+- `mintSeeded` admits any `SDS_BARS` entry on/before `marketDate` for
+  action-day picks (the fill date is unknowable before the bars read);
+  cross-basis re-picks still dedupe — verified by spec legs.
