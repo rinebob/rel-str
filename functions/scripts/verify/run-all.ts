@@ -111,6 +111,7 @@ const scripts = [
   'paper-trading-1950-options-gate.ts',
   'paper-trading-1825-2d-ingest-whitelist.ts',
   'indicator-lib-2015-ibs-algo-version.ts',
+  'indicator-lib-2017-emit-all-candidates.ts',
 ];
 
 let passed = 0;
