@@ -20,6 +20,7 @@
  */
 import {
   SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
+  SIGNAL_HISTOGRAM_TYPES,
   UNCLASSIFIED,
 } from '@st/histogram-artifact';
 import type {
@@ -39,7 +40,8 @@ const eq = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const artifact: SignalHistogramArtifact = {
   version: SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
   generatedAt: '2026-12-09T00:00:00.000Z',
-  universe: { primary: 215, secondary: 81, optionsEnabled: 130, resolved: 330 },
+  signalTypes: SIGNAL_HISTOGRAM_TYPES,
+  universe: { primary: 215, secondary: 81, optionsEnabled: 130, union: 340, resolved: 330 },
   symbols: {
     SPY: { sector: 'ETF', industry: 'Index', marketCapTier: UNCLASSIFIED, lists: ['PRIMARY', 'OPTIONS_ENABLED'] },
     NVDA: { sector: 'Technology', industry: 'Semiconductors', marketCapTier: 'mega', lists: ['PRIMARY'] },
@@ -48,18 +50,18 @@ const artifact: SignalHistogramArtifact = {
     // XLK intentionally absent — signals exist, attr table miss
   },
   signals: [
-    { s: 'NVDA', d: '2026-08-17', dir: 'long' },
-    { s: 'SMCI', d: '2026-08-17', dir: 'long' },
-    { s: 'JPM', d: '2026-08-17', dir: 'short' },
-    { s: 'SPY', d: '2026-08-18', dir: 'long' },
-    { s: 'XLK', d: '2026-08-18', dir: 'long' },
-    { s: 'NVDA', d: '2026-08-18', dir: 'short' },
-    { s: 'NVDA', d: '2026-08-19', dir: 'long' },
+    { s: 'NVDA', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+    { s: 'SMCI', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+    { s: 'JPM', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V2'] },
+    { s: 'SPY', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },
+    { s: 'XLK', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+    { s: 'NVDA', d: '2026-08-18', dir: 'short', t: ['D_ST_TREND_RIDER_V2'] },
+    { s: 'NVDA', d: '2026-08-19', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
   ],
 };
 
 // ── 2. Contract / round-trip ──
-check('version constant', SIGNAL_HISTOGRAM_ARTIFACT_VERSION === 1, String(SIGNAL_HISTOGRAM_ARTIFACT_VERSION));
+check('version constant', SIGNAL_HISTOGRAM_ARTIFACT_VERSION === 2, String(SIGNAL_HISTOGRAM_ARTIFACT_VERSION)); // literal pin — guards the constant itself
 check('UNCLASSIFIED sentinel', UNCLASSIFIED === 'unclassified', UNCLASSIFIED);
 const roundTripped = JSON.parse(JSON.stringify(artifact)) as SignalHistogramArtifact;
 check('JSON round-trip preserves shape', eq(roundTripped, artifact));

@@ -34,7 +34,7 @@ function fixtureArtifact(): SignalHistogramArtifact {
       { id: 'D_ST_TREND_RIDER_V1', label: 'Trend Rider V1' },
       { id: 'D_ST_TREND_RIDER_V2', label: 'Trend Rider V2' },
     ],
-    universe: { primary: 2, secondary: 2, optionsEnabled: 1, resolved: 6 },
+    universe: { primary: 2, secondary: 2, optionsEnabled: 1, union: 7, resolved: 6 },
     symbols: {
       AAPL: { sector: 'TECHNOLOGY', industry: 'SOFTWARE', marketCapTier: 'MEGA', lists: ['PRIMARY', 'OPTIONS_ENABLED'] },
       MSFT: { sector: 'TECHNOLOGY', industry: 'SOFTWARE', marketCapTier: 'MEGA', lists: ['PRIMARY'] },

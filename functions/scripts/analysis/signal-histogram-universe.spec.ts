@@ -141,7 +141,7 @@ describe('dedupeSignals', () => {
 });
 
 describe('assembleArtifact', () => {
-  const COUNTS = { primary: 2, secondary: 2, optionsEnabled: 2, resolved: 3 };
+  const COUNTS = { primary: 2, secondary: 2, optionsEnabled: 2, union: 5, resolved: 3 };
 
   it('sorts rows by (d, s) and fills the contract envelope', async () => {
     const u = await resolveUniverse(DB);

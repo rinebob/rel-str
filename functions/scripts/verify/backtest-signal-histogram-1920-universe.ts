@@ -117,13 +117,16 @@ async function main() {
 
   try {
     const rows: SignalHistogramRow[] = [
-      { s: 'SPY', d: '2026-08-17', dir: 'long' },
-      { s: 'SPY', d: '2026-08-17', dir: 'long' },
-      { s: 'SPY', d: '2026-08-18', dir: 'long' },
-      { s: 'SPY', d: '2026-08-17', dir: 'short' },
+      { s: 'SPY', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'SPY', d: '2026-08-17', dir: 'long', t: ['D_ST_TREND_RIDER_V2'] },
+      { s: 'SPY', d: '2026-08-18', dir: 'long', t: ['D_ST_TREND_RIDER_V1'] },
+      { s: 'SPY', d: '2026-08-17', dir: 'short', t: ['D_ST_TREND_RIDER_V2'] },
     ];
-    assert.equal(dedupeSignals(rows).length, 3);
-    ok('same-(sym,date,dir) collapse; cross-date + cross-dir kept');
+    const deduped = dedupeSignals(rows);
+    assert.equal(deduped.length, 3);
+    assert.deepEqual(deduped[0].t, ['D_ST_TREND_RIDER_V1', 'D_ST_TREND_RIDER_V2'],
+      'survivor carries the sorted type union');
+    ok('same-(sym,date,dir) collapse w/ t-union; cross-date + cross-dir kept');
   } catch (e) { fail('dedupeSignals', String(e)); }
 
   console.log(failures ? `\n${failures} check(s) FAILED` : '\nALL CHECKS PASSED');

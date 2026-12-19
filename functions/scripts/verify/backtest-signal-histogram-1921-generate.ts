@@ -10,9 +10,11 @@
  * ground-truthed against live `st-signals` emission records.
  *
  * Legs:
- *   1. artifact shape — parses, version/generatedAt/universe/symbols/
- *      signals fields, rows sorted by (d,s), every signaled symbol keyed
- *      in the attr table, attrs well-formed.
+ *   1. artifact shape — parses, version/generatedAt/signalTypes/universe/
+ *      symbols/signals fields, every row's t a sorted non-empty set of
+ *      registered type ids, registry snapshot matches the code registry,
+ *      co-fire census counted, rows sorted by (d,s), every signaled symbol
+ *      keyed in the attr table, attrs well-formed.
  *   2. ground truth — for 2 symbols (SPY + a second, default QQQ;
  *      override via SYMBOLS=), generated rows are compared to real
  *      `st-signals` docs (symbol, timeframe D, signalType contains
@@ -41,7 +43,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { SIGNAL_HISTOGRAM_ARTIFACT_VERSION } from '@st/histogram-artifact';
+import { SIGNAL_HISTOGRAM_ARTIFACT_VERSION, SIGNAL_HISTOGRAM_TYPES } from '@st/histogram-artifact';
 import type { SignalHistogramArtifact, SignalHistogramRow } from '@st/histogram-artifact';
 import { db } from '../../src/firebase-admin-init';
 import { ST_SIGNALS_ROOT } from '../../src/common/st-collections';
@@ -70,6 +72,9 @@ async function main() {
       assert.ok(/^\d{4}-\d{2}-\d{2}$/.test(r.d), `bad date ${r.d}`);
       assert.ok(r.dir === 'long' || r.dir === 'short', `bad dir ${r.dir}`);
       assert.ok(artifact.symbols[r.s], `row symbol ${r.s} not in attr table`);
+      // v2 (#1980/#1981): every row carries a sorted, non-empty co-fire set.
+      assert.ok(Array.isArray(r.t) && r.t.length >= 1, `row ${r.s}|${r.d}|${r.dir} missing t`);
+      assert.deepEqual([...r.t].sort(), r.t, `row ${r.s}|${r.d}|${r.dir} t not sorted`);
     }
     for (const [s, a] of Object.entries(artifact.symbols)) {
       assert.ok(typeof a.sector === 'string', `${s} sector`);
@@ -79,6 +84,19 @@ async function main() {
     }
     ok(`contract shape — ${artifact.signals.length} rows, ${Object.keys(artifact.symbols).length} symbols`);
   } catch (e) { fail('artifact contract', String(e)); }
+
+  try {
+    // v2 (#1980/#1981): registry snapshot on the artifact; co-fire rows exist.
+    assert.deepEqual(artifact.signalTypes, [...SIGNAL_HISTOGRAM_TYPES],
+      'signalTypes snapshot != registry');
+    const registered = new Set(SIGNAL_HISTOGRAM_TYPES.map((t) => t.id));
+    const coFired = artifact.signals.filter((r) => r.t.length > 1);
+    const unregistered = artifact.signals.filter((r) => r.t.some((id) => !registered.has(id)));
+    assert.ok(coFired.length > 0, 'no co-fired (t.length>1) rows — merge never exercised');
+    assert.equal(unregistered.length, 0,
+      `rows carry unregistered type ids: ${[...new Set(unregistered.flatMap((r) => r.t.filter((id) => !registered.has(id))))].join(',')}`);
+    ok(`signalTypes registry snapshot + ${coFired.length} co-fired rows, all ids registered`);
+  } catch (e) { fail('v2 signalTypes/co-fire', String(e)); }
 
   try {
     const sorted = [...artifact.signals].sort((a, b) => a.d.localeCompare(b.d) || a.s.localeCompare(b.s));

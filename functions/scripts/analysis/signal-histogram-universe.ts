@@ -136,7 +136,7 @@ export function dedupeSignals(rows: SignalHistogramRow[]): SignalHistogramRow[] 
 export function assembleArtifact(
   rows: SignalHistogramRow[],
   symbols: Record<string, SignalHistogramSymbolAttrs>,
-  universe: { primary: number; secondary: number; optionsEnabled: number; resolved: number },
+  universe: { primary: number; secondary: number; optionsEnabled: number; union: number; resolved: number },
   generatedAt = new Date().toISOString(),
 ): SignalHistogramArtifact {
   return {

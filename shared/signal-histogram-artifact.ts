@@ -90,6 +90,8 @@ export interface SignalHistogramArtifact {
     primary: number;
     secondary: number;
     optionsEnabled: number;
+    /** |PRIMARY ∪ SECONDARY ∪ OPTIONS_ENABLED| — pre-resolution count */
+    union: number;
     /** symbols actually scanned (post ∩ symbol-data / bar gates) */
     resolved: number;
   };
