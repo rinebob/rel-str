@@ -104,13 +104,26 @@ export async function handleGeneratePaperSignalTrades(
         'each pick needs a non-empty symbol + signalType and a YYYY-MM-DD signalBarDate',
       );
     }
+    if (
+      it.entryAsOf !== undefined &&
+      it.entryAsOf !== 'signal-bar' &&
+      it.entryAsOf !== 'action-day'
+    ) {
+      throw new HttpsError(
+        'invalid-argument',
+        `entryAsOf must be 'signal-bar' or 'action-day' — got '${String(it.entryAsOf)}'`,
+      );
+    }
   }
   // Normalize once — id builders uppercase internally but getBars and the
-  // stamped trade/ticket fields carry the literal pick.
+  // stamped trade/ticket fields carry the literal pick. `entryAsOf`
+  // (#2005) must pass through untouched — a dropped basis silently
+  // reverts an action-day pick to a backdated mint.
   const picks: SignalPick[] = items.map((it) => ({
     symbol: it.symbol.trim().toUpperCase(),
     signalType: it.signalType.trim(),
     signalBarDate: it.signalBarDate.trim(),
+    ...(it.entryAsOf ? { entryAsOf: it.entryAsOf } : {}),
   }));
 
   // Per-symbol bars cache — a curated batch clusters on few symbols and

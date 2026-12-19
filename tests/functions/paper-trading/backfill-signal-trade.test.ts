@@ -343,6 +343,16 @@ describe('backfillSignalTrade', () => {
     assert.equal(minted.lastMarkedAt, BAR_DATE);
   });
 
+  it('interim-flagged signal bar mints at its stored close (#1754 — stale flags must not strand signals)', async () => {
+    const bars = [{ ...bar(BAR_DATE, 100), barStatus: 0 as const }];
+    const { deps, store } = makeDeps({ bars });
+    const res = await backfillSignalTrade(PICK, deps);
+    assert.equal(res.status, 'created');
+    const minted = store.trades.get(tradeIdFor())!;
+    assert.equal(minted.fills.find((f) => f.role === 'entry')!.price, 100);
+    assert.deepEqual(Object.keys(minted.marks), [BAR_DATE]);
+  });
+
   it('dedupes a re-minted pick — no second entry', async () => {
     const bars = [bar(BAR_DATE, 100), bar('2026-01-06', 101)];
     const { deps, store } = makeDeps({ bars });
@@ -1050,6 +1060,27 @@ describe('generatePaperSignalTrades callable', () => {
     await handleGeneratePaperSignalTrades(REQ([PICK, p2, p3]), deps);
     assert.deepEqual(barLoads.sort(), ['OTHER', SYM]);
   });
+
+  it('propagates entryAsOf through normalization — a dropped basis silently reverts the mint (#2005)', async () => {
+    const { deps, mints } = callableDeps();
+    await handleGeneratePaperSignalTrades(
+      REQ([
+        { ...PICK, entryAsOf: 'action-day' },
+        { ...PICK, signalBarDate: '2026-01-06' }, // absent stays absent
+      ]),
+      deps,
+    );
+    assert.equal(mints[0].entryAsOf, 'action-day');
+    assert.equal(mints[1].entryAsOf, undefined);
+  });
+
+  it('rejects an unknown entryAsOf value', async () => {
+    const { deps } = callableDeps();
+    await assert.rejects(
+      handleGeneratePaperSignalTrades(REQ([{ ...PICK, entryAsOf: 'tomorrow' }]), deps),
+      (e: { code?: string }) => e.code === 'invalid-argument',
+    );
+  });
 });
 
 // ── Options-enabled gate (#1950) — Stock-Only Mint ───────────────────────────
@@ -1128,5 +1159,203 @@ describe('backfillSignalTrade — options-enabled gate (#1950)', () => {
     assert.equal(store.ticketsEmitted.length, 0);
     assert.equal(store.groupsCreated.length, 0);
     assert.equal(store.trades.size, 0);
+  });
+});
+
+// ── Action-day entry basis (#2005) — SignalPick.entryAsOf ────────────────────
+
+describe('backfillSignalTrade — action-day entry basis (#2005)', () => {
+  // Signal fired Wed 12-09; the stored corpus runs through Fri 12-11; the
+  // click lands Sat 12-12 (PT) — the action day has no bar of its own.
+  const SIG_BAR = '2026-12-09';
+  const FRI = '2026-12-11';
+  const SAT_NOW = '2026-12-12T20:00:00Z'; // PT marketDate = 2026-12-12
+  const ACTION_PICK: SignalPick = {
+    symbol: SYM,
+    signalBarDate: SIG_BAR,
+    signalType: SIG_TYPE,
+    entryAsOf: 'action-day',
+  };
+  const SIG_PICK: SignalPick = { symbol: SYM, signalBarDate: SIG_BAR, signalType: SIG_TYPE };
+  const TAPE = [bar(SIG_BAR, 100), bar('2026-12-10', 102), bar(FRI, 106)];
+  const sig = () => makeSignal({ barDate: SIG_BAR, marketDate: SIG_BAR });
+
+  it('action-day pick enters at the last stored bar ≤ the action day — weekend click lands on Friday\'s close', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'created');
+    // Same tradeId — entryAsOf is in no id/dedupe key.
+    const minted = store.trades.get(tradeIdFor(ACTION_PICK))!;
+    const entry = minted.fills.find((f) => f.role === 'entry')!;
+    assert.equal(entry.date, FRI); // action-day basis — NOT the signal bar
+    assert.equal(entry.price, 106); // Friday's stored close
+    assert.equal(entry.quoteSource, OptionQuoteSource.SDS_BARS);
+    // daysHeld 0 — the marks map begins at entry; no back-marks.
+    assert.deepEqual(Object.keys(minted.marks), [FRI]);
+    assert.equal(minted.lastMarkedAt, FRI);
+    assert.equal(minted.unrealizedPnl, 0);
+  });
+
+  it('provenance keeps the signal\'s date — signalBarDate/occurrence ids still key on the pick', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    await backfillSignalTrade(ACTION_PICK, deps);
+    const occ = stSignalOccurrenceId(SYM, SIG_BAR, SIG_TYPE);
+    const sigId = signalDedupeKey(SYM, SIG_TYPE, SIG_BAR);
+    const minted = store.trades.get(tradeIdFor(ACTION_PICK))!;
+    assert.equal(minted.signalBarDate, SIG_BAR);
+    assert.equal((store.entryInputs[0].dims as { signalId: string }).signalId, sigId);
+    assert.equal((store.groupsCreated[0].origin as { signalId: string }).signalId, occ);
+    for (const t of store.ticketsEmitted) {
+      assert.equal((t.origin as { signalId?: string }).signalId, occ);
+      assert.equal((t.signalContext as { barDate?: string }).barDate, SIG_BAR);
+    }
+  });
+
+  it('cohort keys on the ENTRY date — group idDate + expression terms.signalDate, not the signal', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    await backfillSignalTrade(ACTION_PICK, deps);
+    // PRD: {SYM}-{YYMMDD}-grp-{NN} dates at the action date.
+    assert.equal(
+      store.groupsCreated[0].idDate.getTime(),
+      new Date(`${FRI}T12:00:00Z`).getTime(),
+    );
+    // The fill branch keys contract resolution on terms.signalDate vs
+    // marketDate — the option legs must share the equity fill's basis.
+    const exprTickets = store.ticketsEmitted.filter(
+      (t) => (t.terms as { expressionVariantId?: string }).expressionVariantId,
+    );
+    assert.ok(exprTickets.length > 0);
+    for (const t of exprTickets) {
+      assert.equal((t.terms as { signalDate: string }).signalDate, FRI);
+    }
+  });
+
+  it('entry date < market date drains staged tickets inline — weekend click resolves them now', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(store.fillCalls.length, 1);
+    assert.equal(store.fillCalls[0].marketDate, '2026-12-12');
+  });
+
+  it('a trading-day action mint keeps tickets staged — the noon-PT pass owns today', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: `${FRI}T20:00:00Z` });
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'created');
+    // Entry resolves to today's stored bar (12-11 == marketDate) → stays staged.
+    const entry = store.trades.get(tradeIdFor(ACTION_PICK))!.fills.find((f) => f.role === 'entry')!;
+    assert.equal(entry.date, FRI);
+    assert.equal(store.fillCalls.length, 0);
+  });
+
+  it('a stray future-dated bar mints no post-action-day mark — and never counts as missing on re-mint', async () => {
+    const { deps, store } = makeDeps({
+      signal: sig(),
+      bars: [...TAPE, bar('2026-12-14', 120)],
+      now: SAT_NOW,
+    });
+    await backfillSignalTrade(ACTION_PICK, deps);
+    const minted = store.trades.get(tradeIdFor(ACTION_PICK))!;
+    assert.equal(minted.marks['2026-12-14'], undefined);
+    assert.equal(minted.lastMarkedAt, FRI);
+    // The unmarkable future bar must not read as a crashed mint.
+    assert.equal((await backfillSignalTrade(ACTION_PICK, deps)).status, 'deduped');
+  });
+
+  it('no stored bar on/before the action day → same no-stored-bar error shape', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: [], now: SAT_NOW });
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'error');
+    assert.match(res.error!, /no stored bar/);
+    assert.equal(store.trades.size, 0);
+  });
+
+  it('a future-dated pick refuses — the action-day entry would precede the signal', async () => {
+    const future: SignalPick = { ...ACTION_PICK, signalBarDate: '2026-12-15' };
+    const { deps, store } = makeDeps({
+      signal: makeSignal({ barDate: '2026-12-15', marketDate: '2026-12-15' }),
+      bars: TAPE,
+      now: SAT_NOW,
+    });
+    const res = await backfillSignalTrade(future, deps);
+    assert.equal(res.status, 'error');
+    assert.match(res.error!, /predates signal bar/);
+    assert.equal(store.trades.size, 0);
+  });
+
+  it('a stale corpus refuses — last stored bar predates the firing', async () => {
+    const { deps, store } = makeDeps({
+      signal: sig(),
+      bars: [bar('2026-12-08', 99)], // corpus lags — nothing on/after the 12-09 firing
+      now: '2026-12-10T20:00:00Z',
+    });
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'error');
+    assert.match(res.error!, /predates signal bar/);
+    assert.equal(store.trades.size, 0);
+  });
+
+  it('explicit \'signal-bar\' ≡ absent — backdated entry at the signal bar, marks walk forward', async () => {
+    const explicit: SignalPick = { ...SIG_PICK, entryAsOf: 'signal-bar' };
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    const res = await backfillSignalTrade(explicit, deps);
+    assert.equal(res.status, 'created');
+    const minted = store.trades.get(tradeIdFor(explicit))!;
+    const entry = minted.fills.find((f) => f.role === 'entry')!;
+    assert.equal(entry.date, SIG_BAR);
+    assert.equal(entry.price, 100);
+    assert.ok(minted.marks['2026-12-10']); // back-marks minted — prior behavior
+    assert.ok(minted.marks[FRI]);
+  });
+
+  it('re-mint of the same action-day pick dedupes — the stored doc satisfies the mint', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    assert.equal((await backfillSignalTrade(ACTION_PICK, deps)).status, 'created');
+    assert.equal((await backfillSignalTrade(ACTION_PICK, deps)).status, 'deduped');
+    assert.equal(store.trades.get(tradeIdFor(ACTION_PICK))!.fills.filter((f) => f.role === 'entry').length, 1);
+  });
+
+  it('a later re-mint resumes from the STORED entry fill — bars since Friday walk, ledger truth wins', async () => {
+    const MON = '2026-12-14';
+    const { deps, store } = makeDeps({
+      signal: sig(),
+      bars: TAPE,
+      now: SAT_NOW,
+    });
+    assert.equal((await backfillSignalTrade(ACTION_PICK, deps)).status, 'created');
+    // Monday arrives — a new bar landed and now() moved forward. The
+    // re-mint must key entry on the stored fill (Friday), not today's
+    // action-day resolution, or the Monday bar never marks.
+    deps.getBars = async () => [...TAPE, bar(MON, 110)];
+    deps.now = () => new Date(`${MON}T20:00:00Z`);
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'created');
+    const minted = store.trades.get(tradeIdFor(ACTION_PICK))!;
+    assert.deepEqual(Object.keys(minted.marks).sort(), [FRI, MON]);
+    assert.equal(minted.lastMarkedAt, MON);
+  });
+
+  it('a signal-bar-basis mint dedupes an action-day re-pick — basis never forks a cohort', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    await backfillSignalTrade(SIG_PICK, deps);
+    assert.equal((await backfillSignalTrade(ACTION_PICK, deps)).status, 'deduped');
+  });
+
+  it('an action-day-basis mint dedupes a signal-bar re-pick — symmetric', async () => {
+    const { deps, store } = makeDeps({ signal: sig(), bars: TAPE, now: SAT_NOW });
+    await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal((await backfillSignalTrade(SIG_PICK, deps)).status, 'deduped');
+  });
+
+  it('action-day on a same-day pick ≡ the same-day mint — entry resolves to the signal bar', async () => {
+    const { deps, store } = makeDeps({
+      signal: sig(),
+      bars: TAPE.slice(0, 1),
+      now: `${SIG_BAR}T20:00:00Z`,
+    });
+    const res = await backfillSignalTrade(ACTION_PICK, deps);
+    assert.equal(res.status, 'created');
+    const entry = store.trades.get(tradeIdFor(ACTION_PICK))!.fills.find((f) => f.role === 'entry')!;
+    assert.equal(entry.date, SIG_BAR);
+    assert.equal(store.fillCalls.length, 0);
   });
 });

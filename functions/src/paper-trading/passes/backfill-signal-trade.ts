@@ -20,8 +20,10 @@
  *   evaluating on closed trades only while marks land, and mark-pass
  *   coverage for closed trades is deferred, so this is equivalent today.
  * - Unusable bars (non-finite close, defined non-final `barStatus`) are
- *   SKIPPED rather than counted — the nightly convention adapted to a
- *   summary-less walk; an unusable SIGNAL bar errors the mint.
+ *   SKIPPED as marks rather than counted — the nightly convention adapted
+ *   to a summary-less walk. The SIGNAL entry bar only refuses a corrupt
+ *   close: interim flags admit (#1754 — stale flags must not strand
+ *   mintable signals).
  * - Missing-SMA `ma-close` skips warn once per run (expected for
  *   early-history picks) instead of accumulating summary errors.
  * - Fills carry `SDS_BARS` provenance (bars, not a quote provider).
@@ -151,16 +153,30 @@ export interface BackfillSignalTradeDeps {
 
 /** A bar whose close can honestly stand in as a mark: finite, and not a
  *  flagged interim bar when the source carries `barStatus` (absent = treat
- *  as final — the stored corpus predates the flag). */
+ *  as final — the stored corpus predates the flag). Interim marks are
+ *  skipped mid-walk so a developing bar's mark is written on its final
+ *  print; the ENTRY gate deliberately admits interim bars (#1754 — stale
+ *  flags on old dates must not strand mintable signals). */
 function isUsableBar(b: OhlcBar): boolean {
   return Number.isFinite(b.c) && (b.barStatus === undefined || b.barStatus === 1);
+}
+
+/** Index of the last stored bar on/before `date` (d-ascending corpus) —
+ *  the action-day mint's entry bar; -1 when nothing is old enough. */
+function lastBarIdxOnOrBefore(bars: OhlcBar[], date: string): number {
+  for (let i = bars.length - 1; i >= 0; i--) {
+    if (bars[i].d <= date) return i;
+  }
+  return -1;
 }
 
 // ── Mint ──────────────────────────────────────────────────────────────────
 
 /**
- * Mint one picked signal occurrence into a real backdated PaperTrade.
- * Returns a MintResult — per-item failures never throw to the caller.
+ * Mint one picked signal occurrence into a real PaperTrade — backdated at
+ * the signal bar by default, or entered at the last trading day's marks
+ * when the pick carries `entryAsOf: 'action-day'` (#2005). Returns a
+ * MintResult — per-item failures never throw to the caller.
  */
 export async function backfillSignalTrade(
   item: SignalPick,
@@ -173,7 +189,11 @@ export async function backfillSignalTrade(
   // markFailed a ticket when the entry never landed; once the trade
   // exists the ticket's "filled" is the truth.
   let entryCommitted = false;
-  const now = deps.now().toISOString();
+  const nowDate = deps.now();
+  const now = nowDate.toISOString();
+  const marketDate = getMarketDatePT(nowDate);
+  // #2005 entry basis — one named predicate for the basis branch.
+  const actionDayEntry = item.entryAsOf === 'action-day';
   try {
     const desc = signalTradeDesc(item.signalType); // throws on unsupported type
     tradeId = buildTradeId(
@@ -194,14 +214,16 @@ export async function backfillSignalTrade(
     // not at the signal-bar close from SDS_BARS. Resuming it would walk
     // bars before the real entry and could mint an exit dated before the
     // entry fill — foreign docs dedupe, never resume.
-    const mintSeeded =
-      existing !== null &&
-      existing.fills.some(
-        (f) =>
-          f.role === 'entry' &&
-          f.date === item.signalBarDate &&
-          f.quoteSource === OptionQuoteSource.SDS_BARS,
-      );
+    // 'action-day' mints fill at the last trading day ≤ marketDate —
+    // unknowable before the bars read, so the resume check admits any
+    // mint-priced entry on/before the market date.
+    const seededEntry = existing?.fills.find(
+      (f) =>
+        f.role === 'entry' &&
+        f.quoteSource === OptionQuoteSource.SDS_BARS &&
+        (actionDayEntry ? f.date <= marketDate : f.date === item.signalBarDate),
+    );
+    const mintSeeded = existing !== null && seededEntry !== undefined;
     // An OPEN doc needs the marks audit below: the walk owns one mark
     // per usable stored bar after entry, so any missing mark means a
     // crashed mint (entry-only or nightly-marked) the re-mint resumes
@@ -227,32 +249,66 @@ export async function backfillSignalTrade(
         };
       }
     }
-    const entryIdx = bars.findIndex((b) => b.d === item.signalBarDate);
+    // #2005 entry basis — 'action-day' enters at the last stored bar on or
+    // before the action day's market date (a weekend/holiday click lands on
+    // Friday's close); absent/'signal-bar' enters at the signal's own bar.
+    // Every entry-side read keys on entryDate; provenance ids, ticket
+    // contexts, and trade.signalBarDate keep the signal's date. A resume
+    // keys on the STORED entry fill — ledger truth — so re-mints audit
+    // bars since the real entry, not since today's action-day resolution.
+    const entryIdx = seededEntry
+      ? bars.findIndex((b) => b.d === seededEntry.date)
+      : actionDayEntry
+        ? lastBarIdxOnOrBefore(bars, marketDate)
+        : bars.findIndex((b) => b.d === item.signalBarDate);
     if (entryIdx < 0) {
       return {
         signalId,
         tradeId,
         status: 'error',
-        error: `no stored bar on ${item.signalBarDate} for ${item.symbol}`,
+        error:
+          actionDayEntry
+            ? `no stored bar on/before ${marketDate} for ${item.symbol}`
+            : `no stored bar on ${item.signalBarDate} for ${item.symbol}`,
       };
     }
     const entryBar = bars[entryIdx];
-    if (!isUsableBar(entryBar) || entryBar.c <= 0) {
+    const entryDate = entryBar.d;
+    // Never mint an entry before the signal existed — a future-dated
+    // pick or a stale corpus (last stored bar predates the firing) is a
+    // caller/data bug, not a mintable shape.
+    if (actionDayEntry && entryDate < item.signalBarDate) {
       return {
         signalId,
         tradeId,
         status: 'error',
-        error: `signal bar ${item.signalBarDate} unusable (non-finite/non-positive close or interim flag)`,
+        error: `action-day entry ${entryDate} predates signal bar ${item.signalBarDate} for ${item.symbol}`,
+      };
+    }
+    // #1754 decision: interim-flagged bars mint — stored barStatus flags go
+    // stale (finalize misses some docs), and the close is real stored data.
+    // A genuinely-developing bar enters at its latest print, the honest
+    // fill at accept time. Only corrupt closes refuse.
+    if (!Number.isFinite(entryBar.c) || entryBar.c <= 0) {
+      return {
+        signalId,
+        tradeId,
+        status: 'error',
+        error: `entry bar ${entryDate} unusable (non-finite/non-positive close)`,
       };
     }
     // $1000 fractional-share sizing (#1843) — RH supports fractional equity.
     const qty = 1000 / entryBar.c;
 
+    // Post-entry bars the walk may mark — for action-day entry the
+    // corpus tail IS the entry; anything after is past the action day,
+    // mints no mark, and can't count as "missing" on the resume audit.
+    const postEntryBars = bars
+      .slice(entryIdx + 1)
+      .filter((b) => !actionDayEntry || b.d <= marketDate);
     if (
       existing &&
-      !bars
-        .slice(entryIdx + 1)
-        .some((b) => isUsableBar(b) && existing.marks?.[b.d] === undefined)
+      !postEntryBars.some((b) => isUsableBar(b) && existing.marks?.[b.d] === undefined)
     ) {
       return { signalId, tradeId, status: 'deduped' };
     }
@@ -315,7 +371,7 @@ export async function backfillSignalTrade(
     const expressionSeeds = variantIds.map((v) => `${signalId}:${v}`);
     const positionGroupId =
       existing?.positionGroupId ??
-      (await createPositionGroup(deps, item, occurrenceId, tradeId, expressionSeeds, now));
+      (await createPositionGroup(deps, item, occurrenceId, tradeId, expressionSeeds, entryDate, now));
 
     // Canonical pick ticket BEFORE the ledger write (live-ingest order);
     // auto:false marks a manual pick, idSeed dedupes a retried emit.
@@ -347,7 +403,7 @@ export async function backfillSignalTrade(
         fill: {
           fillId: `entry-${tradeId}`,
           role: 'entry',
-          date: item.signalBarDate,
+          date: entryDate,
           price: entryBar.c,
           quantity: qty,
           quoteSource: OptionQuoteSource.SDS_BARS,
@@ -408,7 +464,7 @@ export async function backfillSignalTrade(
     // expression-fill pass (or the inline drain below) resolves each frozen
     // recipe into a contract-sized option order.
     const exprTicketIds = await emitExpressionTickets({
-      deps, item, side, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, now,
+      deps, item, side, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, entryDate, now,
     });
 
     // ── In-memory forward walk (see header for intentional divergences) ──
@@ -431,8 +487,7 @@ export async function backfillSignalTrade(
     let lastMark = entryBar.c;
     let lastMarkDate = entryBar.d;
 
-    for (let i = entryIdx + 1; i < bars.length; i++) {
-      const b = bars[i];
+    for (const b of postEntryBars) {
       if (!isUsableBar(b)) continue; // never mint a corrupt/interim mark
       marks[b.d] = { mark: b.c, underlyingClose: b.c };
       lastMark = b.c;
@@ -449,7 +504,7 @@ export async function backfillSignalTrade(
       }
       if (pick) mirror = pick.variantKey;
 
-      const daysHeld = calendarDaysBetween(item.signalBarDate, b.d);
+      const daysHeld = calendarDaysBetween(entryDate, b.d);
       for (const run of runs) {
         if (run.state !== 'ACTIVE') continue;
         const def = parseVariantKey(run.variantKey);
@@ -539,16 +594,17 @@ export async function backfillSignalTrade(
         : { unrealizedPnl: computeExitPnl(entryFill, lastMark, trade.order.side, trade.legs) }),
     });
 
-    // Backdated accept → the signal date already passed; drain the
+    // Backdated accept → the entry date already passed; drain the
     // just-staged tickets inline rather than wait for the noon-PT pass.
     // Best-effort: a fill failure leaves them staged (accept unaffected);
-    // the fill module dedupes re-runs on the same ids. Same-day signals
-    // stay staged — the noon pass owns today.
-    const marketDate = getMarketDatePT(deps.now());
+    // the fill module dedupes re-runs on the same ids. Same-day entries
+    // stay staged — the noon pass owns today. The comparison keys on the
+    // ENTRY date: an action-day pick on a trading day resolves to today's
+    // bar and stays staged even when the signal itself is older.
     if (
       deps.fillSignalExpressionTickets &&
       exprTicketIds.length > 0 &&
-      item.signalBarDate < marketDate
+      entryDate < marketDate
     ) {
       try {
         await deps.fillSignalExpressionTickets(exprTicketIds, marketDate);
@@ -627,13 +683,17 @@ async function createPositionGroup(
   occurrenceId: string,
   tradeId: string,
   expressionSeeds: string[],
+  entryDate: string,
   now: string,
 ): Promise<string | null> {
   if (!deps.groups) return null;
   try {
     return await deps.groups.create({
       symbol: item.symbol,
-      idDate: new Date(`${item.signalBarDate}T12:00:00Z`),
+      // The group documents the action — {SYM}-{YYMMDD}-grp-{NN} dates at
+      // the ENTRY day (the action date for action-day mints; the signal
+      // bar otherwise, byte-identical to before).
+      idDate: new Date(`${entryDate}T12:00:00Z`),
       origin: { type: 'signal', signalId: occurrenceId },
       mode: 'paper',
       userId: AUTO_PAPER_USER_ID,
@@ -670,9 +730,10 @@ async function emitExpressionTickets(args: {
   positionGroupId: string | null;
   variantIds: readonly string[];
   expressionSeeds: string[];
+  entryDate: string;
   now: string;
 }): Promise<string[]> {
-  const { deps, item, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, now } = args;
+  const { deps, item, occurrenceId, signal, positionGroupId, variantIds, expressionSeeds, entryDate, now } = args;
   if (!deps.tickets) return [];
   const ids: string[] = [];
   for (const [i, variantId] of variantIds.entries()) {
@@ -705,7 +766,11 @@ async function emitExpressionTickets(args: {
           // narrows the VariantLeg union for the terms type.
           expressionLegs: variant.legs.filter((l): l is OptionLeg => l.kind === 'option'),
           expressionVariantId: variantId,
-          signalDate: item.signalBarDate,
+          // The resolution coordinate, not provenance — the fill branch
+          // keys on signalDate vs marketDate. The cohort resolves at the
+          // ENTRY day so the option legs share the equity fill's basis
+          // (signalContext.barDate below keeps the signal's date).
+          signalDate: entryDate,
         },
         accountTarget: buildAccountId(AUTO_PAPER_USER_ID),
         userId: AUTO_PAPER_USER_ID,
