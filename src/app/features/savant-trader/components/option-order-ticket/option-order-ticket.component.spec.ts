@@ -1546,4 +1546,50 @@ describe('OptionOrderTicketComponent', () => {
       expect(allocStore.ensureAccount).toHaveBeenCalledWith('agentic-account');
     });
   });
+
+  describe('mode switch (Thread #2020 / #2032)', () => {
+    it('renders the single-leg|spread control and keeps single-leg the default', async () => {
+      await render();
+      fixture.detectChanges(); // chains resolve during render()'s flush
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('[data-testid="mode-single-pill"]')).toBeTruthy();
+      expect(el.querySelector('[data-testid="mode-spread-pill"]')).toBeTruthy();
+      // Spread pane lazy-mounts — absent until first visit.
+      expect(el.querySelector('[data-testid="spread-pane"]')).toBeNull();
+      expect(el.querySelector('[data-testid="expiration-select"]')).toBeTruthy();
+    });
+
+    it('mounts the spread pane on switch, keeps single-leg state alive on return', async () => {
+      const modeEvents: string[] = [];
+      await render();
+      component.modeChanged.subscribe((m) => modeEvents.push(m));
+
+      const el: HTMLElement = fixture.nativeElement;
+      // In-progress single-leg state to prove survival across the toggle.
+      component.selectedExpiration.set(EXP);
+      fixture.detectChanges();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="mode-spread-pill"]')!.click();
+      fixture.detectChanges();
+      await flush();
+      fixture.detectChanges();
+
+      expect(component.mode()).toBe('spread');
+      expect(modeEvents).toEqual(['spread']);
+      expect(el.querySelector('[data-testid="spread-pane"]')).toBeTruthy();
+      // The single-leg content is hidden, not destroyed.
+      const singleContent = el.querySelector<HTMLElement>('.ticket-content[hidden]');
+      expect(singleContent).toBeTruthy();
+
+      el.querySelector<HTMLButtonElement>('[data-testid="mode-single-pill"]')!.click();
+      fixture.detectChanges();
+
+      expect(component.mode()).toBe('single');
+      expect(modeEvents).toEqual(['spread', 'single']);
+      // Pane stays mounted (keep-alive); single-leg picks survived.
+      expect(el.querySelector('[data-testid="spread-pane"]')).toBeTruthy();
+      expect(component.selectedExpiration()).toBe(EXP);
+    });
+  });
 });

@@ -1,5 +1,14 @@
 <div class="option-ticket">
-  <div class="ticket-content">
+  <!-- Single-leg | spread mode switch (Thread #2020 / #2032) -->
+  <div class="mode-switch" data-testid="option-mode-switch">
+    <div class="pill-group">
+      <button type="button" class="pill" data-testid="mode-single-pill"
+        [class.active]="mode() === 'single'" (click)="setMode('single')">Single leg</button>
+      <button type="button" class="pill" data-testid="mode-spread-pill"
+        [class.active]="mode() === 'spread'" (click)="setMode('spread')">Spread</button>
+    </div>
+  </div>
+  <div class="ticket-content" [hidden]="mode() !== 'single'">
     <!-- Contract identity — built live from the selects; symbol context
          lives in the dialog header. -->
     <div class="contract-block" data-testid="contract-block">
@@ -240,4 +249,18 @@
       }
     </div>
   </div>
+  <!-- Spread pane — lazy-mount on first visit, then keep alive (the
+       leg list + resolved contracts are session state; DOM destruction
+       would drop the pane's component-scoped store). -->
+  @if (spreadVisited()) {
+    <div class="ticket-content" [hidden]="mode() !== 'spread'">
+      <app-spread-order-pane
+        [symbol]="symbol()"
+        [runId]="runId()"
+        [signals]="signals()"
+        [tradingConfig]="tradingConfig()"
+        (staged)="staged.emit($event)">
+      </app-spread-order-pane>
+    </div>
+  }
 </div>

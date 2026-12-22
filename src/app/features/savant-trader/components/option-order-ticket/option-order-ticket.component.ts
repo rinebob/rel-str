@@ -43,6 +43,7 @@ import {
 import { OrderTicketStore } from '../../stores/order-ticket.store';
 import { PortfolioService } from '../../services/portfolio.service';
 import { OrderConfirmDialogComponent } from '../order-confirm-dialog/order-confirm-dialog.component';
+import { SpreadOrderPaneComponent } from './spread-order-pane/spread-order-pane.component';
 import {
   InstrumentType,
   OptionLeg,
@@ -50,7 +51,7 @@ import {
   OrderTicketStatus,
   TradingConfig,
 } from '../../services/order-ticket.types';
-import { StSignalItem } from '../../services/types';
+import type { SignalOccurrenceLike } from '../../utils/computed-occurrences';
 import { SignalDirection } from '../../common/constants';
 import {
   DEFAULT_OPTION_MAX_PREMIUM_CASH_PERCENT,
@@ -97,7 +98,7 @@ type OptionTimeInForce = 'gfd' | 'gtc';
   selector: 'app-option-order-ticket',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [OptionCollateralPreview],
-  imports: [CommonModule],
+  imports: [CommonModule, SpreadOrderPaneComponent],
   templateUrl: './option-order-ticket.component.html',
   styleUrl: './option-order-ticket.component.scss',
 })
@@ -124,7 +125,7 @@ export class OptionOrderTicketComponent {
 
   /** The card's FULL occurrence set — decisionIds land on the staged
    *  ticket, and the guard matches existing card tickets by them. */
-  readonly signals = input<StSignalItem[]>([]);
+  readonly signals = input<SignalOccurrenceLike[]>([]);
 
   /** The viewed run id — decision ids are scoped to it. Optional (#1190):
    *  absent or '' means manual mode — no card, no signal provenance. */
@@ -144,6 +145,24 @@ export class OptionOrderTicketComponent {
    *  card ticket is adopted (created:false) — the host uses the id for
    *  ticket binding and the created flag for discard-on-close (#964). */
   readonly staged = output<{ ticketId: string; created: boolean }>();
+
+  // ------------------------------------------------------------------
+  // Single-leg | spread mode switch (Thread #2020 / task #2032) — the
+  // spread pane lazy-mounts on first visit and stays alive, matching the
+  // dialog's tab pattern (form state survives mode toggles). The host
+  // widens the dialog on `modeChanged` — widens, never taller (PRD).
+  // ------------------------------------------------------------------
+  readonly mode = signal<'single' | 'spread'>('single');
+  readonly spreadVisited = signal(false);
+  readonly modeChanged = output<'single' | 'spread'>();
+
+  setMode(mode: 'single' | 'spread'): void {
+    if (mode === 'spread') this.spreadVisited.set(true);
+    if (this.mode() !== mode) {
+      this.mode.set(mode);
+      this.modeChanged.emit(mode);
+    }
+  }
 
   // ------------------------------------------------------------------
   // Contract selection state

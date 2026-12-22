@@ -82,7 +82,7 @@ function optionSeed(over: Record<string, unknown> = {}) {
 describe('GalleryTicketDialogComponent', () => {
   let fixture: ComponentFixture<GalleryTicketDialogComponent>;
   let tickets: ReturnType<typeof signal<Record<string, OrderTicket>>>;
-  let dialogRefMock: { close: jest.Mock };
+  let dialogRefMock: { close: jest.Mock; updateSize: jest.Mock };
   let priceServiceMock: {
     prices: ReturnType<typeof signal<Record<string, number>>>;
     quotes: ReturnType<typeof signal<Record<string, EquityQuote>>>;
@@ -99,7 +99,7 @@ describe('GalleryTicketDialogComponent', () => {
 
   beforeEach(async () => {
     tickets = signal<Record<string, OrderTicket>>({ 't-1': stagedTicket() });
-    dialogRefMock = { close: jest.fn() };
+    dialogRefMock = { close: jest.fn(), updateSize: jest.fn() };
     priceServiceMock = {
       prices: signal<Record<string, number>>({}),
       quotes: signal<Record<string, EquityQuote>>({}),
@@ -407,6 +407,14 @@ describe('GalleryTicketDialogComponent', () => {
       tickets.set({ 't-1': stagedTicket() });
       fixture.detectChanges();
       expect(dialogRefMock.close).toHaveBeenCalled();
+    });
+
+    it('widens the dialog on spread mode and clears the width override back on single', () => {
+      fixture.componentInstance.onOptionModeChanged('spread');
+      expect(dialogRefMock.updateSize).toHaveBeenCalledWith('760px');
+
+      fixture.componentInstance.onOptionModeChanged('single');
+      expect(dialogRefMock.updateSize).toHaveBeenCalledWith(undefined);
     });
 
     it('FAILED on a bound leg outranks the other leg\'s done status — the error is not masked (#762 round 2)', () => {

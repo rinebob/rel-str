@@ -1,0 +1,122 @@
+<div class="spread-pane" data-testid="spread-pane">
+  <!-- Leg rows — order is [long, short]; the side pills flip a row's
+       role. Widens, not taller (PRD dialog constraint). -->
+  <div class="leg-rows">
+    @for (leg of store.legs(); track $index; let i = $index) {
+      <div class="leg-card" [attr.data-testid]="'leg-card-' + i">
+        <div class="leg-head">
+          <span class="leg-title" [attr.data-testid]="'leg-title-' + i">
+            Leg {{ i + 1 }}{{ leg.side === 'buy' ? ' — Long' : ' — Short' }}
+          </span>
+          <div class="pill-group">
+            <button type="button" class="pill" [attr.data-testid]="'leg-' + i + '-buy'"
+              [class.active]="leg.side === 'buy'" (click)="onLegSide(i, 'buy')">Buy</button>
+            <button type="button" class="pill" [attr.data-testid]="'leg-' + i + '-sell'"
+              [class.active]="leg.side === 'sell'" (click)="onLegSide(i, 'sell')">Sell</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <span class="field-label">Type</span>
+          <div class="pill-group">
+            <button type="button" class="pill" [attr.data-testid]="'leg-' + i + '-call'"
+              [class.active]="leg.optionType === 'call'" (click)="onLegType(i, 'call')">Call</button>
+            <button type="button" class="pill" [attr.data-testid]="'leg-' + i + '-put'"
+              [class.active]="leg.optionType === 'put'" (click)="onLegType(i, 'put')">Put</button>
+          </div>
+        </div>
+
+        <div class="form-row">
+          <span class="field-label">Exp</span>
+          @if (chainsLoading()) {
+            <span class="inline-loading">Loading expirations…</span>
+          } @else if (chainsError(); as chainErr) {
+            <span class="inline-error" data-testid="spread-chains-error">
+              {{ chainErr }}
+              <button type="button" class="step-btn retry-btn" (click)="retryChains()" title="Retry">↻</button>
+            </span>
+          } @else {
+            <select class="dse-select compact exp-select" [attr.data-testid]="'leg-' + i + '-exp'"
+              [value]="leg.expiration ?? ''" (change)="onLegExpiration(i, $event)">
+              <option value="" [selected]="!leg.expiration">Select…</option>
+              @for (exp of expirations(); track exp) {
+                <option [value]="exp" [selected]="exp === leg.expiration">{{ expLabel(exp) }}</option>
+              }
+            </select>
+          }
+        </div>
+
+        <div class="form-row">
+          <span class="field-label">Strike</span>
+          <select class="dse-select compact strike-select" [attr.data-testid]="'leg-' + i + '-strike'"
+            [disabled]="!leg.expiration || !leg.optionType"
+            [value]="leg.strike ?? ''" (change)="onLegStrike(i, $event)">
+            <option value="" [selected]="leg.strike == null">Select…</option>
+            @for (s of legStrikes(i); track s) {
+              <option [value]="s" [selected]="s === leg.strike">{{ s }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-row leg-status">
+          <span class="field-label">Contract</span>
+          @if (legResolve()[i]?.loading) {
+            <span class="inline-loading" [attr.data-testid]="'leg-' + i + '-resolving'">Resolving…</span>
+          } @else if (legResolve()[i]?.error; as err) {
+            <span class="inline-error" [attr.data-testid]="'leg-' + i + '-resolve-error'">{{ err }}</span>
+          } @else if (leg.contract; as c) {
+            <span class="contract-id mono" [attr.data-testid]="'leg-' + i + '-contract'">{{ c.occSymbol }}</span>
+          } @else {
+            <span class="inline-loading" [attr.data-testid]="'leg-' + i + '-unresolved'">—</span>
+          }
+        </div>
+      </div>
+    }
+  </div>
+
+  <!-- Structure + readout -->
+  <div class="spread-summary">
+    @if (store.kind(); as kind) {
+      <span class="kind-badge" data-testid="spread-kind">
+        {{ kind === 'cds' ? 'Call debit spread' : 'Put debit spread' }}
+      </span>
+      @if (strikeWidth(); as w) {
+        <span class="stat-value" data-testid="spread-width">Width {{ w }}</span>
+      }
+    }
+    @if (manual()) {
+      <button type="button" class="step-btn" data-testid="swap-sides-btn"
+        (click)="store.swapLegSides()" title="Flip both legs' buy/sell sides">Swap sides</button>
+    }
+  </div>
+
+  <!-- Named structure violations — staging is blocked while any exist. -->
+  @if (store.structureErrors().length) {
+    <ul class="spread-errors" data-testid="spread-errors">
+      @for (e of store.structureErrors(); track e) {
+        <li>{{ e }}</li>
+      }
+    </ul>
+  }
+
+  @if (stageError(); as err) {
+    <div class="form-row">
+      <span class="inline-error" data-testid="spread-stage-error">{{ err }}</span>
+    </div>
+  }
+
+  <div class="action-section">
+    @if (staging()) {
+      <div class="submitting-indicator">
+        <span class="dse-icon">hourglass_empty</span>
+        <span>Staging…</span>
+      </div>
+    } @else {
+      <button class="ds-btn fill" data-testid="stage-spread-btn"
+        (click)="stage()" [disabled]="!store.stageable()">
+        <span class="dse-icon">playlist_add_check</span>
+        Stage Spread Ticket
+      </button>
+    }
+  </div>
+</div>

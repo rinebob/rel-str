@@ -28,7 +28,7 @@ import { InstrumentType, OrderTicket, OrderTicketStatus, TradingConfig } from '.
 import { orderTicketTerms } from '../../utils/signal-order-staging.util';
 import { normalizeUnderlyingSymbol } from '../../utils/manual-ticket-staging.util';
 import { stDocId } from '../../services/order-ticket-st-mapper';
-import { StSignalItem } from '../../services/types';
+import type { SignalOccurrenceLike } from '../../utils/computed-occurrences';
 import { OrderTicketComponent } from '../order-ticket/order-ticket.component';
 import { OptionOrderTicketComponent } from '../option-order-ticket/option-order-ticket.component';
 
@@ -50,7 +50,7 @@ export interface OptionTabSeed {
   /** The viewed run — decision ids are scoped to it. */
   runId: string;
   /** The card's FULL occurrence set (`allOccurrences`). */
-  signals: StSignalItem[];
+  signals: SignalOccurrenceLike[];
   /** Forwards the option ticket's `(staged)` emit to the dialog opener. */
   onStaged: (e: StagedTicketEvent) => void;
 }
@@ -466,5 +466,12 @@ export class GalleryTicketDialogComponent implements OnInit {
     }
     this.data.option?.onStaged(e);
     this.data.manual?.onStaged(e);
+  }
+
+  /** Option-tab mode switch (#2032) — spread mode widens the dialog to
+   *  fit two leg rows side-by-side; switching back clears the inline
+   *  override so the .dse-dialog default width applies. Never taller. */
+  onOptionModeChanged(mode: 'single' | 'spread'): void {
+    this.dialogRef.updateSize(mode === 'spread' ? '760px' : undefined);
   }
 }

@@ -99,7 +99,8 @@
               [symbol]="sym"
               [runId]="''"
               [tradingConfig]="tradingConfig()"
-              (staged)="onOptionStaged($event)">
+              (staged)="onOptionStaged($event)"
+              (modeChanged)="onOptionModeChanged($event)">
             </app-option-order-ticket>
         </div>
         }
@@ -133,7 +134,8 @@
             [signals]="data.option.signals"
             [runId]="data.option.runId"
             [tradingConfig]="tradingConfig()"
-            (staged)="onOptionStaged($event)">
+            (staged)="onOptionStaged($event)"
+            (modeChanged)="onOptionModeChanged($event)">
           </app-option-order-ticket>
       </div>
       }
