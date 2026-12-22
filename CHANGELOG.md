@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-22]
+
+### Added
+- [Option Contract Time-Series Viewer] 1243-2046_SHARED-IMPL-OPTIONS: minted row identity — `ContractListPositionRow` +`positionId` (composite selection key's second half) + `legs` relaxed non-empty tuple → `readonly PositionLeg[]` (legs-absent minted rows reach emit for `missing-leg-data`); `contractRowKey(r)` — `${entryDate}#${positionId}` for minted rows, `entryDate` for pick-doc + no-selection rows, persisted `selectionKeys` blobs stay compatible
+- [Option Contract Time-Series Viewer] 1243-2046_FE-IMPL-OPTIONS: chooser strategy-instance inventory — `loadInstances$()` replaces the recent-lists registry (uid-scoped, non-deleted, createdAt desc, order verbatim), restricted to `lastFiredAt`-bearing instances (unfired ⇒ zero positions ⇒ pick can only error; prod-verified 13/361); rows render id + runState badge + symbol + variant.name + createdAt; select closes with the `ManageInstance`
+- [Option Contract Time-Series Viewer] 1243-2046_FE-IMPL-OPTIONS: instance pick flow — `strategy-position.adapter` mints session rows from `listStrategyPositions$` (OCC-parsed legs, `isTradeSide` side gate, empty-legs rows preserved); `OptionsContractListUi` +`source` + source-branched `contractListDocError`; `onInstancePick` fetches before delegating to `onContractListDoc` — a failed/empty cross-symbol pick never yanks the chart page; shared `listDocReqSeq` invalidates in-flight `?list=`; named error paths
+- [Option Contract Time-Series Viewer] 1243-2046_FE-IMPL-OPTIONS: minted row rendering — composite `contractRowKey` through picker `track`/selection/toggle (same-openDate positions select independently), `@empty` "position has no leg data" fallback rows in picker + replay table, `BTO`/`STO` side badges on minted legs (accent-filled STO; `sideLabel` convention shared with the replay table)
+- [Option Contract Time-Series Viewer] 1243-2046_DOCS-OPTIONS: Task #2046 docs — CODE-REVIEW (PASS — 3 axes, 2 passes), UAT (Complete, QA #2065 — S1–S12 green, live user-confirmed on real instances), IMPL-FE §4 as-built note + changelog
+
 ## [2026-12-19]
 
 ### Added
