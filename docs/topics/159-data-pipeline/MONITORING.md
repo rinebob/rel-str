@@ -126,10 +126,11 @@ Example:
 {marketDate}-{dow}-LIVE-{clockPt}
 ```
 
-Example:
+Examples:
 
 ```text
 2026-09-04-FRI-LIVE-0800
+2026-09-04-FRI-LIVE-1315
 ```
 
 ---
@@ -287,7 +288,9 @@ failed between parsing and returning from the handler. Check service errors.
 ## Intraday PRE Pipeline
 
 The intraday PRE path is independent of the POST A/B/C sequence path. It runs
-once for each PDR clock tick, normally at 0800, 1000, and 1200 PT.
+once for each PDR clock tick, normally at 0800, 1000, 1200, and 1315 PT. The
+1315 tick (added by SA in Dec 2026) is a post-close snapshot covering the full
+regular session; it does not fire on early-close days.
 
 ### PRE execution flow
 

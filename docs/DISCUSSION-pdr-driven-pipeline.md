@@ -39,7 +39,8 @@ One PDR per tick:
 |---|---|---|---|---|
 | 8 AM | `intraday-snapshot` | `pre` | `0800` | First intraday snapshot |
 | 10 AM | `intraday-snapshot` | `pre` | `1000` | Mid-morning snapshot |
-| 12 PM | `intraday-snapshot` | `pre` | `1200` | Final intraday snapshot |
+| 12 PM | `intraday-snapshot` | `pre` | `1200` | Midday snapshot |
+| 1:15 PM | `intraday-snapshot` | `pre` | `1315` | Post-close snapshot — full regular session (added by SA Dec 2026; skipped on early-close days) |
 
 These are the only two categories of PDR runs. Both should support all RH Agent features.
 
@@ -48,7 +49,7 @@ These are the only two categories of PDR runs. Both should support all RH Agent 
 **Intraday (PRE) messages:**
 - `runType=intraday-snapshot`
 - `phase=pre`
-- `clockPt=0800` / `1000` / `1200` (differentiates the three daily runs)
+- `clockPt=0800` / `1000` / `1200` / `1315` (differentiates the four daily runs)
 - `runId` pattern: `{date}-{dow}-LIVE-{clockPt}`
 - `barStatusDaily` / `barStatusWeekly` / `barStatusMonthly` attrs (0 or -1)
 - No `includeSymbols` / `excludeSymbols`
