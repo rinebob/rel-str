@@ -1,52 +1,47 @@
 /**
- * ContractListChooserComponent specs (#1361).
+ * ContractListChooserComponent specs (#1361, #2046).
  *
- * Doc-selection dialog for the picker session: recent list docs sorted
- * symbol asc → generatedAt desc, default-filtered to the page's symbol
- * with an All-symbols widen toggle; a row select closes with the doc —
- * already converted, so the page loads it without a second fetch.
+ * Instance-selection dialog for the picker session: live strategy
+ * instances from `StrategyManageService.loadInstances$()` (service
+ * order — createdAt desc, no re-sort), default-filtered to the page's
+ * symbol with an All-symbols widen toggle; a row select closes with
+ * the instance so the page can fetch its positions and mint the
+ * session (IMPL-FE §3–4).
  */
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 import { of } from 'rxjs';
 
-import { OptionType } from '@options/common';
-import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
-import { ContractListService } from '../../services/contract-list.service';
+import type { ManageInstance } from '@manage/instance-contracts';
+import { StrategyManageService } from '../../services/strategy-manage.service';
 import { ContractListChooserComponent } from './contract-list-chooser.component';
 
-const doc = (over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
-  listId: 'r1_QQQ',
-  runId: 'r1',
-  symbol: 'QQQ',
-  templateId: 'csp-45-20',
-  status: 'success',
-  rows: [],
-  legMetas: [],
-  pickDocMeta: {
-    coordinate: { type: OptionType.PUT, targetDelta: -0.2, expiry: { mode: 'nearestDte', dte: 45 } },
-    gridVersion: 1,
-    pickCount: 10,
-    missCount: 2,
-    firstDate: '2026-06-01',
-    lastDate: '2026-06-15',
-  },
-  generatedAtIso: '2026-06-16T10:00:00Z',
-  ...over,
-});
+const instance = (over: Partial<ManageInstance> = {}): ManageInstance =>
+  ({
+    id: 'QQQ-CDS-30-50-40-ALL',
+    variantRef: 'v-cds',
+    variant: { name: 'CDS 30/50 40DTE' },
+    symbol: 'QQQ',
+    runState: 'ACTIVE',
+    userId: 'u1',
+    lastFiredAt: '2026-06-15T10:00:00Z',
+    createdAt: '2026-06-16T10:00:00Z',
+    updatedAt: '2026-06-16T10:00:00Z',
+    ...over,
+  }) as ManageInstance;
 
 describe('ContractListChooserComponent', () => {
-  let recentLists$: jest.Mock;
+  let loadInstances$: jest.Mock;
   let close: jest.Mock;
 
-  const make = (lists: OptionsContractListUi[], symbol = 'QQQ') => {
-    recentLists$ = jest.fn(() => of(lists));
+  const make = (instances: ManageInstance[], symbol = 'QQQ') => {
+    loadInstances$ = jest.fn(() => of(instances));
     close = jest.fn();
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        { provide: ContractListService, useValue: { recentLists$ } },
+        { provide: StrategyManageService, useValue: { loadInstances$ } },
         { provide: DS_DIALOG_DATA, useValue: { symbol } },
         { provide: DsDialogRef, useValue: { close } },
       ],
@@ -54,43 +49,74 @@ describe('ContractListChooserComponent', () => {
     return TestBed.runInInjectionContext(() => new ContractListChooserComponent());
   };
 
-  it('defaults to the page symbol and sorts symbol asc → generatedAt desc', () => {
+  it('defaults to the page symbol; widening shows every instance in service order', () => {
     const cmp = make([
-      doc({ listId: 'q-new', symbol: 'QQQ', generatedAtIso: '2026-06-16T10:00:00Z' }),
-      doc({ listId: 's-1', symbol: 'SPY', generatedAtIso: '2026-06-16T12:00:00Z' }),
-      doc({ listId: 'q-old', symbol: 'QQQ', generatedAtIso: '2026-06-15T10:00:00Z' }),
+      instance({ id: 'q-new', createdAt: '2026-06-16T10:00:00Z' }),
+      instance({ id: 's-1', symbol: 'SPY', createdAt: '2026-06-16T12:00:00Z' }),
+      instance({ id: 'q-old', createdAt: '2026-06-15T10:00:00Z' }),
     ]);
 
-    // Default filter: only QQQ docs.
-    expect(cmp.visibleLists().map((l) => l.listId)).toEqual(['q-new', 'q-old']);
+    // Default filter: only QQQ instances.
+    expect(cmp.visibleInstances().map((i) => i.id)).toEqual(['q-new', 'q-old']);
 
-    // Widen → all symbols, symbol asc then date desc inside each symbol.
+    // Widen → all symbols, service order (createdAt desc) preserved
+    // verbatim — s-1's newer createdAt keeps it between the QQQ rows.
     cmp.showAll.set(true);
-    expect(cmp.visibleLists().map((l) => l.listId)).toEqual(['q-new', 'q-old', 's-1']);
+    expect(cmp.visibleInstances().map((i) => i.id)).toEqual(['q-new', 's-1', 'q-old']);
   });
 
   it('toggling All symbols off re-applies the symbol filter', () => {
-    const cmp = make([doc({ listId: 's-1', symbol: 'SPY' }), doc({ listId: 'q-1' })]);
+    const cmp = make([instance({ id: 's-1', symbol: 'SPY' }), instance({ id: 'q-1' })]);
     cmp.showAll.set(true);
-    expect(cmp.visibleLists()).toHaveLength(2);
+    expect(cmp.visibleInstances()).toHaveLength(2);
     cmp.showAll.set(false);
-    expect(cmp.visibleLists().map((l) => l.listId)).toEqual(['q-1']);
+    expect(cmp.visibleInstances().map((i) => i.id)).toEqual(['q-1']);
   });
 
-  it('selecting a doc closes the dialog with the converted doc (no refetch needed)', () => {
-    const cmp = make([doc({ listId: 'r1_QQQ' })]);
-    const picked = cmp.visibleLists()[0];
+  it('excludes unfired instances — lastFiredAt marks a position-bearing instance', () => {
+    const cmp = make([
+      instance({ id: 'q-fired' }),
+      instance({ id: 'q-dormant', lastFiredAt: undefined }),
+    ]);
+    expect(cmp.visibleInstances().map((i) => i.id)).toEqual(['q-fired']);
+  });
+
+  it('selecting an instance closes the dialog with it — the page fetches positions', () => {
+    const cmp = make([instance({ id: 'q-1' })]);
+    const picked = cmp.visibleInstances()[0];
     cmp.select(picked);
     expect(close).toHaveBeenCalledWith(picked);
   });
 
-  it('renders the doc id on each row so ?list= ids are discoverable in the UI', async () => {
-    make([doc({ listId: 'r1_QQQ' })]);
+  it('renders variant name, symbol, runState badge, createdAt, and instance id on each row', async () => {
+    make([
+      instance({
+        id: 'QQQ-CDS-30-50-40-ALL',
+        runState: 'ACTIVE',
+        createdAt: '2026-06-16T10:00:00Z',
+      }),
+    ]);
     const fixture = TestBed.createComponent(ContractListChooserComponent);
     fixture.detectChanges();
     await fixture.whenStable();
 
-    const rowId = fixture.nativeElement.querySelector('.row-id');
-    expect(rowId?.textContent?.trim()).toBe('r1_QQQ');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.row-main')?.textContent).toContain('CDS 30/50 40DTE · QQQ');
+    const badge = el.querySelector<HTMLElement>('.runstate-badge');
+    expect(badge?.textContent?.trim()).toBe('ACTIVE');
+    expect(badge?.getAttribute('data-runstate')).toBe('ACTIVE');
+    expect(el.querySelector('.row-sub')?.textContent?.trim()).toBe('2026-06-16');
+    expect(el.querySelector('.row-id')?.textContent?.trim()).toBe('QQQ-CDS-30-50-40-ALL');
+  });
+
+  it('renders the empty state when no instances match', async () => {
+    make([instance({ id: 's-1', symbol: 'SPY' })]);
+    const fixture = TestBed.createComponent(ContractListChooserComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    expect(fixture.nativeElement.querySelector('.chooser-empty')?.textContent).toContain(
+      'No strategy instances found.',
+    );
   });
 });

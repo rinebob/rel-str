@@ -1,21 +1,25 @@
 /**
- * Contract List Chooser (#1361).
+ * Contract List Chooser (#1361, #2046).
  *
- * Doc-selection dialog for the picker session — the "which list" step
- * before `?list=`/chooser converge on `onContractListDoc`. Lists recent
- * `st-options-contract-lists` docs sorted symbol asc → generatedAt desc,
- * default-filtered to the page's symbol with an All-symbols widen toggle.
- * A row select closes with the converted doc — it's already in hand
- * from `recentLists$`, so the page loads it via `loadListDoc` with no
- * second fetch.
+ * Instance-selection dialog for the picker session — the "which list"
+ * step. The inventory is `st-strategy-instances` via
+ * `StrategyManageService.loadInstances$()` (uid-scoped, non-deleted
+ * runStates, createdAt desc — the manage listing reused wholesale),
+ * restricted to `lastFiredAt`-bearing instances — that stamp marks a
+ * pass that opened a position, so unfired instances (zero positions)
+ * never surface as rows that would only land on the "has no
+ * positions" error. Default-filtered to the page's symbol with an
+ * All-symbols widen toggle. A row select closes with the instance —
+ * the page then fetches its positions and mints the session rows
+ * (`onInstancePick`).
  */
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 
-import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
-import { ContractListService } from '../../services/contract-list.service';
+import type { ManageInstance } from '@manage/instance-contracts';
+import { StrategyManageService } from '../../services/strategy-manage.service';
 
 export interface ContractListChooserData {
   /** Page symbol — the default filter. */
@@ -31,30 +35,28 @@ export interface ContractListChooserData {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ContractListChooserComponent {
-  private readonly svc = inject(ContractListService);
-  protected readonly ref = inject(DsDialogRef<ContractListChooserComponent, OptionsContractListUi>);
+  private readonly svc = inject(StrategyManageService);
+  protected readonly ref = inject(DsDialogRef<ContractListChooserComponent, ManageInstance>);
   readonly data = inject(DS_DIALOG_DATA) as ContractListChooserData;
 
   /** Widen toggle — off filters to the page symbol. */
   readonly showAll = signal(false);
 
-  private readonly lists = toSignal(this.svc.recentLists$(), {
-    initialValue: [] as OptionsContractListUi[],
+  private readonly instances = toSignal(this.svc.loadInstances$(), {
+    initialValue: [] as ManageInstance[],
   });
 
-  /** Sorted symbol asc → generatedAt desc; symbol-filtered unless widened. */
-  readonly visibleLists = computed(() => {
-    const sorted = [...this.lists()].sort(
-      (a, b) =>
-        a.symbol.localeCompare(b.symbol) ||
-        (b.generatedAtIso ?? '').localeCompare(a.generatedAtIso ?? ''),
-    );
-    if (this.showAll()) return sorted;
+  /** Service order (createdAt desc); `lastFiredAt`-bearing instances
+   *  only (unfired ⇒ zero positions ⇒ the pick can only error), then
+   *  symbol-filtered unless widened. */
+  readonly visibleInstances = computed(() => {
+    const fired = this.instances().filter((i) => i.lastFiredAt);
+    if (this.showAll()) return fired;
     const sym = (this.data.symbol ?? '').trim().toUpperCase();
-    return sorted.filter((l) => l.symbol === sym);
+    return fired.filter((i) => i.symbol === sym);
   });
 
-  select(list: OptionsContractListUi): void {
-    this.ref.close(list);
+  select(instance: ManageInstance): void {
+    this.ref.close(instance);
   }
 }
