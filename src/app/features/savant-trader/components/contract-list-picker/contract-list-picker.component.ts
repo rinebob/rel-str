@@ -22,7 +22,7 @@ import { FormsModule } from '@angular/forms';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 
 import { TradeSide } from '@common';
-import type { NoSelectionReason } from '@options-replay/contracts';
+import { contractRowKey, type NoSelectionReason } from '@options-replay/contracts';
 import { DAYS, daysBetween } from '../../../shared/utils/date.util';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
 import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
@@ -141,13 +141,13 @@ export class ContractListPickerComponent {
       lo,
       hi,
       ticks: this.store.chunks().flatMap((chunk, chunkIdx) => {
-        const allSelected = chunk.every((r) => sel.has(r.entryDate));
+        const allSelected = chunk.every((r) => sel.has(contractRowKey(r)));
         return chunk.map(
           (r): TimelineTick => ({
             date: r.entryDate,
             pct: pct(r.entryDate),
             inChunk: chunkIdx === curIdx,
-            selected: sel.has(r.entryDate),
+            selected: sel.has(contractRowKey(r)),
             chunkSelected: allSelected,
             chunkIdx,
           }),
@@ -272,8 +272,8 @@ export class ContractListPickerComponent {
     this.store.applyDowPreset();
   }
 
-  onToggle(entryDate: string, event: Event): void {
-    this.store.toggleRow(entryDate, (event.target as HTMLInputElement).checked);
+  onToggle(rowKey: string, event: Event): void {
+    this.store.toggleRow(rowKey, (event.target as HTMLInputElement).checked);
   }
 
   dow(iso: string): string {
@@ -288,6 +288,8 @@ export class ContractListPickerComponent {
   readonly pickDocLeg = pickDocLeg;
   readonly mintedLeg = mintedLeg;
   readonly stockLeg = stockLeg;
+  readonly rowKey = contractRowKey;
+  readonly TradeSide = TradeSide;
 
   noSelectionLabel(reason?: NoSelectionReason): string {
     switch (reason) {

@@ -101,14 +101,14 @@
                 </tr>
               </thead>
               <tbody>
-                @for (row of rows(); track row.entryDate) {
+                @for (row of rows(); track rowKey(row)) {
                   @if (row.kind === 'position') {
                     @for (leg of row.legs; track $index; let first = $first) {
-                      <tr class="pick-row" [class.selected]="store.selection().has(row.entryDate)" [class.week-alt]="weekParity().get(row.entryDate)">
+                      <tr class="pick-row" [class.selected]="store.selection().has(rowKey(row))" [class.week-alt]="weekParity().get(row.entryDate)">
                         <td>
                           @if (first) {
-                            <input type="checkbox" [checked]="store.selection().has(row.entryDate)"
-                              [attr.aria-label]="'Select ' + row.entryDate" (change)="onToggle(row.entryDate, $event)">
+                            <input type="checkbox" [checked]="store.selection().has(rowKey(row))"
+                              [attr.aria-label]="'Select ' + row.entryDate" (change)="onToggle(rowKey(row), $event)">
                           }
                         </td>
                         <td class="entry-date">{{ first ? row.entryDate : '' }}</td>
@@ -139,6 +139,7 @@
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td class="contract-id" [title]="ml.contractId">
+                            <span class="side-badge" [class.side-short]="ml.side === TradeSide.SHORT" [title]="ml.side === TradeSide.SHORT ? 'Sold to open' : 'Bought to open'">{{ sideLabel(ml.side) }}</span>
                             {{ ml.contractId }}
                             @if (first && row.legs.length > 1) {
                               <span class="legs-badge" title="Position row — the checkbox selects the whole day">{{ row.legs.length }} legs</span>
@@ -166,6 +167,19 @@
                           <td class="num">—</td>
                           <td class="num">—</td>
                         }
+                      </tr>
+                    } @empty {
+                      <!-- Minted row whose ledger position has no usable
+                           legs — rendered, selectable; emit names it
+                           `missing-leg-data` rather than hiding it. -->
+                      <tr class="pick-row" [class.selected]="store.selection().has(rowKey(row))" [class.week-alt]="weekParity().get(row.entryDate)">
+                        <td>
+                          <input type="checkbox" [checked]="store.selection().has(rowKey(row))"
+                            [attr.aria-label]="'Select ' + row.entryDate" (change)="onToggle(rowKey(row), $event)">
+                        </td>
+                        <td class="entry-date">{{ row.entryDate }}</td>
+                        <td class="dow-cell">{{ dow(row.entryDate) }}</td>
+                        <td class="marker-cell" colspan="12">position has no leg data</td>
                       </tr>
                     }
                   } @else {

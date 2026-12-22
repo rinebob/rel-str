@@ -92,6 +92,13 @@
                     <td></td>
                   }
                 </tr>
+              } @empty {
+                <!-- Legs-absent position row — visible + labeled rather
+                     than silently rendering nothing (#2046 review). -->
+                <tr class="marker-row">
+                  <td class="entry-date">{{ row.entryDate }}</td>
+                  <td class="marker-cell" colspan="12">position has no leg data</td>
+                </tr>
               }
             } @else {
               <tr class="marker-row">

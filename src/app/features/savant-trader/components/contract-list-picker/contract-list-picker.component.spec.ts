@@ -275,6 +275,81 @@ describe('ContractListPickerComponent', () => {
     expect(nums).toEqual(['—', '—', '—', '—', '620.00', '—', '—', '—', '—', '—']);
   });
 
+  it('tags each minted leg BTO/STO by side — mixed-direction legs read correctly (#2046)', async () => {
+    await setup(
+      listDoc({
+        rows: [
+          {
+            ...mintedPick('2026-06-01', 'AAA260515C00620000', { positionId: 'p1' }),
+            legs: [
+              mintedLeg('AAA260515C00620000', { side: TradeSide.LONG }),
+              mintedLeg('AAA260515C00680000', { side: TradeSide.SHORT }),
+            ],
+          },
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const badges = Array.from(
+      el(fixture).querySelectorAll<HTMLElement>('.side-badge'),
+    ).map((b) => b.textContent!.trim());
+    expect(badges).toEqual(['BTO', 'STO']);
+    expect(el(fixture).querySelector('.side-badge.side-short')?.textContent?.trim()).toBe('STO');
+  });
+
+  it('two same-openDate minted rows render and toggle independently via composite keys (#2046)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'pos-a' }),
+          mintedPick('2026-06-10', 'BBB', { positionId: 'pos-b' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const boxes = Array.from(
+      el(fixture).querySelectorAll<HTMLInputElement>('.rows-table tbody tr.pick-row input[type=checkbox]'),
+    );
+    expect(boxes).toHaveLength(2); // track rowKey — no duplicate-key collapse
+
+    boxes[0].checked = true;
+    boxes[0].dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+
+    expect(store.selection().has('2026-06-10#pos-a')).toBe(true);
+    expect(store.selection().has('2026-06-10#pos-b')).toBe(false);
+    expect(store.selectedRows()).toHaveLength(1);
+  });
+
+  it('an empty-legs minted row renders a labeled fallback row — selectable, not invisible (#2046)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'pos-a', legs: [] }),
+          mintedPick('2026-06-11', 'BBB', { positionId: 'pos-b' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const rows = el(fixture).querySelectorAll<HTMLElement>('.rows-table tbody tr');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toContain('position has no leg data');
+    expect(rows[0].classList.contains('pick-row')).toBe(true);
+
+    const box = rows[0].querySelector<HTMLInputElement>('input[type=checkbox]')!;
+    box.checked = true;
+    box.dispatchEvent(new Event('change'));
+    fixture.detectChanges();
+    expect(store.selection().has('2026-06-10#pos-a')).toBe(true);
+  });
+
   it('renders the provenance line from the active doc', async () => {
     await setup();
     const fixture = await render();
