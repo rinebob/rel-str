@@ -166,6 +166,44 @@ export interface StTicketError {
  * Pending expressions live here — trade docs are created only after
  * contract resolution.
  */
+/** Spread leg-in phases (Topic #942 / Thread #2020): pending →
+ *  longSubmitted → longFilled → shortSubmitted → filled. `failed` =
+ *  long never filled (cancelled, terminal — the short never fires
+ *  uncovered); `incomplete` = long filled, short never landed — a
+ *  manual-unwind flag, never auto-resolved. */
+export type StTicketLegInPhase =
+  | 'pending'
+  | 'longSubmitted'
+  | 'longFilled'
+  | 'shortSubmitted'
+  | 'filled'
+  | 'incomplete'
+  | 'failed';
+
+/** Per-leg execution record — the RH order id lets resume-on-reopen
+ *  re-poll an in-flight leg without server machinery. */
+export interface StTicketLegExecutionRecord {
+  orderId?: string;               // RH order id — resume anchor
+  status?: string;                // last observed RH order status
+  filledPrice?: number;           // actual fill price per contract
+  limitUsed?: number;             // the marketable limit the leg fired at
+}
+
+/** Persisted leg-in state on a two-leg spread ticket — execution
+ *  lifecycle, not order intent, so it lives at doc level beside
+ *  brokerOrderId/fillSummary rather than inside terms. `legs.short`
+ *  is absent until the short leg first submits. */
+export interface StTicketLegIn {
+  phase: StTicketLegInPhase;
+  legs: {
+    long: StTicketLegExecutionRecord;
+    short?: StTicketLegExecutionRecord;
+  };
+  /** Short-leg place attempts — the retry budget counter. */
+  attempts: number;
+  lastError?: string;
+}
+
 export interface StOrderTicket {
   /** `{liv|pap}_{id}` — live/paper prefix mirrors `mode`. */
   id: string;
@@ -192,6 +230,9 @@ export interface StOrderTicket {
   /** Screenshot-capture ledger fields read by functions/screenshot-capture
    *  tracking — preserved through the order-intents migration. */
   tracking?: OrderTicketTrackingFields;
+  /** Spread leg-in execution state — only on two-leg spread tickets
+   *  (absent on every single-leg ticket ever written). */
+  legIn?: StTicketLegIn;
   /** Provenance marker on docs mapped from a legacy `order-intents` doc —
    *  by the #1003 one-shot migration OR the soak-period mirror trigger.
    *  Lets audits distinguish legacy-mapped gaps (e.g. a `filled` legacy
