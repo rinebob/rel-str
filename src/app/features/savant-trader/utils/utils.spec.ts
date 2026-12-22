@@ -14,6 +14,7 @@ import {
   isUntriaged,
   shouldShowInListFilter,
   fillSignalClosePrices,
+  getNextPdrWindowPt,
 } from './utils';
 import type { OhlcBar } from '../../../core/models/market-data.types';
 import { StSymbolSource } from '../services/types';
@@ -484,5 +485,34 @@ describe('fillSignalClosePrices', () => {
   it('returns the same array reference when nothing needs filling', () => {
     const signals = [mockSignal({ closePrice: 1 })];
     expect(fillSignalClosePrices(signals, [bar('2026-07-10', 5)], [])).toBe(signals);
+  });
+});
+
+describe('getNextPdrWindowPt', () => {
+  // December 2026 → PST (UTC-8). Mon=12-21, Tue=12-22, Fri=12-18.
+
+  it('returns the 1:15 PM PT tick after the noon window passes', () => {
+    const now = new Date('2026-12-21T20:30:00Z'); // Mon 12:30 PT
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-21T21:15:00Z'));
+  });
+
+  it('rolls to 8 AM the next weekday after the 1:15 PM tick', () => {
+    const now = new Date('2026-12-21T22:00:00Z'); // Mon 14:00 PT
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-22T16:00:00Z'));
+  });
+
+  it('returns 8 AM same day before the first window', () => {
+    const now = new Date('2026-12-21T15:00:00Z'); // Mon 07:00 PT
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-21T16:00:00Z'));
+  });
+
+  it('returns noon between the 10 AM and 12 PM windows', () => {
+    const now = new Date('2026-12-21T19:00:00Z'); // Mon 11:00 PT
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-21T20:00:00Z'));
+  });
+
+  it('skips the weekend — Friday afternoon rolls to Monday 8 AM', () => {
+    const now = new Date('2026-12-18T22:00:00Z'); // Fri 14:00 PT
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-21T16:00:00Z'));
   });
 });

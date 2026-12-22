@@ -472,18 +472,18 @@ export function getPtDayOfWeek(dateStr: string): number {
   return new Date(Date.UTC(year, month - 1, day, 12, 0, 0)).getUTCDay();
 }
 
-/** Find the next PT PDR window (8/10/12 AM/PM) that is at least 1 minute in the future. */
+/** Find the next PT PDR window (8/10/12 AM, 1:15 PM) that is at least 1 minute in the future. */
 export function getNextPdrWindowPt(now = new Date()): Date | undefined {
   const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
-  const windows = [8, 10, 12];
+  const windows = [[8, 0], [10, 0], [12, 0], [13, 15]];
   for (let i = 0; i < 7; i++) {
     const d = new Date(now);
     d.setUTCDate(d.getUTCDate() + i);
     const dateStr = dateFmt.format(d);
     const dayOfWeek = getPtDayOfWeek(dateStr);
     if (dayOfWeek === 0 || dayOfWeek === 6) continue;
-    for (const hour of windows) {
-      const candidate = toDateTimePt(dateStr, hour, 0);
+    for (const [hour, minute] of windows) {
+      const candidate = toDateTimePt(dateStr, hour, minute);
       if (candidate && candidate.getTime() > now.getTime() + 60 * 1000) return candidate;
     }
   }
