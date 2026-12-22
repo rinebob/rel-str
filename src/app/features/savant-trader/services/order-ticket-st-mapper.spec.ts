@@ -457,3 +457,68 @@ describe('fromStOrderTicket', () => {
     expect(t.price).toBe('3.4');
   });
 });
+
+describe('spread legIn (Thread #2020 / #2032)', () => {
+  const spreadTicket: OptionOrderTicket = {
+    id: 'QQQ-OPT-SPR-1',
+    refId: 'ref-1',
+    source: OrderSource.MANUAL,
+    status: OrderTicketStatus.STAGED,
+    accountNumber: '5XB12345',
+    side: 'buy',
+    orderType: 'limit',
+    timeInForce: 'gfd',
+    marketHours: 'regular_hours',
+    createdAt: '2026-12-19T18:30:00Z',
+    updatedAt: '2026-12-19T18:30:00Z',
+    instrumentType: InstrumentType.OPTION,
+    symbol: 'QQQ',
+    legs: [
+      { side: 'buy', symbol: 'QQQ270115C00560000', optionId: 'inst-560c', positionEffect: 'open' },
+      { side: 'sell', symbol: 'QQQ270115C00580000', optionId: 'inst-580c', positionEffect: 'open' },
+    ],
+    quantity: '1',
+    legIn: { phase: 'pending', legs: { long: {} }, attempts: 0 },
+  };
+
+  it('writes legIn onto the canonical doc', () => {
+    const doc = toStOrderTicket(spreadTicket, 'uid-1');
+
+    expect(doc.legIn).toEqual({
+      phase: 'pending', legs: { long: {} }, attempts: 0,
+    });
+    expect(doc.terms.legs).toHaveLength(2);
+  });
+
+  it('omits legIn on a single-leg ticket', () => {
+    const doc = toStOrderTicket({ ...spreadTicket, legIn: undefined, legs: [spreadTicket.legs[0]] }, 'uid-1');
+
+    expect(doc.legIn).toBeUndefined();
+  });
+
+  it('hydrates legIn back onto the ticket — and docs without it load unchanged', () => {
+    const doc = toStOrderTicket(spreadTicket, 'uid-1');
+    const t = fromStOrderTicket(doc) as OptionOrderTicket;
+
+    expect(t.legIn).toEqual({
+      phase: 'pending', legs: { long: {} }, attempts: 0,
+    });
+
+    const legacy = fromStOrderTicket({ ...doc, legIn: undefined }) as OptionOrderTicket;
+    expect(legacy.legIn).toBeUndefined();
+    expect(legacy.legs).toHaveLength(2);
+  });
+
+  it('maps legIn through the patch path — set and delete', () => {
+    const patch = toStTicketPatch(
+      { legIn: { phase: 'longFilled', legs: { long: { orderId: 'ord-1' } }, attempts: 0 } },
+      '2026-12-19T19:00:00Z',
+    );
+    expect(patch['legIn']).toEqual({
+      phase: 'longFilled', legs: { long: { orderId: 'ord-1' } }, attempts: 0,
+    });
+
+    const del = toStTicketPatch({ legIn: undefined }, '2026-12-19T19:00:00Z');
+    expect(del['legIn']).toBeDefined(); // deleteField() sentinel
+  });
+});

@@ -211,6 +211,9 @@ export function toStOrderTicket(ticket: OrderTicket, userId: string): StOrderTic
     doc.tracking = tracking as StOrderTicket['tracking'];
   }
   if (ticket.terminalAt) doc.terminalAt = ticket.terminalAt;
+  if (ticket.instrumentType === InstrumentType.OPTION && ticket.legIn) {
+    doc.legIn = ticket.legIn;
+  }
   return doc;
 }
 
@@ -307,6 +310,9 @@ export function toStTicketPatch(
       case 'taxLots': out['terms.taxLots'] = deleted ? deleteField() : value; break;
       case 'legs':
         out['terms.legs'] = deleted ? deleteField() : toStLegs(value as OptionLeg[]);
+        break;
+      case 'legIn':
+        out['legIn'] = deleted ? deleteField() : value;
         break;
       case 'role':
       case 'linkedPositionId':
@@ -412,6 +418,7 @@ export function fromStOrderTicket(doc: StOrderTicket): OrderTicket {
       quantity: String(terms.quantity ?? ''),
       ...(terms.limits?.limitPrice !== undefined ? { price: String(terms.limits.limitPrice) } : {}),
       ...(terms.limits?.stopPrice !== undefined ? { stopPrice: String(terms.limits.stopPrice) } : {}),
+      ...(doc.legIn ? { legIn: doc.legIn } : {}),
     };
     return t;
   }

@@ -9,6 +9,11 @@
  * Ref: IMPL-savant-trader-order-placement-shared.md §4 (OrderTicket type model)
  */
 import type { OrderTicketTrackingFields } from '@screenshot-capture/contracts';
+import type {
+  StTicketLegExecutionRecord,
+  StTicketLegIn,
+  StTicketLegInPhase,
+} from '@st/order-tickets';
 
 // =============================
 // Enums
@@ -234,6 +239,13 @@ export interface OptionLeg {
   ratioQuantity?: number;        // multi-leg contract ratio — reserved; v1 single-leg omits it
 }
 
+/** Spread leg-in model (Topic #942 / Thread #2020, IMPL-FE §3) — the
+ *  canonical shapes live on the StTicket seam (shared/st-order-tickets.ts)
+ *  so the FE domain type and the persisted doc can't drift. */
+export type LegInPhase = StTicketLegInPhase;
+export type LegExecutionRecord = StTicketLegExecutionRecord;
+export type LegInState = StTicketLegIn;
+
 export interface OptionOrderTicket extends BaseOrderTicket {
   instrumentType: InstrumentType.OPTION;
   /** Underlying ticker — NOT the OCC contract symbol (that lives on the
@@ -244,6 +256,9 @@ export interface OptionOrderTicket extends BaseOrderTicket {
   quantity: string;              // contracts (positive integer string)
   price?: string;                // limit price per contract
   stopPrice?: string;
+  /** Spread leg-in execution state — present only on two-leg spread
+   *  tickets; absent on every single-leg ticket ever written. */
+  legIn?: LegInState;
 }
 
 // =============================
