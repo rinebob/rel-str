@@ -321,16 +321,23 @@ export interface PositionLegMiss {
 
 /**
  * A day's resolved position — exists iff EVERY option leg resolved for
- * that date (atomicity: partial positions are never written). `legs` is
- * ≥1 — a single-leg position is `legs.length === 1`, not a separate kind.
+ * that date (atomicity: partial positions are never written). Pick-doc
+ * rows mint `legs` ≥1 by producer invariant (a single-leg position is
+ * `legs.length === 1`, not a separate kind); minted strategy-instance
+ * rows can carry an empty set when the ledger position's legs are
+ * absent/unparseable — emit names them `missing-leg-data` (#1963).
  * `repeatsPrevious` flags that every leg matches the immediately
  * preceding position row — the UI's "same trade rolled forward" hint.
  */
 export interface ContractListPositionRow {
   kind: 'position';
   entryDate: string;
-  legs: readonly [PositionLeg, ...PositionLeg[]];
+  legs: readonly PositionLeg[];
   repeatsPrevious: boolean;
+  /** Ledger position id on minted rows — the composite selection key's
+   *  second half (`${entryDate}#${positionId}`) so same-openDate
+   *  positions select independently (#1963). Absent on pick-doc rows. */
+  positionId?: string;
 }
 
 /** Explicit marker for a trading day with no position — never omitted.
@@ -346,6 +353,16 @@ export interface ContractListNoSelectionRow {
 /** One contract-list row — a resolved position or an explicit
  *  no-selection marker. The v1 `pick` kind is retired. */
 export type ContractListRow = ContractListPositionRow | ContractListNoSelectionRow;
+
+/** Selection/identity key for a row — `entryDate` for pick-doc and
+ *  no-selection rows (one row per day; persisted `selectionKeys` stay
+ *  compatible), `${entryDate}#${positionId}` for minted
+ *  strategy-instance rows so same-openDate positions select
+ *  independently (#1963). Date semantics (bounds, DOW presets,
+ *  chunk day counts) still read `entryDate` — this key is row
+ *  identity only. */
+export const contractRowKey = (r: ContractListRow): string =>
+  r.kind === 'position' && r.positionId ? `${r.entryDate}#${r.positionId}` : r.entryDate;
 
 /** Pick-doc provenance recorded on each list doc — v1 carries one; v2
  *  carries `legMetas[i]` per option leg in `legs[i]` order. */
