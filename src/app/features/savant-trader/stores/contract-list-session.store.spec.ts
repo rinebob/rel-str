@@ -15,6 +15,7 @@ import type {
   ContractListNoSelectionRow,
   ContractListPositionRow,
   ContractListRow,
+  MintedOptionLeg,
   PickDocCoordinate,
   PositionOptionLeg,
 } from '@options-replay/contracts';
@@ -71,6 +72,27 @@ const miss = (entryDate: string): ContractListNoSelectionRow => ({
   entryDate,
   reason: 'miss',
   legMisses: [{ legIndex: 0, coordinate: COORDINATE, reason: 'miss' }],
+});
+
+/** Minted strategy-instance row — `positionId` makes the composite
+ *  selection key `${entryDate}#${positionId}` (#2046). */
+const minted = (entryDate: string, positionId: string): ContractListPositionRow => ({
+  kind: 'position',
+  entryDate,
+  positionId,
+  legs: [
+    {
+      kind: 'option',
+      minted: true,
+      contractId: 'QQQ270115C00560000',
+      optionType: OptionType.CALL,
+      side: TradeSide.LONG,
+      strike: 560,
+      expiration: '2027-01-15',
+      openDate: entryDate,
+    } satisfies MintedOptionLeg,
+  ],
+  repeatsPrevious: false,
 });
 
 const listDoc = (rows: ContractListRow[], over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
@@ -243,6 +265,29 @@ describe('ContractListSessionStore', () => {
       expect(store.error()).toContain('SPY');
       expect(store.activeList()).toBeNull();
     });
+
+    it('a strategy-instance doc skips the legMetas gate and loads (#2046)', () => {
+      store.setSymbol('QQQ');
+      // Minted docs carry no pick metadata — `source` branches the gate.
+      store.loadListDoc(
+        listDoc(fifteenRows(), { source: 'strategy-instance', legMetas: [] }),
+      );
+
+      expect(store.status()).toBe('ready');
+      expect(store.activeList()?.source).toBe('strategy-instance');
+    });
+
+    it('a strategy-instance doc with zero position rows still names its error', () => {
+      store.setSymbol('QQQ');
+      store.loadListDoc(
+        listDoc([], { source: 'strategy-instance', legMetas: [], listId: 'inst-1' }),
+      );
+
+      expect(store.status()).toBe('error');
+      expect(store.error()).toContain('inst-1');
+      expect(store.error()).toContain('no positions');
+      expect(store.activeList()).toBeNull();
+    });
   });
 
   describe('selection ops', () => {
@@ -357,6 +402,85 @@ describe('ContractListSessionStore', () => {
       expect(store.selection().size).toBe(15);
       store.randomPick(NaN);
       expect(store.selection().size).toBe(15);
+    });
+  });
+
+  describe('minted-row composite keys (#2046)', () => {
+    const mintedDoc = () =>
+      listDoc(
+        [
+          minted('2026-06-10', 'pos-a'),
+          minted('2026-06-10', 'pos-b'),
+          minted('2026-06-12', 'pos-c'),
+        ],
+        { source: 'strategy-instance', legMetas: [] },
+      );
+
+    beforeEach(() => {
+      setup();
+      store.setSymbol('QQQ');
+      store.loadListDoc(mintedDoc());
+      expect(store.status()).toBe('ready');
+    });
+
+    it('same-openDate positions toggle independently via `${entryDate}#${positionId}`', () => {
+      store.toggleRow('2026-06-10#pos-a', true);
+      expect(store.selection().has('2026-06-10#pos-a')).toBe(true);
+      expect(store.selection().has('2026-06-10#pos-b')).toBe(false);
+      expect(store.selectedRows().map((r) => r.positionId)).toEqual(['pos-a']);
+
+      store.toggleRow('2026-06-10#pos-b', true);
+      expect(store.selection().size).toBe(2);
+      store.toggleRow('2026-06-10#pos-a', false);
+      expect([...store.selection()]).toEqual(['2026-06-10#pos-b']);
+    });
+
+    it('a bare entryDate is not a valid minted-row key — toggle rejects it', () => {
+      store.toggleRow('2026-06-10', true);
+      expect(store.selection().size).toBe(0);
+    });
+
+    it('selectAll covers every position row — composite keys included', () => {
+      store.selectAll();
+      expect(store.selection().size).toBe(3);
+      expect(store.selection().has('2026-06-10#pos-b')).toBe(true);
+    });
+
+    it('selectDates maps a day to every position row on it', () => {
+      store.selectDates(['2026-06-10']);
+      expect([...store.selection()].sort()).toEqual([
+        '2026-06-10#pos-a',
+        '2026-06-10#pos-b',
+      ]);
+    });
+
+    it('chunk selection ops key on composite keys', () => {
+      store.setChunkSize(2); // chunk 0 = pos-a + pos-b (same day, two rows)
+      store.toggleChunkAt(0);
+      expect([...store.selection()].sort()).toEqual([
+        '2026-06-10#pos-a',
+        '2026-06-10#pos-b',
+      ]);
+    });
+
+    it('persisted composite selectionKeys restore against the minted doc', async () => {
+      getList$.mockReturnValue(of(listDoc(
+        [minted('2026-06-10', 'pos-a'), minted('2026-06-10', 'pos-b')],
+        { source: 'strategy-instance', legMetas: [], listId: 'inst-1' },
+      )));
+
+      await store.loadList('inst-1', {
+        version: LIST_SESSION_VERSION,
+        docId: 'inst-1',
+        chunkSize: 10,
+        cursor: 0,
+        selectionKeys: ['2026-06-10#pos-b', 'bogus-key'],
+        dowDays: [],
+        cadence: 'weekly',
+      });
+
+      expect([...store.selection()]).toEqual(['2026-06-10#pos-b']);
+      expect(store.selectedRows().map((r) => r.positionId)).toEqual(['pos-b']);
     });
   });
 

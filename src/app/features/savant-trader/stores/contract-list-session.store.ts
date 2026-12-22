@@ -3,7 +3,8 @@
  *
  * Page-scoped NgRx SignalStore for the Selected Contract List Picker
  * (#1361, IMPL §FE-2). Owns one list session per symbol: the active list
- * doc, the checked pick rows (rowKey = entryDate — unique per row,
+ * doc, the checked pick rows (rowKey = `contractRowKey` — `entryDate`
+ * for pick-doc rows, `${entryDate}#${positionId}` for minted rows,
  * survives sorts), chunk partition + cursor, and `rs-optlist` per-symbol
  * persistence. Deliberately separate from the generator store — a
  * doc-derived lifecycle, not a query-derived one; the two share only the
@@ -18,6 +19,7 @@ import { firstValueFrom } from 'rxjs';
 
 import type { OptionsContractListUi } from '../backtest/common/options-replay.types';
 import type { PlottedEntry } from '@options-contract/contracts';
+import { contractRowKey } from '@options-replay/contracts';
 import { ContractListService } from '../services/contract-list.service';
 import { daysBetween } from '../../shared/utils/date.util';
 import {
@@ -63,7 +65,8 @@ export interface ContractListSessionState {
    *  design; only restore-failures null it via `fail(wipe=true)`). */
   docId: string | null;
   activeList: OptionsContractListUi | null;
-  /** Selected row keys — entryDates of pick rows. */
+  /** Selected row identity keys (`contractRowKey`) — entryDates for
+   *  pick-doc rows, composite `entryDate#positionId` for minted rows. */
   selection: ReadonlySet<string>;
   chunkSize: number;
   /** Index into `chunks` — clamped to the partition on every mutation. */
@@ -147,6 +150,14 @@ export const contractListDocError = (
   if (doc.status !== 'success') {
     return `Contract list "${docId}" has status "${doc.status}"${doc.error ? `: ${doc.error}` : ''}`;
   }
+  if (doc.source === 'strategy-instance') {
+    // Minted lists carry no pick metadata — positions are the rows
+    // (#1963). The legMetas gate applies to pick-doc sources only.
+    if (positionRowsOf(doc.rows).length === 0) {
+      return `Instance "${docId}" has no positions`;
+    }
+    return null;
+  }
   if (!doc.legMetas?.length) return `Contract list "${docId}" has no pick metadata`;
   if (positionRowsOf(doc.rows).length === 0) {
     return `Contract list "${docId}" contains no pick rows`;
@@ -160,7 +171,7 @@ export const ContractListSessionStore = signalStore(
   withComputed(({ activeList, selection, chunkSize }) => ({
     pickRows: computed(() => positionRowsOf(activeList()?.rows)),
     selectedRows: computed(() =>
-      positionRowsOf(activeList()?.rows).filter((r) => selection().has(r.entryDate)),
+      positionRowsOf(activeList()?.rows).filter((r) => selection().has(contractRowKey(r))),
     ),
     chunks: computed(() => partition(positionRowsOf(activeList()?.rows), chunkSize())),
   })),
@@ -207,10 +218,10 @@ export const ContractListSessionStore = signalStore(
   // clamp twice — the Add/Remove buttons disable on these.
   withComputed(({ currentChunk, selection }) => ({
     canAddChunk: computed(() =>
-      currentChunk().some((r) => !selection().has(r.entryDate)),
+      currentChunk().some((r) => !selection().has(contractRowKey(r))),
     ),
     canRemoveChunk: computed(() =>
-      currentChunk().some((r) => selection().has(r.entryDate)),
+      currentChunk().some((r) => selection().has(contractRowKey(r))),
     ),
   })),
 
@@ -249,8 +260,11 @@ export const ContractListSessionStore = signalStore(
       persist();
     };
 
-    const pickDates = (): Set<string> =>
-      new Set(store.pickRows().map((r) => r.entryDate));
+    /** Row-identity keys — `entryDate` for pick-doc rows,
+     *  `${entryDate}#${positionId}` for minted rows (same-openDate
+     *  positions select independently, #2047 pulled into #2046). */
+    const pickKeys = (): Set<string> =>
+      new Set(store.pickRows().map(contractRowKey));
 
     /** Single cursor primitive — step/jump/share the clamp + persist. */
     const moveCursorTo = (i: number): void => {
@@ -319,19 +333,20 @@ export const ContractListSessionStore = signalStore(
       restore: ListSessionSettings | undefined,
       symbol: string,
     ): void => {
-      const dates = positionRowsOf(doc.rows).map((r) => r.entryDate);
-      const dateSet = new Set(dates);
+      const rows = positionRowsOf(doc.rows);
+      const keySet = new Set(rows.map(contractRowKey));
       const size = restore?.chunkSize ?? store.chunkSize();
-      const chunkCount = Math.ceil(dates.length / size);
+      const chunkCount = Math.ceil(rows.length / size);
       patchState(store, {
         activeList: doc,
         docId: doc.listId,
         // Fresh lists open EMPTY (#1420 UAT) — the picker is a workspace:
         // nothing is checked until the user selects, so Send can never
         // fire a payload the user didn't choose. Restored sessions keep
-        // their saved selectionKeys.
+        // their saved selectionKeys (validated against row identity
+        // keys — composite keys survive, pick-doc keys = entryDate).
         selection: new Set(
-          restore ? restore.selectionKeys.filter((k) => dateSet.has(k)) : [],
+          restore ? restore.selectionKeys.filter((k) => keySet.has(k)) : [],
         ),
         chunkSize: size,
         chunkCursor: clamp(restore?.cursor ?? 0, chunkCount),
@@ -407,12 +422,13 @@ export const ContractListSessionStore = signalStore(
         applyLoadedDoc(doc, doc.listId, restore, symbol);
       },
 
-      /** Check/uncheck one pick row — no-selection keys are rejected. */
-      toggleRow(entryDate: string, selected: boolean): void {
-        if (!pickDates().has(entryDate)) return;
+      /** Check/uncheck one pick row — keys that aren't a current row's
+       *  identity (`contractRowKey`) are rejected. */
+      toggleRow(key: string, selected: boolean): void {
+        if (!pickKeys().has(key)) return;
         const next = new Set(store.selection());
-        if (selected) next.add(entryDate);
-        else next.delete(entryDate);
+        if (selected) next.add(key);
+        else next.delete(key);
         setSelection(next);
       },
 
@@ -428,10 +444,10 @@ export const ContractListSessionStore = signalStore(
         const chunk = Number.isFinite(chunkIdx) ? list[chunkIdx] : undefined;
         if (!chunk?.length) return;
         const next = new Set(store.selection());
-        const allSelected = chunk.every((r) => next.has(r.entryDate));
+        const allSelected = chunk.every((r) => next.has(contractRowKey(r)));
         for (const r of chunk) {
-          if (allSelected) next.delete(r.entryDate);
-          else next.add(r.entryDate);
+          if (allSelected) next.delete(contractRowKey(r));
+          else next.add(contractRowKey(r));
         }
         patchState(store, {
           selection: next,
@@ -441,7 +457,7 @@ export const ContractListSessionStore = signalStore(
       },
 
       selectAll(): void {
-        setSelection(pickDates());
+        setSelection(pickKeys());
       },
 
       selectNone(): void {
@@ -450,7 +466,7 @@ export const ContractListSessionStore = signalStore(
 
       invertSelection(): void {
         const cur = store.selection();
-        setSelection([...pickDates()].filter((d) => !cur.has(d)));
+        setSelection([...pickKeys()].filter((d) => !cur.has(d)));
       },
 
       /** Every k-th pick day starting at the first (k>=1; stride 1 = all). */
@@ -460,23 +476,29 @@ export const ContractListSessionStore = signalStore(
         setSelection(
           store.pickRows()
             .filter((_, i) => i % step === 0)
-            .map((r) => r.entryDate),
+            .map(contractRowKey),
         );
       },
 
       /** Select an explicit set of pick days — replay-pick sync (#1423):
        *  the dropdown's default slice becomes the picker selection.
-       *  Non-pick dates are dropped, one patch + persist. */
+       *  Rows whose entryDate isn't in the set are dropped (minted
+       *  rows select by day — every position on a checked day checks),
+       *  one patch + persist. */
       selectDates(dates: Iterable<string>): void {
-        const valid = pickDates();
-        setSelection([...dates].filter((d) => valid.has(d)));
+        const ds = new Set(dates);
+        setSelection(
+          store.pickRows()
+            .filter((r) => ds.has(r.entryDate))
+            .map(contractRowKey),
+        );
       },
 
       /** N unique pick days sampled without replacement — injectable rng
        *  keeps the seam deterministic in specs. */
       randomPick(n: number, rng: () => number = Math.random): void {
         if (!Number.isFinite(n)) return;
-        const pool = store.pickRows().map((r) => r.entryDate);
+        const pool = store.pickRows().map(contractRowKey);
         const picked: string[] = [];
         // Snapshot the bound — splice drains pool mid-loop.
         const count = Math.min(Math.max(0, Math.floor(n)), pool.length);
@@ -495,7 +517,7 @@ export const ContractListSessionStore = signalStore(
         setSelection(
           store.pickRows()
             .filter((r) => r.entryDate >= lo && r.entryDate <= hi)
-            .map((r) => r.entryDate),
+            .map(contractRowKey),
         );
       },
 
@@ -510,7 +532,7 @@ export const ContractListSessionStore = signalStore(
                 (l) => l.kind === 'option' && l.contractId.toLowerCase().includes(needle),
               ),
             )
-            .map((r) => r.entryDate),
+            .map(contractRowKey),
         );
       },
 
@@ -561,7 +583,7 @@ export const ContractListSessionStore = signalStore(
               }
               return true;
             })
-            .map((r) => r.entryDate),
+            .map(contractRowKey),
         );
       },
 
@@ -579,7 +601,7 @@ export const ContractListSessionStore = signalStore(
       /** Check the current chunk's days into the persistent selection —
        *  accumulates, doesn't replace. */
       addChunkToSelection(): void {
-        setSelection(new Set([...store.selection(), ...store.currentChunk().map((r) => r.entryDate)]));
+        setSelection(new Set([...store.selection(), ...store.currentChunk().map(contractRowKey)]));
       },
 
       /** Uncheck every pick day of the CURRENT chunk — the symmetric
@@ -587,7 +609,7 @@ export const ContractListSessionStore = signalStore(
        *  clear). Days outside the chunk are untouched. Never emits. */
       removeChunkFromSelection(): void {
         const next = new Set(store.selection());
-        for (const r of store.currentChunk()) next.delete(r.entryDate);
+        for (const r of store.currentChunk()) next.delete(contractRowKey(r));
         setSelection(next);
       },
 

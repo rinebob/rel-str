@@ -11,7 +11,7 @@ import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angular/router';
 import { DsDialogService } from '../../../../shared/ds/ds-dialog';
-import { BehaviorSubject, from, of, Subject, type Observable } from 'rxjs';
+import { BehaviorSubject, from, of, Subject, throwError, type Observable } from 'rxjs';
 
 import { TradeSide } from '@common';
 import { OptionType } from '@options/common';
@@ -20,6 +20,7 @@ import type {
   ContractListRow,
   PickDocCoordinate,
 } from '@options-replay/contracts';
+import type { ManageInstance } from '@manage/instance-contracts';
 import type { OptionsContractListUi } from '../../backtest/common/options-replay.types';
 import { OptionChartComponent } from './option-chart.component';
 import { OptionsContractViewerStore } from '../../stores/options-contract-viewer.store';
@@ -33,6 +34,13 @@ import { OptionsContractService } from '../../services/options-contract.service'
 import { ContractAvailabilityService } from '../../services/contract-availability.service';
 import { OptionsReplayRunsService } from '../../backtest/services/options-replay-runs.service';
 import { OptionsAnalysisRunsService } from '../../backtest/services/options-analysis-runs.service';
+import { OptionsStrategyService } from '../../services/options-strategy.service';
+import {
+  OptionsPositionStatus,
+  type Position,
+  type PositionLeg as LedgerLeg,
+  type StrategyPositionsResponse,
+} from '../../services/options-strategy.types';
 import { EXIT_REGISTRY_VERSION } from '@options-analysis/registry';
 import { LIST_SESSION_VERSION, saveListSession } from '../../utils/contract-list-session-settings';
 import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
@@ -74,6 +82,52 @@ const pickRow = (entryDate: string, contractId: string): ContractListPositionRow
   repeatsPrevious: false,
 });
 
+/** Ledger-leg/instance fixtures for the chooser pick flow (#2046). */
+const ledgerLeg = (over: Partial<LedgerLeg> = {}): LedgerLeg => ({
+  id: 'CALL-560.00-2027-01-15',
+  type: 'CALL',
+  side: 'long',
+  strike: 560,
+  expiration: '2027-01-15',
+  openDate: '2026-03-24',
+  contractID: 'QQQ270115C00560000',
+  premium: 12.5,
+  ...over,
+});
+
+const position = (over: Partial<Position> = {}): Position => ({
+  id: 'pos-1',
+  instanceId: 'QQQ-CDS-30-50-40-ALL',
+  symbol: 'QQQ',
+  status: OptionsPositionStatus.OPEN,
+  premiumCollected: 250,
+  capitalRequired: 5000,
+  openDate: '2026-03-24',
+  currentValue: 0,
+  currentValueAsOf: '2026-06-16',
+  unrealizedPnl: 0,
+  legs: [ledgerLeg()],
+  ...over,
+});
+
+const positionsRes = (
+  open: Position[] = [position()],
+  closed: Position[] = [],
+): StrategyPositionsResponse => ({ openPositions: open, closedPositions: closed });
+
+const instance = (over: Partial<ManageInstance> = {}): ManageInstance =>
+  ({
+    id: 'QQQ-CDS-30-50-40-ALL',
+    variantRef: 'v-cds',
+    variant: { name: 'CDS 30/50 40DTE' },
+    symbol: 'QQQ',
+    runState: 'ACTIVE',
+    userId: 'u1',
+    createdAt: '2026-06-16T10:00:00Z',
+    updatedAt: '2026-06-16T10:00:00Z',
+    ...over,
+  }) as ManageInstance;
+
 const listDoc = (over: Partial<OptionsContractListUi> = {}): OptionsContractListUi => ({
   listId: 'run-1',
   runId: 'run-1',
@@ -114,6 +168,7 @@ interface Setup {
   listStore: InstanceType<typeof ContractListSessionStore>;
   component: OptionChartComponent;
   getList$: jest.Mock;
+  listStrategyPositions$: jest.Mock;
   dialog: { open: jest.Mock; closeAll: jest.Mock; openDialogs: unknown[] };
   params$: BehaviorSubject<ParamMap>;
 }
@@ -125,6 +180,7 @@ interface MockDialogRef {
 
 function setup(): Setup {
   const getList$ = jest.fn();
+  const listStrategyPositions$ = jest.fn(() => of(positionsRes()));
   // The mock models DsDialogService faithfully: refs enter openDialogs on
   // open; afterClosed emits once when close() runs and the ref leaves
   // openDialogs. An open dialog must NOT block onLoad (sends can arrive
@@ -174,6 +230,7 @@ function setup(): Setup {
         useValue: { watchRuns: jest.fn(() => of([])), watchContractList: jest.fn(() => of(null)) },
       },
       { provide: OptionsAnalysisRunsService, useValue: { getResultDoc$: jest.fn(() => of(null)) } },
+      { provide: OptionsStrategyService, useValue: { listStrategyPositions$ } },
       { provide: LocalBarReadService, useValue: { getDailyBarsForRange$: jest.fn(() => of([])) } },
       { provide: Functions, useValue: {} },
       { provide: DsDialogService, useValue: dialog },
@@ -187,6 +244,7 @@ function setup(): Setup {
     listStore: TestBed.inject(ContractListSessionStore),
     component: TestBed.runInInjectionContext(() => new OptionChartComponent()),
     getList$,
+    listStrategyPositions$,
     dialog,
     params$,
   };
@@ -438,19 +496,19 @@ describe('OptionChartComponent — contract-list session wiring', () => {
     params$.next(convertToParamMap({ list: 'list-A' }));
     await flush();
 
-    // The chooser closes with doc B while A's fetch is still pending —
-    // the handoff bumps the request seq, so A applies nothing when it
-    // finally lands.
-    dialog.open.mockReturnValueOnce({ afterClosed: () => of(listDoc({ listId: 'list-B' })) });
+    // The chooser closes with instance B while A's fetch is still
+    // pending — the handoff bumps the request seq, so A applies nothing
+    // when it finally lands.
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance({ id: 'inst-B' })) });
     component.openListChooser();
     await flush();
-    expect(listStore.activeList()?.listId).toBe('list-B');
+    expect(listStore.activeList()?.listId).toBe('inst-B');
 
     resolveA(listDoc({ listId: 'list-A' }));
     await flush();
     await flush();
 
-    expect(listStore.activeList()?.listId).toBe('list-B');
+    expect(listStore.activeList()?.listId).toBe('inst-B');
     expect(dialog.open).toHaveBeenCalledTimes(2); // chooser + one picker — no third
   });
 
@@ -466,7 +524,7 @@ describe('OptionChartComponent — contract-list session wiring', () => {
 
     // The chip must not outlive the recovery — a stale page error would
     // also mask a later store-level failure via listErrorText precedence.
-    dialog.open.mockReturnValueOnce({ afterClosed: () => of(listDoc()) });
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance()) });
     component.openListChooser();
     await flush();
 
@@ -532,12 +590,13 @@ describe('OptionChartComponent — contract-list session wiring', () => {
     expect(component.listError()).toBeNull();
   });
 
-  it('the chooser opens filtered to the page symbol; its doc loads with no refetch and opens the picker', async () => {
-    const { component, getList$, dialog, listStore } = setup();
-    // The chooser's row IS the converted doc — closing with it means the
-    // page must not read it again (loadListDoc, not getList$).
-    const doc = listDoc();
-    dialog.open.mockReturnValueOnce({ afterClosed: () => of(doc) });
+  it('the chooser opens filtered to the page symbol; a pick fetches positions, mints the session, opens the picker', async () => {
+    const { component, listStrategyPositions$, dialog, listStore } = setup();
+    // The chooser closes with the instance (#2046) — the page fetches
+    // its positions, adapts them into a strategy-instance list doc, and
+    // the ready session opens the picker.
+    const inst = instance();
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(inst) });
     component.ngOnInit();
 
     component.openListChooser();
@@ -547,12 +606,106 @@ describe('OptionChartComponent — contract-list session wiring', () => {
     );
     await flush();
 
-    expect(getList$).not.toHaveBeenCalled();
-    expect(listStore.activeList()?.listId).toBe('run-1');
+    expect(listStrategyPositions$).toHaveBeenCalledWith({ instanceId: inst.id });
+    expect(listStore.status()).toBe('ready');
+    expect(listStore.activeList()?.listId).toBe('QQQ-CDS-30-50-40-ALL');
+    expect(listStore.activeList()?.source).toBe('strategy-instance');
     expect(dialog.open).toHaveBeenCalledWith(
       ContractListPickerComponent,
       expect.objectContaining({ injector: expect.anything() }),
     );
+  });
+
+  it('a failed positions fetch names the instance on the list-error channel — no picker', async () => {
+    const { component, listStrategyPositions$, dialog, listStore } = setup();
+    listStrategyPositions$.mockReturnValue(throwError(() => new Error('boom')));
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance({ id: 'inst-fail' })) });
+    component.ngOnInit();
+
+    component.openListChooser();
+    await flush();
+
+    expect(component.listError()).toContain('inst-fail');
+    expect(component.listError()).toContain('failed to load');
+    expect(listStore.activeList()).toBeNull();
+    expect(dialog.open).toHaveBeenCalledTimes(1); // chooser only
+  });
+
+  it('a zero-position instance reports "has no positions" — no picker, no session', async () => {
+    const { component, listStrategyPositions$, dialog, listStore } = setup();
+    listStrategyPositions$.mockReturnValue(of(positionsRes([], [])));
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance({ id: 'inst-empty' })) });
+    component.ngOnInit();
+
+    component.openListChooser();
+    await flush();
+
+    expect(component.listError()).toContain('inst-empty');
+    expect(component.listError()).toContain('no positions');
+    expect(listStore.activeList()).toBeNull();
+    expect(dialog.open).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed cross-symbol pick does NOT yank the page — switch waits on the resolved doc', async () => {
+    const { component, listStrategyPositions$, dialog } = setup();
+    // The documented invariant: a failed SPY pick must leave a QQQ page
+    // on QQQ (same rule as onContractListDocId — validation precedes
+    // the cross-symbol switch).
+    listStrategyPositions$.mockReturnValue(throwError(() => new Error('boom')));
+    dialog.open.mockReturnValueOnce({
+      afterClosed: () => of(instance({ id: 'spy-fail', symbol: 'SPY' })),
+    });
+    component.ngOnInit();
+
+    component.openListChooser();
+    await flush();
+
+    expect(component.symbol()).toBe('QQQ');
+    expect(component.listError()).toContain('spy-fail');
+  });
+
+  it('a cross-symbol instance pick switches the page symbol before minting the session', async () => {
+    const { component, listStrategyPositions$, dialog, listStore } = setup();
+    listStrategyPositions$.mockReturnValue(
+      of(positionsRes([position({ symbol: 'SPY' })])),
+    );
+    dialog.open.mockReturnValueOnce({
+      afterClosed: () => of(instance({ id: 'spy-inst', symbol: 'SPY' })),
+    });
+    component.ngOnInit();
+
+    component.openListChooser();
+    await flush();
+
+    expect(component.symbol()).toBe('SPY');
+    expect(listStore.status()).toBe('ready');
+    expect(listStore.activeList()?.symbol).toBe('SPY');
+  });
+
+  it('a second pick while the first positions fetch is pending supersedes it', async () => {
+    const { component, listStrategyPositions$, dialog, listStore } = setup();
+    let resolveA!: (r: StrategyPositionsResponse) => void;
+    const deferredA = new Promise<StrategyPositionsResponse>((r) => (resolveA = r));
+    listStrategyPositions$.mockImplementation(({ instanceId }: { instanceId: string }) =>
+      instanceId === 'inst-A' ? from(deferredA) : of(positionsRes()),
+    );
+    component.ngOnInit();
+
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance({ id: 'inst-A' })) });
+    component.openListChooser();
+    await flush();
+    expect(listStore.activeList()).toBeNull(); // inst-A still fetching
+
+    dialog.open.mockReturnValueOnce({ afterClosed: () => of(instance({ id: 'inst-B' })) });
+    component.openListChooser();
+    await flush();
+    expect(listStore.activeList()?.listId).toBe('inst-B');
+
+    resolveA(positionsRes());
+    await flush();
+    await flush();
+
+    expect(listStore.activeList()?.listId).toBe('inst-B');
   });
 
   it('picker send entries land in the textarea through the loadPlotted path', async () => {

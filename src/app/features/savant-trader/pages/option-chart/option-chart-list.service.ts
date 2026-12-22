@@ -29,6 +29,10 @@ import {
 } from '../../components/contract-list-picker/contract-list-picker.component';
 import { OptionChartPageService } from './option-chart-page.service';
 import { LARGE_LIST_WARN_THRESHOLD, OptionChartLoadService } from './option-chart-load.service';
+import { OptionsStrategyService } from '../../services/options-strategy.service';
+import type { StrategyPositionsResponse } from '../../services/options-strategy.types';
+import { positionsToListUi } from '../../utils/strategy-position.adapter';
+import type { ManageInstance } from '@manage/instance-contracts';
 import type { PlottedContractEntry } from '@options-contract/contracts';
 import { isSpreadEntry } from '@options-contract/contracts';
 
@@ -39,6 +43,7 @@ export class OptionChartListService {
   private readonly listStore = inject(ContractListSessionStore);
   private readonly listService = inject(ContractListService);
   private readonly analysisService = inject(OptionsAnalysisRunsService);
+  private readonly strategyService = inject(OptionsStrategyService);
   private readonly dialog = inject(DsDialogService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -314,8 +319,10 @@ export class OptionChartListService {
     }
   }
 
-  /** "Lists…" button — recent-doc chooser; the selected row's doc is
-   *  already converted, so the same tail loads it with no refetch. */
+  /** "Lists…" button — strategy-instance chooser (#2046). The selected
+   *  row's instance still needs its positions fetched, so the pick
+   *  routes through `onInstancePick` (unlike pick-doc rows, which are
+   *  already converted). */
   openListChooser(): void {
     this.dialog
       .open(ContractListChooserComponent, {
@@ -324,9 +331,36 @@ export class OptionChartListService {
         data: { symbol: this.page.symbol() },
       })
       .afterClosed()
-      .subscribe((list?: OptionsContractListUi) => {
-        if (list) this.onContractListDoc(list);
+      .subscribe((instance?: ManageInstance) => {
+        if (instance) void this.onInstancePick(instance);
       });
+  }
+
+  /** Instance pick → positions fetch → minted session (#2046,
+   *  IMPL-FE §4). The fetch resolves BEFORE any page switch — a failed
+   *  or empty SPY pick must not yank a QQQ page (same invariant as
+   *  onContractListDocId). The resolved positions mint a list doc that
+   *  rides the shared `onContractListDoc` tail — validation (symbol,
+   *  source-branched gates incl. "has no positions") → cross-symbol
+   *  switch → `loadListDoc` → picker on ready. */
+  async onInstancePick(instance: ManageInstance): Promise<void> {
+    const seq = ++this.listDocReqSeq;
+    this.listError.set(null);
+    let res: StrategyPositionsResponse;
+    try {
+      res = await firstValueFrom(
+        this.strategyService.listStrategyPositions$({ instanceId: instance.id }),
+      );
+    } catch (err) {
+      if (seq === this.listDocReqSeq) {
+        this.listError.set(
+          `Positions for instance "${instance.id}" failed to load: ${(err as Error)?.message ?? 'unknown error'}`,
+        );
+      }
+      return;
+    }
+    if (seq !== this.listDocReqSeq) return;
+    this.onContractListDoc(positionsToListUi(instance, res));
   }
 
   /** Session → picker dialog. Send emits through the `onSend` data

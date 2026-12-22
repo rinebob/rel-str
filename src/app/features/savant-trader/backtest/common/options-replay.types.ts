@@ -54,6 +54,11 @@ export interface OptionsContractListUi {
   pickDocMeta?: PickDocMeta;
   generatedAtIso?: string;
   error?: string;
+  /** List provenance — 'contract-list' (default, pick-doc backed) or
+   *  'strategy-instance' (rows minted from a strategy instance's
+   *  positions, Thread #1963). Drives validation + picker rendering
+   *  branches; absent reads as 'contract-list'. */
+  source?: 'contract-list' | 'strategy-instance';
 }
 
 // ==========================
