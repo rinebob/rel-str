@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-23]
+
+### Added
+- [Option Contract Time-Series Viewer] 1243-2047_FE-IMPL-OPTIONS: meta-less doc window — `docWindow` computed = `pickDocMeta` {firstDate,lastDate} ?? row min/max `entryDate`; `timeline` consumes it (chunks-tab ticks + span parity for minted docs); labeled provenance (`strategy`/`symbol`/`generated` + `positions lo → hi` minted arm / `window` meta arm — no fabricated picks/misses/grid); `TimelineTick` +`key` (`contractRowKey` — same-openDate track fix) +`dx` same-date fan ±6px (QA #2072 F2/F3); specs ×2 — 45/45 picker (IMPL-FE §5)
+- [Option Contract Time-Series Viewer] 1243-2047_DOCS-OPTIONS: Task #2047 docs — CODE-REVIEW (PASS — 3 axes; in-gate: composite tick `track` key), UAT (Complete, QA #2072 — S1–S6 green on `QQQ-IC-30-10-20-20-10-ALL` + `?list=` deep-link regression; F1–F3 findings fixed in-gate: provenance labels, same-date tick fan, `.picker-back` inset — F1 rides #1892's `.picker-back` rule) + IMPL-FE §5 as-builts + changelog
+
 ## [2026-12-22]
 
 ### Added
