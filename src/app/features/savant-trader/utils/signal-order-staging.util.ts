@@ -3,7 +3,7 @@
  * equity tickets (#743/#755). Extracted from SignalReviewFacade so the
  * gallery can stage the same tickets without duplicating the builder.
  */
-import { StSignalItem } from '../services/types';
+import type { SignalOccurrenceLike } from './computed-occurrences';
 import {
   EquityOrderTicket,
   InstrumentType,
@@ -70,7 +70,7 @@ export interface SignalOrderStagingContext {
 
 export function buildSignalOrderTickets(
   symbol: string,
-  signals: StSignalItem[],
+  signals: SignalOccurrenceLike[],
   context: SignalOrderStagingContext,
 ): EquityOrderTicket[] {
   const { runId, accountNumber, defaultDollarAmount, now, buildId, buildRefId, quantity } = context;

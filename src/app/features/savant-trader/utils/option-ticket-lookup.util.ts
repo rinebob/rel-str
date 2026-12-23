@@ -5,7 +5,7 @@
  * provenance, so identity is {contract, side} — the same axes the
  * OPT-MAN-{BTO|STO} doc-id discriminator mints on.
  */
-import { StSignalItem } from '../services/types';
+import type { SignalOccurrenceLike } from './computed-occurrences';
 import {
   InstrumentType,
   OptionOrderTicket,
@@ -38,12 +38,12 @@ export const LIVE_OPTION_TICKET_STATUSES: ReadonlySet<OrderTicketStatus> = new S
  *  the side test (a long put on a SHORT card is still side 'buy'). */
 export function findCardOptionTickets(args: {
   symbol: string;
-  signals: readonly StSignalItem[];
+  signals: readonly SignalOccurrenceLike[];
   runId: string;
   ticketsBySymbol: Record<string, OrderTicket[]>;
 }): OptionOrderTicket[] {
   return findCardTickets(
-    { symbol: args.symbol, side: 'buy', allOccurrences: [...args.signals] },
+    { symbol: args.symbol, allOccurrences: [...args.signals] },
     { runId: args.runId, ticketsBySymbol: args.ticketsBySymbol },
   ).filter((t): t is OptionOrderTicket => t.instrumentType === InstrumentType.OPTION);
 }

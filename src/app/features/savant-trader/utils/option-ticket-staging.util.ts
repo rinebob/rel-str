@@ -13,7 +13,7 @@
  * rejected card can't reach this builder, so every passed occurrence's
  * id is carried.
  */
-import { StSignalItem } from '../services/types';
+import type { SignalOccurrenceLike } from './computed-occurrences';
 import {
   InstrumentType,
   OptionOrderTicket,
@@ -56,7 +56,7 @@ export interface OptionContractRef {
  */
 export function buildOptionSignalTicket(
   symbol: string,
-  signals: StSignalItem[],
+  signals: SignalOccurrenceLike[],
   contract: OptionContractRef,
   context: OptionTicketStagingContext,
 ): OptionOrderTicket | null {

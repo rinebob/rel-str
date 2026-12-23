@@ -45,7 +45,7 @@ import { UiStateService } from '../../../../core/services/ui-state.service';
 import { ChartToolbarComponent } from '../../components/chart-toolbar/chart-toolbar.component';
 import { OccurrenceListComponent } from './occurrence-list.component';
 import { SignalDetailComponent } from '../../components/signal-detail/signal-detail.component';
-import { computedOccurrences } from './computed-occurrences';
+import { computedOccurrences } from '../../utils/computed-occurrences';
 import type { SignalReviewComputedOccurrence } from '@paper-trading/contracts';
 import type { FlexChartBarSnap, FlexChartDotClick, FlexChartPagingState } from '../../../shared/components/flex-chart/flex-chart.types';
 import type { ChartScatterPoint, DotDisposition } from '../../utils/chart-indicators';

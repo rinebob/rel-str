@@ -22,7 +22,7 @@ import {
   OrderTicket,
   OrderTicketStatus,
 } from '../services/order-ticket.types';
-import { StSignalItem } from '../services/types';
+import { SignalDirection } from '../common/constants';
 import {
   buildStOccurrenceDecisionId,
   canonicalOccurrenceDecisionId,
@@ -32,6 +32,7 @@ import {
   GalleryCard,
   GalleryCardStatus,
 } from './gallery-cards.util';
+import type { SignalOccurrenceLike } from './computed-occurrences';
 import { signalDedupeKey } from '@paper-trading/ids';
 
 /**
@@ -59,7 +60,7 @@ export function enrichGalleryCards(
 /** Canonical decision id for an occurrence in the viewed run — a pure
  *  deterministic join key between cards and ticket provenance (#1017 —
  *  no decision doc ever existed for it). */
-function occurrenceDecisionId(o: StSignalItem, ctx: Pick<GalleryActionContext, 'runId'>): string {
+function occurrenceDecisionId(o: SignalOccurrenceLike, ctx: Pick<GalleryActionContext, 'runId'>): string {
   return buildStOccurrenceDecisionId(ctx.runId, o.symbol, o.timeframe, o.signalType);
 }
 
@@ -74,12 +75,16 @@ function occurrenceDecisionId(o: StSignalItem, ctx: Pick<GalleryActionContext, '
  *  embedded timeframe/signalType differ from the ticket's headline fields,
  *  and scopes matches to THIS run — a same-symbol/same-side ticket from
  *  another run carries that run's decision ids and never matches (#755
- *  review). Sorted by updatedAt desc. OPTION tickets are admitted by the
- *  same decisionIds test (#964) — the side check exists for equity's
- *  symbol+side dedupe, and an option ticket is always `side: 'buy'` (a
- *  long put on a SHORT card must still status it). */
+ *  review). Sorted by updatedAt desc. The side test moved to the
+ *  occurrence grain (#2006): the symbol grain folds both directions onto
+ *  one card, so an equity ticket must match an occurrence with the SAME
+ *  direction — not merely the head's — a sell ticket statuses a
+ *  buy-headed card through its SHORT leg, but a foreign-side ticket
+ *  whose provenance points at the LONG leg still can't match. OPTION
+ *  tickets skip the direction test (#964 — an option ticket is always
+ *  `side: 'buy'`, so a long put on a SHORT card statuses it too). */
 export function findCardTickets(
-  card: Pick<GalleryCard, 'symbol' | 'side' | 'allOccurrences'>,
+  card: Pick<GalleryCard, 'symbol'> & { allOccurrences: readonly SignalOccurrenceLike[] },
   ctx: Pick<GalleryActionContext, 'runId' | 'ticketsBySymbol'>,
 ): OrderTicket[] {
   // A live ticket (order in flight / just placed) outranks a STAGED one
@@ -96,11 +101,12 @@ export function findCardTickets(
       : 0;
   return (ctx.ticketsBySymbol[card.symbol.toUpperCase()] ?? [])
     .filter((t) => {
-      if (t.instrumentType !== InstrumentType.OPTION && t.side !== card.side) return false;
       if (!t.signalContext) return false;
       const sc = t.signalContext;
       const ids = sc.decisionIds?.length ? sc.decisionIds : [sc.decisionId];
       return card.allOccurrences.some((o) =>
+        (t.instrumentType === InstrumentType.OPTION ||
+          o.direction === (t.side === 'sell' ? SignalDirection.SHORT : SignalDirection.LONG)) &&
         ids.some((id: string) => canonicalOccurrenceDecisionId(id, o) === occurrenceDecisionId(o, ctx)),
       );
     })
@@ -157,12 +163,13 @@ function deriveCardStatus(
 export const GALLERY_MANUAL_PAPER_ENABLED = true;
 
 /** The dedupe key a cohort mint writes for this card — `signalDedupeKey`
- *  of `occurrences[0]` (barDate-descending, timeframe-trimmed: the newest
- *  VISIBLE signal, matching `paperCard`'s pick). Null on a zero-occurrence
- *  card. Membership of this key in `mintedSignalIds` is the papered
- *  disable (#1952). */
+ *  of the newest VISIBLE mintable occurrence (barDate-descending,
+ *  timeframe-trimmed — the same pick `paperCard` mints; a zone-family or
+ *  suppressed head can't mint so it can't lead the pick either). Null
+ *  when no mintable occurrence exists. Membership of this key in
+ *  `mintedSignalIds` is the papered disable (#1952). */
 export function cardMintKey(card: GalleryCard): string | null {
-  const occ = card.occurrences[0];
+  const occ = card.occurrences.find((o) => o.mintable);
   return occ ? signalDedupeKey(occ.symbol, occ.signalType, occ.barDate) : null;
 }
 

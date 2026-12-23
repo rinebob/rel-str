@@ -7,7 +7,7 @@
  * bound check, unbind, guard, adopt, and stage run identically for both
  * lanes instead of a `manual ?` branch woven through each.
  */
-import { StSignalItem } from '../services/types';
+import type { SignalOccurrenceLike } from './computed-occurrences';
 import { OptionOrderTicket, OrderTicket } from '../services/order-ticket.types';
 import {
   OptionContractRef,
@@ -61,7 +61,7 @@ export interface OptionStageLane {
  *  signalContext/decisionIds on the minted ticket. */
 export function signalOptionLane(deps: {
   symbol: string;
-  signals: readonly StSignalItem[];
+  signals: readonly SignalOccurrenceLike[];
   runId: string;
   /** Live read — the store map changes under the component, so the
    *  probe resolves it per call rather than snapshotting. */
