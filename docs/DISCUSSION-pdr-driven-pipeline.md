@@ -135,7 +135,7 @@ The av-proxy-api fetches from AV, stores in its own Firestore, and serves via pa
 
 | Schedule | Cron | Timezone | Purpose (PT) |
 |---|---|---|---|
-| `TS_DAILY_INTRADAY_HOURLY_SCHEDULE` | `0 8,10,12 * * 1-5` | America/Los_Angeles | Intraday snapshots (8 AM, 10 AM, 12 PM) |
+| `TS_DAILY_INTRADAY_HOURLY_SCHEDULE` | `0 8,10,12 * * 1-5` | America/Los_Angeles | Intraday snapshots (8 AM, 10 AM, 12 PM; +1:15 PM post-close tick added by SA Dec 2026 — separate run, skipped on early-close days) |
 | `TS_DAILY_POST_CLOSE_SCHEDULE` | `35 16 * * 1-5` | America/New_York | POST all-intervals (~1:35 PM) |
 | `TS_DAILY_POST_EVENING_RETRY_MINUTE_00` | `0 21 * * 1-5` | America/New_York | Evening retry (~6 PM) |
 | `TS_DAILY_POST_MORNING_CATCHUP_0700` | `0 7 * * 1-5` | America/New_York | Morning catch-up (~4 AM) |
