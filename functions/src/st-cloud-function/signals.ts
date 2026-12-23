@@ -87,7 +87,7 @@ export interface StRunIdDoc {
   symbol: string;
   runId: string;                 // doc ID — the agent run that produced these signals
   marketDate: string;            // YYYY-MM-DD — calendar date of the run
-  startedAt: string;             // ISO timestamp — distinguishes 8AM vs 10AM vs 12PM PDR runs
+  startedAt: string;             // ISO timestamp — distinguishes the day's PDR runs (8AM/10AM/12PM/1:15PM)
   updatedAt: Timestamp | FieldValue;
   /** Optional: prod writers emit literal flattened `signals.{type}` top-level
    *  fields instead of this nested map — always read via signalEntriesFromDoc. */
