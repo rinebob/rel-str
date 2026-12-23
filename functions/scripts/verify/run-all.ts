@@ -106,6 +106,7 @@ const scripts = [
   'backtest-signal-histogram-1921-generate.ts',
   'data-pipeline-1938-wick-sanity.ts',
   'data-pipeline-1941-weekly-dedup.ts',
+  'data-pipeline-1955-wm-basis-audit.ts',
   'data-pipeline-1965-rs-cache-placeholders.ts',
   'data-pipeline-1998-overview-freshness.ts',
   'data-pipeline-2057-corruption-attribution.ts',
