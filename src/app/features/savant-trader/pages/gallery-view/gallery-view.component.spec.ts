@@ -14,44 +14,33 @@ import { GalleryViewComponent } from './gallery-view.component';
 import { GalleryFacade } from '../../stores/gallery.facade';
 import { GalleryCardActionsService } from '../../stores/gallery-card-actions.service';
 import { GalleryCardChartStore } from '../../stores/gallery-card-chart.store';
-import { GalleryCard, GalleryCardStatus, GalleryGroup } from '../../utils/gallery-cards.util';
-import { GroupDimension, SignalDirection, SignalStatus, SignalTimeframe } from '../../common/constants';
+import { GalleryCard, GalleryCardStatus, GalleryGroup, GalleryOccurrence } from '../../utils/gallery-cards.util';
+import { GroupDimension, SignalDirection, SignalTimeframe } from '../../common/constants';
 import { StSymbolProfile } from '../../services/types';
 
 function card(symbol: string, side: 'buy' | 'sell'): GalleryCard {
   const profile: StSymbolProfile = { symbol, enabled: true, createdAt: '2026-01-01', name: `${symbol} Inc` };
+  const direction = side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT;
+  const signalType = `D_ST_TREND_RIDER_V1_${side === 'buy' ? 'LONG' : 'SHORT'}`;
+  const occurrence: GalleryOccurrence = {
+    occurrenceId: `${symbol}_2026-08-25_${signalType}`,
+    symbol,
+    barDate: '2026-08-25',
+    timeframe: SignalTimeframe.DAILY,
+    direction,
+    signalType,
+    suppressed: false,
+    mintable: true,
+    closePrice: 123.45,
+  };
   return {
-    key: `${symbol}:${side}`,
+    key: symbol,
     symbol,
     side,
-    direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
+    direction,
     profile,
-    occurrences: [{
-      id: '2026-08-25',
-      symbol,
-      barDate: '2026-08-25',
-      marketDate: '2026-08-25',
-      runId: 'run-1',
-      timeframe: SignalTimeframe.DAILY,
-      direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
-      signalType: 'RS_RISE',
-      status: SignalStatus.INTERIM,
-      indicators: {},
-      closePrice: 123.45,
-    }],
-    allOccurrences: [{
-      id: '2026-08-25',
-      symbol,
-      barDate: '2026-08-25',
-      marketDate: '2026-08-25',
-      runId: 'run-1',
-      timeframe: SignalTimeframe.DAILY,
-      direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
-      signalType: 'RS_RISE',
-      status: SignalStatus.INTERIM,
-      indicators: {},
-      closePrice: 123.45,
-    }],
+    occurrences: [occurrence],
+    allOccurrences: [occurrence],
     status: 'pending',
     allRejected: false,
     actionedAt: '',
@@ -68,6 +57,7 @@ describe('GalleryViewComponent', () => {
     setListFilter: jest.Mock;
     setGroupDimension: jest.Mock;
     setGroupExpanded: jest.Mock;
+    setLookbackDays: jest.Mock;
     toggleAllGroups: jest.Mock;
     expandedGroups: ReturnType<typeof signal<Record<string, boolean>>>;
     viewedRun: ReturnType<typeof signal<{ marketDate: string } | null>>;
@@ -90,6 +80,7 @@ describe('GalleryViewComponent', () => {
     chartTimeframe: ReturnType<typeof signal<SignalTimeframe>>;
     direction: ReturnType<typeof signal<SignalDirection>>;
     listFilter: ReturnType<typeof signal<string>>;
+    lookbackDays: ReturnType<typeof signal<number>>;
     groupDimension: ReturnType<typeof signal<GroupDimension>>;
     allGroupsExpanded: ReturnType<typeof signal<boolean>>;
     refreshing: ReturnType<typeof signal<boolean>>;
@@ -126,6 +117,7 @@ describe('GalleryViewComponent', () => {
       setListFilter: jest.fn(),
       setGroupDimension: jest.fn(),
       setGroupExpanded: jest.fn(),
+      setLookbackDays: jest.fn(),
       toggleAllGroups: jest.fn(),
       expandedGroups: signal<Record<string, boolean>>({}),
       viewedRun: signal({ marketDate: '2026-08-25' }),
@@ -148,6 +140,7 @@ describe('GalleryViewComponent', () => {
       chartTimeframe: signal(SignalTimeframe.DAILY),
       direction: signal(SignalDirection.ALL),
       listFilter: signal('ALL'),
+      lookbackDays: signal(5),
       groupDimension: signal(GroupDimension.INDUSTRY),
       allGroupsExpanded: signal(true),
       refreshing: signal(false),
@@ -256,7 +249,7 @@ describe('GalleryViewComponent', () => {
     expect(text()).toContain('TSLA');
     expect(text()).toContain('BUY');
     expect(text()).toContain('SELL');
-    expect(text()).toContain('RS_RISE');
+    expect(text()).toContain('D_ST_TREND_RIDER_V1_LONG');
   });
 
   it('renders one expando per group with label and count (#783)', () => {
@@ -298,6 +291,7 @@ describe('GalleryViewComponent', () => {
       chartTimeframeChange: { emit: (v: SignalTimeframe) => void };
       directionChange: { emit: (v: SignalDirection) => void };
       listFilterChange: { emit: (v: string) => void };
+      lookbackChange: { emit: (v: number) => void };
       dimensionChange: { emit: (v: GroupDimension) => void };
       expandAllToggle: { emit: () => void };
     };
@@ -306,6 +300,7 @@ describe('GalleryViewComponent', () => {
     header.chartTimeframeChange.emit(SignalTimeframe.WEEKLY);
     header.directionChange.emit(SignalDirection.SHORT);
     header.listFilterChange.emit('PRIMARY');
+    header.lookbackChange.emit(3);
     header.dimensionChange.emit(GroupDimension.MARKET_CAP_TIER);
     header.expandAllToggle.emit();
 
@@ -313,6 +308,7 @@ describe('GalleryViewComponent', () => {
     expect(facadeMock.setChartTimeframe).toHaveBeenCalledWith(SignalTimeframe.WEEKLY);
     expect(facadeMock.setDirection).toHaveBeenCalledWith(SignalDirection.SHORT);
     expect(facadeMock.setListFilter).toHaveBeenCalledWith('PRIMARY');
+    expect(facadeMock.setLookbackDays).toHaveBeenCalledWith(3);
     expect(facadeMock.setGroupDimension).toHaveBeenCalledWith(GroupDimension.MARKET_CAP_TIER);
     expect(facadeMock.toggleAllGroups).toHaveBeenCalled();
   });
@@ -508,7 +504,7 @@ describe('GalleryViewComponent', () => {
     facadeMock.ungrouped.set(true);
     facadeMock.flatCards.set(cards);
     facadeMock.groups.set([]);
-    actionsMock.mintedSignalIds.set(new Set(['AAPL_RS_RISE_2026-08-25']));
+    actionsMock.mintedSignalIds.set(new Set(['AAPL_D_ST_TREND_RIDER_V1_LONG_2026-08-25']));
     fixture.detectChanges();
 
     const [aapl, msft] = cardEls();
@@ -525,7 +521,7 @@ describe('GalleryViewComponent', () => {
     facadeMock.ungrouped.set(false);
     facadeMock.groups.set([{ key: 'sector:Tech', label: 'Tech', cards }]);
     facadeMock.expandedGroups.set({ 'sector:Tech': true });
-    actionsMock.mintedSignalIds.set(new Set(['MSFT_RS_RISE_2026-08-25']));
+    actionsMock.mintedSignalIds.set(new Set(['MSFT_D_ST_TREND_RIDER_V1_LONG_2026-08-25']));
     fixture.detectChanges();
 
     const groupEl = fixture.nativeElement.querySelector('app-gallery-group')!;

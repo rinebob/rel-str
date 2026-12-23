@@ -20,8 +20,8 @@ import { GroupStore } from './group.store';
 import { OrderTicketStore } from './order-ticket.store';
 import { EquityPriceService } from '../services/equity-price.service';
 import { TradingConfigService } from '../services/trading-config.service';
-import { SignalDirection, SignalStatus, SignalTimeframe } from '../common/constants';
-import { StSignalItem, StSymbolProfile } from '../services/types';
+import { SignalDirection, SignalTimeframe } from '../common/constants';
+import { StSymbolProfile } from '../services/types';
 import {
   EquityOrderTicket,
   InstrumentType,
@@ -38,7 +38,7 @@ import { signalDedupeKey } from '@paper-trading/ids';
 import type { MintResult } from '@paper-trading/contracts';
 import { todayDate } from '../utils/utils';
 
-import { GalleryCard } from '../utils/gallery-cards.util';
+import { GalleryCard, GalleryOccurrence } from '../utils/gallery-cards.util';
 import { findCardTickets } from '../utils/gallery-card-actions.util';
 
 const RUN_ID = 'run-1';
@@ -52,19 +52,17 @@ function makeSignal(
   symbol: string,
   timeframe: SignalTimeframe,
   direction: SignalDirection,
-  extra: Partial<StSignalItem> = {},
-): StSignalItem {
+  extra: Partial<GalleryOccurrence> = {},
+): GalleryOccurrence {
   return {
-    id: MARKET_DATE,
+    occurrenceId: `${symbol}_${MARKET_DATE}_${extra.signalType ?? 'RS_RISE'}`,
     symbol,
+    signalType: 'RS_RISE',
     barDate: MARKET_DATE,
-    marketDate: MARKET_DATE,
-    runId: RUN_ID,
     timeframe,
     direction,
-    signalType: 'RS_RISE',
-    status: SignalStatus.INTERIM,
-    indicators: {},
+    suppressed: false,
+    mintable: true,
     ...extra,
   };
 }
@@ -135,12 +133,12 @@ function makeOptionTicket(
 function makeCard(
   symbol: string,
   side: 'buy' | 'sell',
-  signals: StSignalItem[],
+  signals: GalleryOccurrence[],
   status: GalleryCard['status'] = 'pending',
   extra: Partial<GalleryCard> = {},
 ): GalleryCard {
   return {
-    key: `${symbol}:${side}`,
+    key: symbol,
     symbol,
     side,
     direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
@@ -276,7 +274,7 @@ describe('GalleryCardActionsService', () => {
 
     actions.rejectCard(tslaSell());
 
-    expect(actions.rejectedCards().has('TSLA:sell')).toBe(true);
+    expect(actions.rejectedCards().has('TSLA')).toBe(true);
     expect(ticketStoreMock.removeTicket).toHaveBeenCalledWith(staged.id);
   });
 
@@ -285,18 +283,18 @@ describe('GalleryCardActionsService', () => {
 
     actions.rejectCard(makeCard('TSLA', 'sell', [signal], 'rejected'));
 
-    expect(actions.rejectedCards().has('TSLA:sell')).toBe(false);
+    expect(actions.rejectedCards().has('TSLA')).toBe(false);
   });
 
   it('session rejects are run-scoped — a card rejected under one run does not sink the same card under the next run (#1017 r1)', () => {
     actions.rejectCard(tslaSell());
-    expect(actions.rejectedCards().has('TSLA:sell')).toBe(true);
+    expect(actions.rejectedCards().has('TSLA')).toBe(true);
 
     groupStoreMock.activeRunId.set('run-next');
-    expect(actions.rejectedCards().has('TSLA:sell')).toBe(false);
+    expect(actions.rejectedCards().has('TSLA')).toBe(false);
 
     groupStoreMock.activeRunId.set(RUN_ID);
-    expect(actions.rejectedCards().has('TSLA:sell')).toBe(true);
+    expect(actions.rejectedCards().has('TSLA')).toBe(true);
   });
 
   it('trade stages a quantity ticket sized on the signal close — no decision writes (#759)', async () => {
@@ -441,7 +439,7 @@ describe('GalleryCardActionsService', () => {
         expect.stringContaining('paper mint failed'), 'Dismiss', { duration: 5000 },
       );
       expect(actions.mintedSignalIds().size).toBe(0);
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(false);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(false);
     });
 
     it('a second paperCard while the mint is in flight is busy-guarded — one callable fire (#755)', async () => {
@@ -450,7 +448,7 @@ describe('GalleryCardActionsService', () => {
 
       const first = actions.paperCard(aaplBuy());
       await new Promise<void>((r) => setTimeout(r, 0));
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(true);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(true);
       await actions.paperCard(aaplBuy()); // busy-guarded
 
       expect(signalReviewMock.generatePaperSignalTrades$).toHaveBeenCalledTimes(1);
@@ -564,7 +562,7 @@ describe('GalleryCardActionsService', () => {
 
       actions.rejectCard(card);
 
-      expect(actions.rejectedCards().has('AAPL:buy')).toBe(true);
+      expect(actions.rejectedCards().has('AAPL')).toBe(true);
       expect(ticketStoreMock.removeTicket).toHaveBeenCalledWith(weeklyTicket.id);
     });
 
@@ -594,7 +592,7 @@ describe('GalleryCardActionsService', () => {
       // Macrotask flush lets the first call's config await reach the
       // deferred stage persist — busy stays held until it resolves.
       await new Promise<void>((r) => setTimeout(r, 0));
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(true);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(true);
       const second = await actions.tradeCard(card);
       expect(second).toBeNull();
 
@@ -641,7 +639,7 @@ describe('GalleryCardActionsService', () => {
         makeCard('TSLA', 'sell', [makeSignal('TSLA', SignalTimeframe.DAILY, SignalDirection.SHORT)], 'failed'),
       );
 
-      expect(actions.rejectedCards().has('TSLA:sell')).toBe(true);
+      expect(actions.rejectedCards().has('TSLA')).toBe(true);
       expect(ticketStoreMock.removeTicket).not.toHaveBeenCalled(); // only STAGED tickets are removed
     });
   });
@@ -659,7 +657,7 @@ describe('GalleryCardActionsService', () => {
 
       // Reject button reads Restore for this card — clears the session reject.
       actions.rejectCard(card);
-      expect(actions.rejectedCards().has('AAPL:buy')).toBe(false);
+      expect(actions.rejectedCards().has('AAPL')).toBe(false);
     });
 
     it('reject removes only THIS run\'s staged ticket — a same-side ticket from another run survives', () => {
@@ -709,17 +707,17 @@ describe('GalleryCardActionsService', () => {
 
       const first = actions.tradeCard(card);
       await new Promise<void>((r) => setTimeout(r, 0)); // first reaches the stage await
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(true);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(true);
 
       // Navigating away and back calls warmConfig — it must not clear the
       // key the in-flight action still holds.
       actions.warmConfig();
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(true);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(true);
       expect(await actions.tradeCard(card)).toBeNull();
 
       releaseStage(ticketStoreMock.stageTicketAndWait.mock.calls[0][0]);
       await first;
-      expect(actions.busyCardKeys().has('AAPL:buy')).toBe(false);
+      expect(actions.busyCardKeys().has('AAPL')).toBe(false);
     });
 
     it('trade bails when the card snapshot is stale — a matching non-STAGED ticket exists (#755 review r3)', async () => {

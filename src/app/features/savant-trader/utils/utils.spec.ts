@@ -14,6 +14,7 @@ import {
   isUntriaged,
   shouldShowInListFilter,
   fillSignalClosePrices,
+  tradingDaysWindow,
   getNextPdrWindowPt,
 } from './utils';
 import type { OhlcBar } from '../../../core/models/market-data.types';
@@ -485,6 +486,44 @@ describe('fillSignalClosePrices', () => {
   it('returns the same array reference when nothing needs filling', () => {
     const signals = [mockSignal({ closePrice: 1 })];
     expect(fillSignalClosePrices(signals, [bar('2026-07-10', 5)], [])).toBe(signals);
+  });
+});
+
+describe('tradingDaysWindow (#2006 — lookback window enumeration)', () => {
+  const bar = (d: string): OhlcBar => ({ d, o: 1, h: 1, l: 1, c: 1 });
+  // Thu 2026-12-10, Fri 12-11, weekend, Mon 12-14 (asOf) — bars skip the
+  // weekend because the series itself is the trading-day truth.
+  const bars = ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14'].map(bar);
+
+  it('returns the last `count` bar dates ≤ asOf, oldest-first', () => {
+    expect(tradingDaysWindow(bars, '2026-12-14', 3)).toEqual(['2026-12-10', '2026-12-11', '2026-12-14']);
+  });
+
+  it('skips weekends/holidays — absent dates contribute nothing', () => {
+    // Sat 12-12 and Sun 12-13 have no bars; a 2-day window from Fri 12-11
+    // reaches back to Thu 12-10, not Wed.
+    expect(tradingDaysWindow(bars, '2026-12-11', 2)).toEqual(['2026-12-10', '2026-12-11']);
+  });
+
+  it('asOf on a non-trading day still anchors — the window ends at the last bar ≤ asOf', () => {
+    // Viewing a run whose marketDate was a Saturday: the window trails
+    // the bars, not the calendar — last day is Fri 12-11.
+    expect(tradingDaysWindow(bars, '2026-12-13', 2)).toEqual(['2026-12-10', '2026-12-11']);
+  });
+
+  it('returns everything ≤ asOf when count exceeds the available history', () => {
+    expect(tradingDaysWindow(bars, '2026-12-14', 99)).toEqual(
+      ['2026-12-08', '2026-12-09', '2026-12-10', '2026-12-11', '2026-12-14'],
+    );
+  });
+
+  it('drops bars after asOf — a stale run view never peeks forward', () => {
+    expect(tradingDaysWindow(bars, '2026-12-10', 3)).toEqual(['2026-12-08', '2026-12-09', '2026-12-10']);
+  });
+
+  it('empty bars or an asOf before the series → empty window, no crash', () => {
+    expect(tradingDaysWindow([], '2026-12-14', 3)).toEqual([]);
+    expect(tradingDaysWindow(bars, '2020-01-01', 3)).toEqual([]);
   });
 });
 

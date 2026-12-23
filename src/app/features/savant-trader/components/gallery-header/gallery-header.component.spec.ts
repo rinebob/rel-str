@@ -23,11 +23,11 @@ class SignalFilterPillsStub {
 
 @Component({ selector: 'app-rh-select-menu', standalone: true, template: '' })
 class RhSelectMenuStub {
-  label = input();
-  options = input();
+  label = input<string>();
+  options = input<unknown[]>();
   optionGroups = input();
-  value = input();
-  valueChange = output();
+  value = input<unknown>();
+  valueChange = output<unknown>();
 }
 
 describe('GalleryHeaderComponent', () => {
@@ -97,6 +97,33 @@ describe('GalleryHeaderComponent', () => {
     expect(
       fixture.componentInstance.dimensionOptions.map((o) => o.value),
     ).toContain(GroupDimension.NONE);
+  });
+
+  it('renders the lookback select bound to the lookbackDays input (#2006)', () => {
+    const select = fixture.debugElement
+      .queryAll(By.directive(RhSelectMenuStub))
+      .map((d) => d.componentInstance as RhSelectMenuStub)
+      .find((s) => s.label() === 'Lookback');
+    expect(select).toBeTruthy();
+    expect((select!.options() as { value: number }[]).map((o) => o.value)).toEqual([1, 2, 3, 4, 5]);
+    expect(select!.value()).toBe(5); // default
+
+    fixture.componentRef.setInput('lookbackDays', 3);
+    fixture.detectChanges();
+    expect(select!.value()).toBe(3);
+  });
+
+  it('emits lookbackChange with the picked day count when the select changes (#2006)', () => {
+    const emitted: number[] = [];
+    fixture.componentInstance.lookbackChange.subscribe((v) => emitted.push(v));
+
+    const select = fixture.debugElement
+      .queryAll(By.directive(RhSelectMenuStub))
+      .map((d) => d.componentInstance as RhSelectMenuStub)
+      .find((s) => s.label() === 'Lookback')!;
+    (select.valueChange as { emit: (v: number) => void }).emit(2);
+
+    expect(emitted).toEqual([2]);
   });
 
   it('emits refresh and disables the button while refreshing', () => {

@@ -11,7 +11,7 @@ import { GalleryCardChartStore } from '../../stores/gallery-card-chart.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
 import { GalleryCard } from '../../utils/gallery-cards.util';
 import { PriceBar } from '../../../shared/components/flex-chart/flex-chart.types';
-import { SignalDirection, SignalStatus, SignalTimeframe } from '../../common/constants';
+import { SignalDirection, SignalTimeframe } from '../../common/constants';
 import { EquityOrderTicket, InstrumentType, OrderSource, OrderTicketStatus } from '../../services/order-ticket.types';
 
 function ticket(): EquityOrderTicket {
@@ -37,33 +37,29 @@ function ticket(): EquityOrderTicket {
 function card(): GalleryCard {
   const occurrences: GalleryCard['occurrences'] = [
       {
-        id: '2026-08-25',
+        occurrenceId: 'AAPL_2026-08-25_D_ST_TREND_RIDER_V1_LONG',
         symbol: 'AAPL',
         barDate: '2026-08-25',
-        marketDate: '2026-08-25',
-        runId: 'run-1',
         timeframe: SignalTimeframe.DAILY,
         direction: SignalDirection.LONG,
-        signalType: 'RS_RISE',
-        status: SignalStatus.INTERIM,
-        indicators: {},
+        signalType: 'D_ST_TREND_RIDER_V1_LONG',
+        suppressed: false,
+        mintable: true,
         closePrice: 213.44,
       },
       {
-        id: '2026-08-22',
+        occurrenceId: 'AAPL_2026-08-22_W_ST_TREND_RIDER_V1_LONG',
         symbol: 'AAPL',
         barDate: '2026-08-22',
-        marketDate: '2026-08-25',
-        runId: 'run-1',
         timeframe: SignalTimeframe.WEEKLY,
         direction: SignalDirection.LONG,
-        signalType: 'RS_WEEKLY',
-        status: SignalStatus.CONFIRMED,
-        indicators: {},
+        signalType: 'W_ST_TREND_RIDER_V1_LONG',
+        suppressed: false,
+        mintable: true,
       },
     ];
   return {
-    key: 'AAPL:buy',
+    key: 'AAPL',
     symbol: 'AAPL',
     side: 'buy',
     direction: SignalDirection.LONG,
@@ -179,8 +175,8 @@ describe('GalleryCardComponent', () => {
   });
 
   it('renders each occurrence with timeframe, type, and bar date', () => {
-    expect(text()).toContain('RS_RISE');
-    expect(text()).toContain('RS_WEEKLY');
+    expect(text()).toContain('D_ST_TREND_RIDER_V1_LONG');
+    expect(text()).toContain('W_ST_TREND_RIDER_V1_LONG');
     expect(text()).toContain('2026-08-25');
     expect(text()).toContain('2026-08-22');
     expect(text()).toContain('213.44');

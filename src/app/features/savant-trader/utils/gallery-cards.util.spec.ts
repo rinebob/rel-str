@@ -1,19 +1,23 @@
 /**
- * Gallery cards util — unit tests (#754).
+ * Gallery cards util — unit tests (#754, #2006).
  *
- * Covers the pure seams: occurrence → symbol+side card aggregation,
- * timeframe/direction/list filtering, and dimension grouping (#783).
+ * Covers the pure seams: computed-occurrence → symbol-grain card
+ * aggregation (one card per symbol — all sides/types/days merge,
+ * #2006), timeframe/direction trimming, list filtering, and dimension
+ * grouping (#783).
  */
 import {
   actionedGalleryCards,
   buildGalleryCards,
   filterGalleryCards,
+  galleryOccurrenceFromItem,
   groupGalleryCards,
   retainGalleryCards,
   GalleryActionContext,
   GalleryCardStatus,
   GalleryFilter,
   GalleryListContext,
+  GalleryOccurrence,
 } from './gallery-cards.util';
 import {
   canRejectCard,
@@ -48,23 +52,23 @@ function profile(symbol: string, extra: Partial<StSymbolProfile> = {}): StSymbol
   return { symbol, enabled: true, createdAt: '2026-01-01', ...extra };
 }
 
-function signal(
+function occurrence(
   symbol: string,
-  timeframe: SignalTimeframe,
   direction: SignalDirection,
-  extra: Partial<StSignalItem> = {},
-): StSignalItem {
+  extra: Partial<GalleryOccurrence> = {},
+): GalleryOccurrence {
+  const signalType = direction === SignalDirection.SHORT
+    ? 'D_ST_TREND_RIDER_V1_SHORT'
+    : 'D_ST_TREND_RIDER_V1_LONG';
   return {
-    id: '2026-08-25',
+    occurrenceId: `${symbol}_2026-08-25_${signalType}`,
     symbol,
+    signalType,
     barDate: '2026-08-25',
-    marketDate: '2026-08-25',
-    runId: RUN_ID,
-    timeframe,
+    timeframe: SignalTimeframe.DAILY,
     direction,
-    signalType: 'RS_RISE',
-    status: SignalStatus.INTERIM,
-    indicators: {},
+    suppressed: false,
+    mintable: true,
     ...extra,
   };
 }
@@ -84,54 +88,92 @@ const allFilter: GalleryFilter = {
 /** No session rejections — satisfies the required `rejected` param. */
 const noRejections: ReadonlyMap<string, string> = new Map();
 
-describe('buildGalleryCards', () => {
-  it('aggregates same-side D+W occurrences into one card per symbol', () => {
+describe('galleryOccurrenceFromItem — st-signals item → card occurrence (#2006 QA)', () => {
+  const item = (over: Partial<StSignalItem> = {}): StSignalItem => ({
+    id: '2026-08-20',
+    symbol: 'AAPL',
+    barDate: '2026-08-20',
+    marketDate: '2026-08-25',
+    runId: RUN_ID,
+    timeframe: SignalTimeframe.DAILY,
+    direction: SignalDirection.LONG,
+    signalType: 'D_ST_TREND_RIDER_V2_LONG',
+    status: SignalStatus.CONFIRMED,
+    indicators: {},
+    ...over,
+  });
+
+  it('maps the doc fields onto the card row — occurrenceId derives', () => {
+    const o = galleryOccurrenceFromItem(item({ closePrice: 210.5 }))!;
+    expect(o).toMatchObject({
+      occurrenceId: 'AAPL_2026-08-20_D_ST_TREND_RIDER_V2_LONG',
+      symbol: 'AAPL',
+      signalType: 'D_ST_TREND_RIDER_V2_LONG',
+      barDate: '2026-08-20',
+      timeframe: SignalTimeframe.DAILY,
+      direction: SignalDirection.LONG,
+      suppressed: false,
+      mintable: true,
+      closePrice: 210.5,
+    });
+  });
+
+  it('omits closePrice when the item carries none', () => {
+    expect(galleryOccurrenceFromItem(item())!.closePrice).toBeUndefined();
+  });
+
+  it('a non-trend-rider signalType is not mintable', () => {
+    expect(galleryOccurrenceFromItem(item({ signalType: 'D_SOMETHING_ELSE_LONG' }))!.mintable).toBe(false);
+  });
+
+  it('returns null on a malformed item rather than sinking the history', () => {
+    expect(galleryOccurrenceFromItem(item({ signalType: '' }))).toBeNull();
+  });
+});
+
+describe('buildGalleryCards — one card per symbol (#2006)', () => {
+  it('merges multi-day multi-side multi-type occurrences into ONE card per symbol', () => {
+    // AAPL fired V1-LONG Mon, V2-LONG Wed, V1-SHORT Fri — the lookback's
+    // core grain: one card, three occurrences, no per-side split.
     const cards = buildGalleryCards(
       [profile('AAPL')],
       {
         AAPL: [
-          signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-          signal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG, { signalType: 'RS_WEEKLY' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-18', signalType: 'D_ST_TREND_RIDER_V1_LONG' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-20', signalType: 'D_ST_TREND_RIDER_V2_LONG' }),
+          occurrence('AAPL', SignalDirection.SHORT, { barDate: '2026-08-21', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
         ],
       },
     );
 
     expect(cards).toHaveLength(1);
-    expect(cards[0]).toMatchObject({ key: 'AAPL:buy', symbol: 'AAPL', side: 'buy' });
-    expect(cards[0].occurrences).toHaveLength(2);
+    expect(cards[0]).toMatchObject({ key: 'AAPL', symbol: 'AAPL' });
+    expect(cards[0].occurrences).toHaveLength(3);
+    expect(cards[0].allOccurrences).toHaveLength(3);
   });
 
-  it('emits two cards when a symbol has opposite directions', () => {
-    const cards = buildGalleryCards(
-      [profile('TSLA')],
-      {
-        TSLA: [
-          signal('TSLA', SignalTimeframe.DAILY, SignalDirection.LONG),
-          signal('TSLA', SignalTimeframe.DAILY, SignalDirection.SHORT),
-        ],
-      },
-    );
-
-    expect(cards).toHaveLength(2);
-    expect(cards.map((c) => c.side).sort()).toEqual(['buy', 'sell']);
-  });
-
-  it('skips symbols with no occurrences for the run', () => {
-    const cards = buildGalleryCards([profile('MSFT'), profile('AAPL')], { AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)] });
-    expect(cards.map((c) => c.symbol)).toEqual(['AAPL']);
-  });
-
-  it('orders occurrences by barDate descending', () => {
+  it('orders occurrences newest-first and derives side/direction from the head', () => {
     const cards = buildGalleryCards(
       [profile('AAPL')],
       {
         AAPL: [
-          signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { barDate: '2026-08-20', id: '2026-08-20' }),
-          signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, { barDate: '2026-08-25', id: '2026-08-25' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-20' }),
+          occurrence('AAPL', SignalDirection.SHORT, { barDate: '2026-08-22', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
         ],
       },
     );
-    expect(cards[0].occurrences.map((o) => o.barDate)).toEqual(['2026-08-25', '2026-08-20']);
+    expect(cards[0].occurrences.map((o) => o.barDate)).toEqual(['2026-08-22', '2026-08-20']);
+    // Head is the newest firing — SHORT → sell side.
+    expect(cards[0].side).toBe('sell');
+    expect(cards[0].direction).toBe(SignalDirection.SHORT);
+  });
+
+  it('skips symbols with no occurrences in the window', () => {
+    const cards = buildGalleryCards(
+      [profile('MSFT'), profile('AAPL')],
+      { AAPL: [occurrence('AAPL', SignalDirection.LONG)] },
+    );
+    expect(cards.map((c) => c.symbol)).toEqual(['AAPL']);
   });
 });
 
@@ -140,11 +182,11 @@ describe('filterGalleryCards', () => {
     [profile('AAPL'), profile('TSLA'), profile('MSFT')],
     {
       AAPL: [
-        signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-        signal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG),
+        occurrence('AAPL', SignalDirection.LONG),
+        occurrence('AAPL', SignalDirection.LONG, { timeframe: SignalTimeframe.WEEKLY, signalType: 'W_ST_TREND_RIDER_V1_LONG' }),
       ],
-      TSLA: [signal('TSLA', SignalTimeframe.WEEKLY, SignalDirection.SHORT)],
-      MSFT: [signal('MSFT', SignalTimeframe.DAILY, SignalDirection.SHORT)],
+      TSLA: [occurrence('TSLA', SignalDirection.SHORT, { timeframe: SignalTimeframe.WEEKLY, signalType: 'W_ST_TREND_RIDER_V1_SHORT' })],
+      MSFT: [occurrence('MSFT', SignalDirection.SHORT)],
     },
   );
 
@@ -152,9 +194,104 @@ describe('filterGalleryCards', () => {
     expect(filterGalleryCards(cards, allFilter, noLists, noRejections)).toHaveLength(3);
   });
 
-  it('filters to the matching direction', () => {
+  it('direction trims occurrences and drops cards with no matching firing (#2006)', () => {
+    // Symbol grain: the direction filter can no longer drop whole
+    // symbol+side cards — it trims the card's occurrence set.
     const out = filterGalleryCards(cards, { ...allFilter, direction: SignalDirection.SHORT }, noLists, noRejections);
     expect(out.map((c) => c.symbol).sort()).toEqual(['MSFT', 'TSLA']);
+    expect(out.every((c) => c.occurrences.every((o) => o.direction === SignalDirection.SHORT))).toBe(true);
+  });
+
+  it('a mixed-direction card keeps only the filtered-direction firings', () => {
+    const mixed = buildGalleryCards(
+      [profile('AAPL')],
+      {
+        AAPL: [
+          occurrence('AAPL', SignalDirection.SHORT, { barDate: '2026-08-22', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-20' }),
+        ],
+      },
+    );
+    const [card] = filterGalleryCards(mixed, { ...allFilter, direction: SignalDirection.LONG }, noLists, noRejections);
+    expect(card.occurrences).toHaveLength(1);
+    expect(card.occurrences[0].direction).toBe(SignalDirection.LONG);
+    // The card's side/direction re-derive from the trimmed head — the
+    // badge and mint pick follow the displayed firing set.
+    expect(card.side).toBe('buy');
+    expect(card.direction).toBe(SignalDirection.LONG);
+    // allOccurrences keeps the full set — the chart still draws both sides.
+    expect(card.allOccurrences).toHaveLength(2);
+  });
+
+  it('caps the displayed rows at the newest two matching occurrences (#2006 QA)', () => {
+    // Full-history rows would bury the card — the display list caps at
+    // GALLERY_CARD_ROW_LIMIT while allOccurrences keeps every firing.
+    const deep = buildGalleryCards(
+      [profile('AAPL')],
+      {
+        AAPL: [
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-22' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-21', signalType: 'D_ST_TREND_RIDER_V2_LONG' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-20', signalType: '2D_ST_TREND_RIDER_V2_LONG' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-19', signalType: 'W_ST_TREND_RIDER_V1_LONG', timeframe: SignalTimeframe.WEEKLY }),
+        ],
+      },
+    );
+
+    const [card] = filterGalleryCards(deep, allFilter, noLists, noRejections);
+    expect(card.occurrences.map((o) => o.barDate)).toEqual(['2026-08-22', '2026-08-21']);
+    expect(card.allOccurrences).toHaveLength(4);
+
+    // The cap applies to the matching set — direction/timeframe trims run first.
+    const [weekly] = filterGalleryCards(
+      deep,
+      { ...allFilter, timeframe: SignalTimeframe.WEEKLY },
+      noLists,
+      noRejections,
+    );
+    expect(weekly.occurrences.map((o) => o.barDate)).toEqual(['2026-08-19']);
+  });
+
+  it('windowStart gate drops a card whose newest MATCHING firing predates the window (#2006 QA)', () => {
+    // AAPL earned the slot via a 08-25 SHORT (in-window), but its newest
+    // LONG firing is pre-window — under direction=LONG the card must
+    // drop, not surface a stale November-style row.
+    const stale = buildGalleryCards(
+      [profile('AAPL'), profile('TSLA')],
+      {
+        AAPL: [
+          occurrence('AAPL', SignalDirection.SHORT, { barDate: '2026-08-25', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
+          occurrence('AAPL', SignalDirection.LONG, { barDate: '2026-08-14' }), // pre-window
+        ],
+        // TSLA's newest LONG firing IS in-window — survives.
+        TSLA: [
+          occurrence('TSLA', SignalDirection.LONG, { barDate: '2026-08-21' }),
+          occurrence('TSLA', SignalDirection.SHORT, { barDate: '2026-08-20', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
+        ],
+      },
+    );
+    const longOnly = filterGalleryCards(
+      stale,
+      { ...allFilter, direction: SignalDirection.LONG, windowStart: '2026-08-19' },
+      noLists,
+      noRejections,
+    );
+    expect(longOnly.map((c) => c.symbol)).toEqual(['TSLA']);
+
+    // Same cards under ALL — both survive (any firing in-window matches).
+    const all = filterGalleryCards(
+      stale,
+      { ...allFilter, windowStart: '2026-08-19' },
+      noLists,
+      noRejections,
+    );
+    expect(all.map((c) => c.symbol).sort()).toEqual(['AAPL', 'TSLA']);
+
+    // No windowStart → no gate (pre-window render state).
+    expect(
+      filterGalleryCards(stale, { ...allFilter, direction: SignalDirection.LONG }, noLists, noRejections)
+        .map((c) => c.symbol),
+    ).toEqual(['AAPL', 'TSLA']);
   });
 
   it('trims occurrences to the matching timeframe and drops empty cards', () => {
@@ -216,7 +353,7 @@ describe('groupGalleryCards (#783) — mirrors signal-review buildSymbolGroups',
   const cards = (syms: { s: string; p?: Partial<StSymbolProfile> }[]) =>
     buildGalleryCards(
       syms.map(({ s, p }) => profile(s, p)),
-      Object.fromEntries(syms.map(({ s }) => [s, [signal(s, SignalTimeframe.DAILY, SignalDirection.LONG)]])),
+      Object.fromEntries(syms.map(({ s }) => [s, [occurrence(s, SignalDirection.LONG)]])),
     );
 
   it('sector: one group per sector value, alphabetical, unknown last', () => {
@@ -273,19 +410,19 @@ describe('groupGalleryCards (#783) — mirrors signal-review buildSymbolGroups',
     expect(groupGalleryCards([], GroupDimension.SECTOR)).toEqual([]);
   });
 
-  it('keeps both direction cards of a symbol in the same group', () => {
+  it('a mixed-direction symbol contributes one card to its group (#2006)', () => {
     const twoDir = buildGalleryCards(
       [profile('TSLA', { sector: 'Auto' })],
       {
         TSLA: [
-          signal('TSLA', SignalTimeframe.DAILY, SignalDirection.LONG),
-          signal('TSLA', SignalTimeframe.DAILY, SignalDirection.SHORT),
+          occurrence('TSLA', SignalDirection.LONG),
+          occurrence('TSLA', SignalDirection.SHORT, { signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
         ],
       },
     );
     const groups = groupGalleryCards(twoDir, GroupDimension.SECTOR);
     expect(groups).toHaveLength(1);
-    expect(groups[0].cards).toHaveLength(2);
+    expect(groups[0].cards).toHaveLength(1);
   });
 });
 
@@ -309,11 +446,11 @@ describe('action context (#755) — session reject, status derivation, actioned 
       instrumentType: InstrumentType.EQUITY,
       symbol,
       signalContext: {
-        signalType: 'RS_RISE',
+        signalType: 'D_ST_TREND_RIDER_V1_LONG',
         barDate: '2026-08-25',
         timeframe: 'D',
         direction: 'LONG',
-        decisionId: buildStOccurrenceDecisionId(RUN_ID, symbol, 'D', 'RS_RISE'),
+        decisionId: buildStOccurrenceDecisionId(RUN_ID, symbol, 'D', 'D_ST_TREND_RIDER_V1_LONG'),
       },
       createdAt: '2026-08-25T00:00:00Z',
       updatedAt: '2026-08-26T00:00:00Z',
@@ -336,10 +473,10 @@ describe('action context (#755) — session reject, status derivation, actioned 
       [profile('AAPL'), profile('TSLA')],
       {
         AAPL: [
-          signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-          signal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG, { signalType: 'RS_WEEKLY' }),
+          occurrence('AAPL', SignalDirection.LONG),
+          occurrence('AAPL', SignalDirection.LONG, { timeframe: SignalTimeframe.WEEKLY, signalType: 'W_ST_TREND_RIDER_V1_LONG' }),
         ],
-        TSLA: [signal('TSLA', SignalTimeframe.DAILY, SignalDirection.LONG)],
+        TSLA: [occurrence('TSLA', SignalDirection.LONG)],
       },
     );
 
@@ -347,7 +484,8 @@ describe('action context (#755) — session reject, status derivation, actioned 
       // Card-level session reject (#1017): the whole card sinks — no
       // per-occurrence trim. The occurrences stay on the card so its
       // context (signals, chart dots) remains reachable in the sink.
-      const rejected = new Map([['AAPL:buy', '2026-08-26T00:00:00Z']]);
+      // Card keys are the bare symbol at the lookback's grain (#2006).
+      const rejected = new Map([['AAPL', '2026-08-26T00:00:00Z']]);
       const out = filterGalleryCards(cards, allFilter, noLists, rejected);
       const aapl = out.find((c) => c.symbol === 'AAPL')!;
       expect(aapl.allRejected).toBe(true);
@@ -355,7 +493,7 @@ describe('action context (#755) — session reject, status derivation, actioned 
     });
 
     it('a session-rejected card sinks as rejected + actioned', () => {
-      const rejected = new Map([['TSLA:buy', '2026-08-26T00:00:00Z']]);
+      const rejected = new Map([['TSLA', '2026-08-26T00:00:00Z']]);
       const out = filterGalleryCards(cards, allFilter, noLists, rejected);
       const tsla = out.find((c) => c.symbol === 'TSLA')!;
       const [enriched] = enrichGalleryCards([tsla], ctx({ rejectedCards: rejected }));
@@ -372,7 +510,7 @@ describe('action context (#755) — session reject, status derivation, actioned 
   describe('enrichGalleryCards — status derivation', () => {
     const cards = buildGalleryCards(
       [profile('AAPL')],
-      { AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)] },
+      { AAPL: [occurrence('AAPL', SignalDirection.LONG)] },
     );
 
     it('pending when no ticket', () => {
@@ -403,7 +541,7 @@ describe('action context (#755) — session reject, status derivation, actioned 
     });
 
     it('rejected card derives rejected — untradeable, restorable (#1017)', () => {
-      const rejected = new Map([['AAPL:buy', '2026-08-26T00:00:00Z']]);
+      const rejected = new Map([['AAPL', '2026-08-26T00:00:00Z']]);
       const [c] = enrichGalleryCards(
         filterGalleryCards(cards, allFilter, noLists, rejected),
         ctx({ rejectedCards: rejected }),
@@ -424,7 +562,31 @@ describe('action context (#755) — session reject, status derivation, actioned 
       expect(canTradeCard(c)).toBe(true);
     });
 
-    it('matches tickets by side — a sell ticket does not status the buy card', () => {
+    it('a sell ticket statuses the card via a SHORT occurrence — symbol grain has no per-side split (#2006)', () => {
+      const mixed = buildGalleryCards(
+        [profile('AAPL')],
+        {
+          AAPL: [
+            occurrence('AAPL', SignalDirection.LONG),
+            occurrence('AAPL', SignalDirection.SHORT, { barDate: '2026-08-20', signalType: 'D_ST_TREND_RIDER_V1_SHORT' }),
+          ],
+        },
+      );
+      const sellTicket = ticket('AAPL', 'sell', OrderTicketStatus.RESTING, {
+        signalContext: {
+          signalType: 'D_ST_TREND_RIDER_V1_SHORT',
+          barDate: '2026-08-20',
+          timeframe: 'D',
+          direction: 'SHORT',
+          decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_SHORT'),
+        },
+      });
+      const [c] = enrichGalleryCards(mixed, ctx({ ticketsBySymbol: { AAPL: [sellTicket] } }));
+      expect(c.status).toBe('resting');
+      expect(c.ticket?.id).toBe(sellTicket.id);
+    });
+
+    it('still does not status on a foreign-side ticket with no matching occurrence', () => {
       const [c] = enrichGalleryCards(
         cards,
         ctx({ ticketsBySymbol: { AAPL: [ticket('AAPL', 'sell', OrderTicketStatus.FILLED)] } }),
@@ -435,18 +597,18 @@ describe('action context (#755) — session reject, status derivation, actioned 
     it('ignores tickets whose decisionId belongs to a different run', () => {
       const stale = ticket('AAPL', 'buy', OrderTicketStatus.FILLED, {
         signalContext: {
-          signalType: 'RS_RISE',
+          signalType: 'D_ST_TREND_RIDER_V1_LONG',
           barDate: '2026-08-25',
           timeframe: 'D',
           direction: 'LONG',
-          decisionId: buildStOccurrenceDecisionId('run-old', 'AAPL', 'D', 'RS_RISE'),
+          decisionId: buildStOccurrenceDecisionId('run-old', 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_LONG'),
         },
       });
       const [c] = enrichGalleryCards(cards, ctx({ ticketsBySymbol: { AAPL: [stale] } }));
       expect(c.status).toBe('pending');
     });
 
-    it('picks the latest ticket when several match the run+side', () => {
+    it('picks the latest ticket when several match the card', () => {
       const older = ticket('AAPL', 'buy', OrderTicketStatus.FAILED, { updatedAt: '2026-08-20T00:00:00Z' });
       const newer = ticket('AAPL', 'buy', OrderTicketStatus.RESTING, { updatedAt: '2026-08-26T00:00:00Z' });
       const [c] = enrichGalleryCards(cards, ctx({ ticketsBySymbol: { AAPL: [older, newer] } }));
@@ -467,14 +629,14 @@ describe('action context (#755) — session reject, status derivation, actioned 
     it('matches via the decisionIds array when the scalar decisionId does not match', () => {
       const multi = ticket('AAPL', 'buy', OrderTicketStatus.RESTING, {
         signalContext: {
-          signalType: 'RS_RISE',
+          signalType: 'D_ST_TREND_RIDER_V1_LONG',
           barDate: '2026-08-25',
           timeframe: 'D',
           direction: 'LONG',
           decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'OTHER'),
           decisionIds: [
             buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'OTHER'),
-            buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'RS_RISE'),
+            buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_LONG'),
           ],
         },
       });
@@ -485,11 +647,11 @@ describe('action context (#755) — session reject, status derivation, actioned 
     it('falls back to the scalar decisionId when decisionIds is an empty array', () => {
       const empty = ticket('AAPL', 'buy', OrderTicketStatus.RESTING, {
         signalContext: {
-          signalType: 'RS_RISE',
+          signalType: 'D_ST_TREND_RIDER_V1_LONG',
           barDate: '2026-08-25',
           timeframe: 'D',
           direction: 'LONG',
-          decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'RS_RISE'),
+          decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_LONG'),
           decisionIds: [],
         },
       });
@@ -515,25 +677,27 @@ describe('action context (#755) — session reject, status derivation, actioned 
       expect(c.ticket?.id).toBe(opt.id);
     });
 
-    it('matches an OPTION ticket despite the card-side check — a long put on a SHORT card is side buy (#964)', () => {
+    it('matches an OPTION ticket on a SHORT-headed card — a long put is side buy (#964)', () => {
       const shortCards = buildGalleryCards(
         [profile('AAPL')],
-        { AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.SHORT)] },
+        { AAPL: [occurrence('AAPL', SignalDirection.SHORT, { signalType: 'D_ST_TREND_RIDER_V1_SHORT' })] },
       );
       const opt: OrderTicket = {
-        ...ticket('AAPL', 'buy', OrderTicketStatus.SUBMITTED),
+        ...ticket('AAPL', 'buy', OrderTicketStatus.SUBMITTED, {
+          signalContext: {
+            signalType: 'D_ST_TREND_RIDER_V1_SHORT',
+            barDate: '2026-08-25',
+            timeframe: 'D',
+            direction: 'SHORT',
+            decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_SHORT'),
+          },
+        }),
         instrumentType: InstrumentType.OPTION,
         legs: [{ side: 'buy', symbol: 'AAPL260116P00200000', optionId: 'opt-1', positionEffect: 'open' }],
         quantity: '1',
       } as OptionOrderTicket;
       const [c] = enrichGalleryCards(shortCards, ctx({ ticketsBySymbol: { AAPL: [opt] } }));
       expect(c.status).toBe('resting');
-    });
-
-    it('still applies the side check to equity tickets — a sell ticket never statuses a buy card', () => {
-      const sell = ticket('AAPL', 'sell', OrderTicketStatus.RESTING);
-      const [c] = enrichGalleryCards(cards, ctx({ ticketsBySymbol: { AAPL: [sell] } }));
-      expect(c.status).toBe('pending');
     });
 
     it('ignores option tickets without signalContext', () => {
@@ -599,11 +763,11 @@ describe('action context (#755) — session reject, status derivation, actioned 
     it('matches a legacy hyphen-format decisionId after canonicalization', () => {
       const legacy = ticket('AAPL', 'buy', OrderTicketStatus.RESTING, {
         signalContext: {
-          signalType: 'RS_RISE',
+          signalType: 'D_ST_TREND_RIDER_V1_LONG',
           barDate: '2026-08-25',
           timeframe: 'D',
           direction: 'LONG',
-          decisionId: `${RUN_ID}-AAPL-D-RS_RISE`,
+          decisionId: `${RUN_ID}-AAPL-D-D_ST_TREND_RIDER_V1_LONG`,
         },
       });
       const [c] = enrichGalleryCards(cards, ctx({ ticketsBySymbol: { AAPL: [legacy] } }));
@@ -615,8 +779,8 @@ describe('action context (#755) — session reject, status derivation, actioned 
         [profile('AAPL')],
         {
           AAPL: [
-            signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-            signal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG, { signalType: 'RS_WEEKLY' }),
+            occurrence('AAPL', SignalDirection.LONG),
+            occurrence('AAPL', SignalDirection.LONG, { timeframe: SignalTimeframe.WEEKLY, signalType: 'W_ST_TREND_RIDER_V1_LONG' }),
           ],
         },
       );
@@ -630,11 +794,11 @@ describe('action context (#755) — session reject, status derivation, actioned 
 
       const weeklyTicket = ticket('AAPL', 'buy', OrderTicketStatus.RESTING, {
         signalContext: {
-          signalType: 'RS_WEEKLY',
+          signalType: 'W_ST_TREND_RIDER_V1_LONG',
           barDate: '2026-08-25',
           timeframe: 'W',
           direction: 'LONG',
-          decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'W', 'RS_WEEKLY'),
+          decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'W', 'W_ST_TREND_RIDER_V1_LONG'),
         },
       });
       const [c] = enrichGalleryCards([trimmed], ctx({ ticketsBySymbol: { AAPL: [weeklyTicket] } }));
@@ -646,7 +810,7 @@ describe('action context (#755) — session reject, status derivation, actioned 
   describe('actioned model', () => {
     function cardWith(status: GalleryCardStatus, actionedAt = '') {
       const [c] = enrichGalleryCards(
-        buildGalleryCards([profile('X')], { X: [signal('X', SignalTimeframe.DAILY, SignalDirection.LONG)] }),
+        buildGalleryCards([profile('X')], { X: [occurrence('X', SignalDirection.LONG)] }),
         noActions,
       );
       return { ...c, status, actionedAt };
@@ -694,15 +858,15 @@ describe('action context (#755) — session reject, status derivation, actioned 
       [profile('AAPL'), profile('TSLA')],
       {
         AAPL: [
-          signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-          signal('AAPL', SignalTimeframe.WEEKLY, SignalDirection.LONG, { signalType: 'RS_WEEKLY' }),
+          occurrence('AAPL', SignalDirection.LONG),
+          occurrence('AAPL', SignalDirection.LONG, { timeframe: SignalTimeframe.WEEKLY, signalType: 'W_ST_TREND_RIDER_V1_LONG' }),
         ],
-        TSLA: [signal('TSLA', SignalTimeframe.DAILY, SignalDirection.LONG)],
+        TSLA: [occurrence('TSLA', SignalDirection.LONG)],
       },
     );
 
     it('actionedAt falls back to the session-reject timestamp without a ticket', () => {
-      const rejected = new Map([['TSLA:buy', '2026-08-20T00:00:00Z']]);
+      const rejected = new Map([['TSLA', '2026-08-20T00:00:00Z']]);
       const filtered = filterGalleryCards(
         cards.filter((x) => x.symbol === 'TSLA'),
         allFilter,
@@ -717,7 +881,7 @@ describe('action context (#755) — session reject, status derivation, actioned 
     it('a rejected card timestamps even under a timeframe filter', () => {
       // The session reject is card-level (#1017), so the filter can't
       // hide the rejection — the card sinks regardless.
-      const rejected = new Map([['AAPL:buy', '2026-08-27T00:00:00Z']]);
+      const rejected = new Map([['AAPL', '2026-08-27T00:00:00Z']]);
       const [trimmed] = filterGalleryCards(
         cards.filter((x) => x.symbol === 'AAPL'),
         { ...allFilter, timeframe: SignalTimeframe.DAILY },
@@ -738,20 +902,20 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
     profile('AAPL', { sector: 'Tech', marketCap: 100 }),
     profile('TSLA', { sector: 'Auto', marketCap: 50 }),
   ];
-  const signalsBySymbol = {
-    AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)],
-    TSLA: [signal('TSLA', SignalTimeframe.DAILY, SignalDirection.SHORT)],
+  const occurrencesBySymbol = {
+    AAPL: [occurrence('AAPL', SignalDirection.LONG)],
+    TSLA: [occurrence('TSLA', SignalDirection.SHORT, { signalType: 'D_ST_TREND_RIDER_V1_SHORT' })],
   };
 
   it('reuses card objects when nothing rendered-relevant changed', () => {
     const prev = enrichGalleryCards(
-      filterGalleryCards(buildGalleryCards(profiles, signalsBySymbol), allFilter, noLists, actions.rejectedCards),
+      filterGalleryCards(buildGalleryCards(profiles, occurrencesBySymbol), allFilter, noLists, actions.rejectedCards),
       actions,
     );
     // Simulate a fresh pipeline pass producing new object identities with
     // equivalent content (the ticket patch path).
     const next = enrichGalleryCards(
-      filterGalleryCards(buildGalleryCards(profiles, signalsBySymbol), allFilter, noLists, actions.rejectedCards),
+      filterGalleryCards(buildGalleryCards(profiles, occurrencesBySymbol), allFilter, noLists, actions.rejectedCards),
       actions,
     );
     expect(next[0]).not.toBe(prev[0]); // pipeline mints fresh objects…
@@ -764,7 +928,7 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
   it('emits a new object for the card whose ticket/status changed', () => {
     const ctx = { runId: RUN_ID, rejectedCards: new Map(), ticketsBySymbol: {} };
     const prev = enrichGalleryCards(
-      filterGalleryCards(buildGalleryCards(profiles, signalsBySymbol), allFilter, noLists, ctx.rejectedCards),
+      filterGalleryCards(buildGalleryCards(profiles, occurrencesBySymbol), allFilter, noLists, ctx.rejectedCards),
       ctx,
     );
     const ticket = {
@@ -774,16 +938,16 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
       source: OrderSource.SIGNAL_PIPELINE,
       status: OrderTicketStatus.SUBMITTING,
       signalContext: {
-        signalType: 'RS_RISE',
+        signalType: 'D_ST_TREND_RIDER_V1_LONG',
         barDate: '2026-08-25',
         timeframe: 'D',
         direction: 'LONG',
-        decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'RS_RISE'),
+        decisionId: buildStOccurrenceDecisionId(RUN_ID, 'AAPL', 'D', 'D_ST_TREND_RIDER_V1_LONG'),
       },
     } as unknown as EquityOrderTicket;
     const ctx2 = { ...ctx, ticketsBySymbol: { AAPL: [ticket] } };
     const next = enrichGalleryCards(
-      filterGalleryCards(buildGalleryCards(profiles, signalsBySymbol), allFilter, noLists, ctx2.rejectedCards),
+      filterGalleryCards(buildGalleryCards(profiles, occurrencesBySymbol), allFilter, noLists, ctx2.rejectedCards),
       ctx2,
     );
     const retained = retainGalleryCards(prev, next);
@@ -794,7 +958,7 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
   });
 
   it('empty prev passes next through untouched', () => {
-    const next = buildGalleryCards(profiles, signalsBySymbol);
+    const next = buildGalleryCards(profiles, occurrencesBySymbol);
     expect(retainGalleryCards([], next)).toBe(next);
   });
 });
@@ -802,31 +966,31 @@ describe('retainGalleryCards — identity retention across pipeline rebuilds', (
 describe('cardMintKey (#1952) — the dedupe key a mint would write for this card', () => {
   it('returns signalDedupeKey of occurrences[0] — the newest visible signal', () => {
     const [c] = buildGalleryCards([profile('AAPL')], {
-      AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)],
+      AAPL: [occurrence('AAPL', SignalDirection.LONG)],
     });
-    expect(cardMintKey(c)).toBe(signalDedupeKey('AAPL', 'RS_RISE', '2026-08-25'));
-    expect(cardMintKey(c)).toBe('AAPL_RS_RISE_2026-08-25');
+    expect(cardMintKey(c)).toBe(signalDedupeKey('AAPL', 'D_ST_TREND_RIDER_V1_LONG', '2026-08-25'));
+    expect(cardMintKey(c)).toBe('AAPL_D_ST_TREND_RIDER_V1_LONG_2026-08-25');
   });
 
-  it('reads occurrences[0], not allOccurrences — the key tracks the timeframe-trimmed head', () => {
+  it('reads occurrences[0], not allOccurrences — the key tracks the trimmed head', () => {
     const [c] = buildGalleryCards([profile('AAPL')], {
       AAPL: [
-        signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG),
-        signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG, {
+        occurrence('AAPL', SignalDirection.LONG),
+        occurrence('AAPL', SignalDirection.LONG, {
           barDate: '2026-08-22',
-          signalType: 'RS_FALL',
+          signalType: 'D_ST_TREND_RIDER_V2_LONG',
         }),
       ],
     });
     // A timeframe/direction trim drops the head — the key follows the
     // visible head, matching paperCard's pick.
     const trimmed = { ...c, occurrences: [c.allOccurrences[1]] };
-    expect(cardMintKey(trimmed)).toBe('AAPL_RS_FALL_2026-08-22');
+    expect(cardMintKey(trimmed)).toBe('AAPL_D_ST_TREND_RIDER_V2_LONG_2026-08-22');
   });
 
   it('returns null on a zero-occurrence card', () => {
     const [c] = buildGalleryCards([profile('AAPL')], {
-      AAPL: [signal('AAPL', SignalTimeframe.DAILY, SignalDirection.LONG)],
+      AAPL: [occurrence('AAPL', SignalDirection.LONG)],
     });
     expect(cardMintKey({ ...c, occurrences: [] })).toBeNull();
   });

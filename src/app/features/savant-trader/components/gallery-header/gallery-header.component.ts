@@ -26,6 +26,15 @@ const DIMENSION_OPTIONS: RhSelectOption<GroupDimension>[] = [
   { value: GroupDimension.MARKET_CAP_TIER, label: 'Market Cap' },
   { value: GroupDimension.NONE,            label: 'None' }];
 
+/** Trading-day lookback pick (#2006) — 1–5 days back from the viewed
+ *  run's marketDate. */
+const LOOKBACK_OPTIONS: RhSelectOption<number>[] = [
+  { value: 1, label: '1d' },
+  { value: 2, label: '2d' },
+  { value: 3, label: '3d' },
+  { value: 4, label: '4d' },
+  { value: 5, label: '5d' }];
+
 @Component({
   selector: 'app-gallery-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -36,6 +45,7 @@ const DIMENSION_OPTIONS: RhSelectOption<GroupDimension>[] = [
 export class GalleryHeaderComponent {
   readonly sentinelOptions = SYMBOL_LIST_SENTINEL_OPTIONS;
   readonly dimensionOptions = DIMENSION_OPTIONS;
+  readonly lookbackOptions = LOOKBACK_OPTIONS;
 
   /** Market date of the run the gallery is showing. */
   marketDate = input<string | null>(null);
@@ -53,6 +63,9 @@ export class GalleryHeaderComponent {
   direction = input<SignalDirection>(SignalDirection.ALL);
   listFilter = input<SymbolListFilter>('ALL');
   listGroups = input<RhSelectOptionGroup<SymbolListFilter>[]>([]);
+  /** Lookback in trading days (#2006) — the window the cards were
+   *  enumerated over. */
+  lookbackDays = input(5);
   /** Grouping dimension for the expando layout (#783) — same as signal-review. */
   groupDimension = input.required<GroupDimension>();
   /** True when every rendered group is expanded — drives the toggle icon. */
@@ -68,6 +81,7 @@ export class GalleryHeaderComponent {
   directionChange = output<SignalDirection>();
   listFilterChange = output<SymbolListFilter>();
   dimensionChange = output<GroupDimension>();
+  lookbackChange = output<number>();
   expandAllToggle = output<void>();
   refresh = output<void>();
 }

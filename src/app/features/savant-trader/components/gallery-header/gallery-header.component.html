@@ -33,6 +33,13 @@
   </div>
 
   <app-rh-select-menu
+    label="Lookback"
+    [options]="lookbackOptions"
+    [value]="lookbackDays()"
+    (valueChange)="lookbackChange.emit($event)">
+  </app-rh-select-menu>
+
+  <app-rh-select-menu
     label="Group"
     [options]="dimensionOptions"
     [value]="groupDimension()"

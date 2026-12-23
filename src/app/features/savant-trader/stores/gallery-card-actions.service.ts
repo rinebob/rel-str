@@ -228,9 +228,10 @@ export class GalleryCardActionsService {
     if (!this.isActionableRun() || !canTradeCard(card)) return;
     const runId = this.groupStore.activeRunId();
     if (!runId || this._busyKeys().has(card.key)) return;
-    // newest VISIBLE — occurrences are barDate descending and already
-    // timeframe-trimmed, so the pick mints the signal the card displays.
-    const occ = card.occurrences[0];
+    // Newest VISIBLE mintable — occurrences are barDate descending and
+    // timeframe-trimmed, and a non-mintable head (zone-family/suppressed
+    // dot) can't mint; the pick tracks cardMintKey's key.
+    const occ = card.occurrences.find((o) => o.mintable);
     if (!occ) return;
     await this.withBusy(card.key, async () => {
       // Same stale-snapshot guard as tradeCard — the card may have been
@@ -355,7 +356,11 @@ export class GalleryCardActionsService {
       return null;
     }
 
-    const occurrences = card.allOccurrences;
+    // Stage on the card's displayed side only — the symbol grain folds
+    // both directions onto one card; passing the full occurrence set
+    // would mint a per-side ticket pair and silently drop the other
+    // (#2006 review). direction === card.direction = the displayed pick.
+    const occurrences = card.allOccurrences.filter((o) => o.direction === card.direction);
     let price = occurrences.find((o) => o.closePrice)?.closePrice;
     if (!price) {
       await this.priceService.fetchPrices([card.symbol]);

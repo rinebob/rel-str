@@ -8,44 +8,34 @@ import { provideRouter } from '@angular/router';
 
 import { GalleryGroupComponent } from './gallery-group.component';
 import { GalleryCardChartStore } from '../../stores/gallery-card-chart.store';
-import { GalleryCard, GalleryGroup } from '../../utils/gallery-cards.util';
-import { SignalDirection, SignalStatus, SignalTimeframe } from '../../common/constants';
+import { GalleryCard, GalleryGroup, GalleryOccurrence } from '../../utils/gallery-cards.util';
+import { SignalDirection, SignalTimeframe } from '../../common/constants';
 
 function card(
   symbol: string,
   side: 'buy' | 'sell' = 'buy',
   timeframe: SignalTimeframe = SignalTimeframe.DAILY,
 ): GalleryCard {
+  const direction = side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT;
+  const signalType = `${timeframe}_ST_TREND_RIDER_V1_${side === 'buy' ? 'LONG' : 'SHORT'}`;
+  const occurrence: GalleryOccurrence = {
+    occurrenceId: `${symbol}_2026-08-25_${signalType}`,
+    symbol,
+    barDate: '2026-08-25',
+    timeframe,
+    direction,
+    signalType,
+    suppressed: false,
+    mintable: true,
+  };
   return {
-    key: `${symbol}:${side}`,
+    key: symbol,
     symbol,
     side,
-    direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
+    direction,
     profile: { symbol, enabled: true, createdAt: '2026-01-01' },
-    occurrences: [{
-      id: '2026-08-25',
-      symbol,
-      barDate: '2026-08-25',
-      marketDate: '2026-08-25',
-      runId: 'run-1',
-      timeframe,
-      direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
-      signalType: 'RS_RISE',
-      status: SignalStatus.INTERIM,
-      indicators: {},
-    }],
-    allOccurrences: [{
-      id: '2026-08-25',
-      symbol,
-      barDate: '2026-08-25',
-      marketDate: '2026-08-25',
-      runId: 'run-1',
-      timeframe,
-      direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
-      signalType: 'RS_RISE',
-      status: SignalStatus.INTERIM,
-      indicators: {},
-    }],
+    occurrences: [occurrence],
+    allOccurrences: [occurrence],
     status: 'pending',
     allRejected: false,
     actionedAt: '',
@@ -117,7 +107,7 @@ describe('GalleryGroupComponent', () => {
   });
 
   it('forwards mintedKeys membership to each card — minted card Paper-disabled, others enabled (#1952)', () => {
-    fixture.componentRef.setInput('mintedKeys', new Set(['AAPL_RS_RISE_2026-08-25']));
+    fixture.componentRef.setInput('mintedKeys', new Set(['AAPL_D_ST_TREND_RIDER_V1_LONG_2026-08-25']));
     fixture.detectChanges();
 
     const cardEls = (fixture.nativeElement as HTMLElement).querySelectorAll('app-gallery-card');

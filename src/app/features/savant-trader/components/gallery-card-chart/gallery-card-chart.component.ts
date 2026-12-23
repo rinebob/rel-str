@@ -68,7 +68,7 @@ import { ST_SIGNAL_DOTS_INDICATOR } from '../../../shared/components/flex-chart/
 import { ST_SIGNAL_DOT_COLORS } from '@flex-chart/indicator-visuals';
 import { CardChartTimeframe, SignalDirection, SignalTimeframe } from '../../common/constants';
 import { toDatePt } from '../../utils/utils';
-import type { StSignalItem } from '../../services/types';
+import type { GalleryOccurrence } from '../../utils/gallery-cards.util';
 
 /** Visible bars on the card chart — wider than the quick-charts 30
  *  so a signal that fired a few weeks back still lands in view. Per-card
@@ -115,7 +115,7 @@ const LANE = {
  * timeframe — dots only ever land on real bars of the rendered interval.
  */
 export function cardSignalDots(
-  occurrences: StSignalItem[],
+  occurrences: GalleryOccurrence[],
   bars: PriceBar[],
 ): ChartScatterPoint[] {
   const closeByDate = new Map(bars.map((b) => [b.date, b.close]));

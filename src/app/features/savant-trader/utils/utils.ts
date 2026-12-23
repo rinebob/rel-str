@@ -596,34 +596,6 @@ export function getCacheKey(symbol: string, runId: string | null): string {
 }
 
 /**
- * Run-scoped signals keyed by symbol, read from the shared history cache.
- * Bare-symbol keys (full-history cache) are excluded — the only supported
- * way to read the cache by run.
- */
-export function signalsBySymbolForRun(
-  cache: Record<string, StSignalItem[]>,
-  runId: string,
-): Record<string, StSignalItem[]> {
-  const suffix = `::${runId}`;
-  const map: Record<string, StSignalItem[]> = {};
-  for (const [key, signals] of Object.entries(cache)) {
-    if (key.endsWith(suffix) && signals.length) {
-      map[key.slice(0, -suffix.length)] = signals;
-    }
-  }
-  return map;
-}
-
-/** True while any run-scoped history fetch is still in flight. */
-export function hasPendingRunHistory(
-  loading: Record<string, boolean>,
-  runId: string,
-): boolean {
-  const suffix = `::${runId}`;
-  return Object.entries(loading).some(([key, v]) => v && key.endsWith(suffix));
-}
-
-/**
  * Fill missing `closePrice` on signal items from the firing bar's close.
  * Backend signal entries do not store `close`, so the read path derives it
  * from `symbol-data` bars: weekly signals look up weekly bars, all others
@@ -842,3 +814,16 @@ export function buildSymbolGroups(input: BuildSymbolGroupsInput): SymbolGroup[] 
     };
   });
 }
+
+/** Last `count` trading days ≤ `asOf`, oldest-first, derived from a
+ *  reference bar series (SPY daily — the engine's own trading-day truth;
+ *  weekends/holidays are simply absent bars). Used by the gallery's
+ *  lookback window (#2006) — the range read + dot filter both scope to it.
+ *  An asOf that isn't a trading day anchors to the last bar ≤ asOf;
+ *  bars after asOf never enter the window (a stale run view can't peek
+ *  forward). */
+export function tradingDaysWindow(bars: OhlcBar[], asOf: string, count: number): string[] {
+  const dates = bars.map((b) => b.d).filter((d) => d <= asOf).sort();
+  return count >= dates.length ? dates : dates.slice(dates.length - count);
+}
+

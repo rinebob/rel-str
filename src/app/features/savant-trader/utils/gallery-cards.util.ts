@@ -1,10 +1,15 @@
 /**
- * Gallery cards — pure aggregation/filter/group functions (#743/#754/#783).
+ * Gallery cards — pure aggregation/filter/group functions (#743/#754/#783,
+ * #2006).
  *
- * Signal occurrences (one per run + symbol + timeframe + direction detection)
- * aggregate into one GalleryCard per symbol+side. D and W occurrences of the
- * same side merge into the same card; opposite directions for a symbol
- * produce two cards.
+ * Occurrences are DOC-BACKED rows — one per st-signals firing in the
+ * symbol's history, mapped by `galleryOccurrenceFromItem` (#2006 QA: the
+ * window enumeration + per-symbol history reads already carry every row
+ * field, so the card list never waits on the per-symbol indicator
+ * payload — the payload is chart-only again). They aggregate into one
+ * GalleryCard per SYMBOL (#2006): all sides, types, and history days
+ * merge onto the same card, newest-first; the card's side/direction read
+ * its head (newest) occurrence.
  */
 import {
   StSignalItem,
@@ -24,6 +29,8 @@ import {
   shouldShowInListFilter,
   UNKNOWN_GROUP,
 } from './utils';
+import { stSignalOccurrenceId } from '@st/ids';
+import { MINTABLE_SIGNAL_TYPE_RE } from '@paper-trading/ids';
 
 export type GallerySide = 'buy' | 'sell';
 
@@ -40,22 +47,76 @@ export type GalleryCardStatus =
   | 'failed'
   | 'rejected';
 
+/** One occurrence row on a card — mapped from the symbol's st-signals
+ *  history (#2006 QA — doc-backed; the lookback window gates card
+ *  presence, not row depth: rows span the full history up to the viewed
+ *  run's window end), newest-first. `mintable` mirrors the zone-family
+ *  detector contract (a non-trend-rider firing can't mint a signal trade). */
+export interface GalleryOccurrence {
+  /** Derived `stSignalOccurrenceId` — `{symbol}_{barDate}_{signalType}`. */
+  occurrenceId: string;
+  symbol: string;
+  signalType: string;
+  barDate: string;
+  timeframe: SignalTimeframe;
+  direction: SignalDirection;
+  suppressed: boolean;
+  mintable: boolean;
+  ibs?: number;
+  closePrice?: number;
+}
+
+/** Trade direction → order side — the head occurrence's side drives the
+ *  card's buy/sell badge. */
+export function sideFor(direction: SignalDirection): GallerySide {
+  return direction === SignalDirection.SHORT ? 'sell' : 'buy';
+}
+
+/** Map a persisted st-signals item onto the card row — every field is
+ *  already on the doc: direction/timeframe are typed, closePrice was
+ *  bar-enriched inside the history load, suppressed is always false
+ *  (st-signals docs are the emitted set). Returns null for a malformed
+ *  item — stSignalOccurrenceId throws on a missing barDate/signalType and
+ *  one bad doc must not sink the symbol's whole history. */
+export function galleryOccurrenceFromItem(item: StSignalItem): GalleryOccurrence | null {
+  let occurrenceId: string;
+  try {
+    occurrenceId = stSignalOccurrenceId(item.symbol, item.barDate, item.signalType);
+  } catch {
+    return null;
+  }
+  return {
+    occurrenceId,
+    symbol: item.symbol,
+    signalType: item.signalType,
+    barDate: item.barDate,
+    timeframe: item.timeframe,
+    direction: item.direction,
+    suppressed: false,
+    mintable: MINTABLE_SIGNAL_TYPE_RE.test(item.signalType),
+    ...(item.closePrice !== undefined ? { closePrice: item.closePrice } : {}),
+  };
+}
+
 export interface GalleryCard {
-  /** `${symbol}:${side}` — stable key for tracking, session rejects, and tickets. */
+  /** The bare symbol — the lookback's card grain (#2006): one card per
+   *  symbol regardless of how many sides/types/days fired. */
   key: string;
   symbol: string;
+  /** Derived from the head (newest) occurrence — re-derives when the
+   *  direction filter trims the firing set (#2006). */
   side: GallerySide;
-  /** Trade direction — LONG maps to buy, SHORT to sell. */
+  /** Trade direction of the head occurrence — LONG maps to buy, SHORT to sell. */
   direction: SignalDirection;
   profile: StSymbolProfile;
-  /** Contributing occurrences, barDate descending. */
-  occurrences: StSignalItem[];
-  /** The card's FULL occurrence set — untrimmed by the signal-timeframe
-   *  filter. `occurrences` is trimmed for the card's list render, but the
-   *  chart must see both timeframes so the card's own dots survive a
-   *  chart-interval vs signal-filter mismatch (#819 review: filter=D +
-   *  chart=W left zero card dots). */
-  allOccurrences: StSignalItem[];
+  /** Contributing occurrences, barDate descending — the card's display
+   *  list, capped at `GALLERY_CARD_ROW_LIMIT` by the filter pass. */
+  occurrences: GalleryOccurrence[];
+  /** The card's FULL occurrence set — untrimmed by the signal-timeframe and
+   *  direction filters. `occurrences` is trimmed for the card's list render,
+   *  but the chart must see every lane's dots so a filter mismatch can't
+   *  blank them (#819 review: filter=D + chart=W left zero card dots). */
+  allOccurrences: GalleryOccurrence[];
   /** Derived from ticket + session reject state — see enrichGalleryCards. */
   status: GalleryCardStatus;
   /** The card was rejected this session (#1017 — card-level and
@@ -75,6 +136,12 @@ export interface GalleryFilter {
   timeframe: SignalTimeframe;
   direction: SignalDirection;
   listFilter: SymbolListFilter;
+  /** First trading day of the lookback window — the presence gate: a
+   *  card survives only when its newest *matching* firing is in-window
+   *  (#2006 QA — rows ride full history, so without this a card whose
+   *  window firing is filtered out would display stale history rows as
+   *  if it earned the slot). Undefined = no gate (pre-window state). */
+  windowStart?: string;
 }
 
 export interface GalleryListContext {
@@ -108,40 +175,43 @@ export interface GalleryGroup {
 
 export function buildGalleryCards(
   profiles: StSymbolProfile[],
-  signalsBySymbol: Record<string, StSignalItem[]>,
+  occurrencesBySymbol: Record<string, GalleryOccurrence[]>,
 ): GalleryCard[] {
   const cards: GalleryCard[] = [];
   for (const p of profiles) {
-    const signals = signalsBySymbol[p.symbol] ?? [];
-    const long = signals.filter((s) => s.direction === SignalDirection.LONG);
-    const short = signals.filter((s) => s.direction === SignalDirection.SHORT);
-    if (long.length) cards.push(card(p, 'buy', long));
-    if (short.length) cards.push(card(p, 'sell', short));
+    const occurrences = [...(occurrencesBySymbol[p.symbol] ?? [])]
+      .sort((a, b) => b.barDate.localeCompare(a.barDate));
+    if (!occurrences.length) continue;
+    const head = occurrences[0];
+    cards.push({
+      key: p.symbol,
+      symbol: p.symbol,
+      side: sideFor(head.direction),
+      direction: head.direction,
+      profile: p,
+      occurrences,
+      allOccurrences: occurrences,
+      status: 'pending',
+      allRejected: false,
+      actionedAt: '',
+    });
   }
   return cards;
 }
 
-function card(p: StSymbolProfile, side: GallerySide, occurrences: StSignalItem[]): GalleryCard {
-  const sorted = [...occurrences].sort((a, b) => b.barDate.localeCompare(a.barDate));
-  return {
-    key: `${p.symbol}:${side}`,
-    symbol: p.symbol,
-    side,
-    direction: side === 'buy' ? SignalDirection.LONG : SignalDirection.SHORT,
-    profile: p,
-    occurrences: sorted,
-    allOccurrences: sorted,
-    status: 'pending',
-    allRejected: false,
-    actionedAt: '',
-  };
-}
+/** Display cap — a card lists only its newest N *matching* occurrences
+ *  (#2006 QA: rows ride the full st-signals history, which buried cards
+ *  under months of firings; the chart's dots carry the long tail).
+ *  `allOccurrences` is unaffected — chart dots, ticket matching, and
+ *  staged-ticket provenance still see every firing. */
+export const GALLERY_CARD_ROW_LIMIT = 2;
 
 /**
- * Filter cards — timeframe trims *within* a card; direction and listFilter
- * drop whole cards. `rejected` supplies the session-ephemeral rejected-card
- * set (#1017 — card-level now that durable REJECTs are gone); a rejected
- * card keeps its occurrences so its context stays reachable on the card.
+ * Filter cards — timeframe AND direction trim *within* a card (#2006 — the
+ * symbol grain has no per-side split to drop); listFilter drops whole
+ * cards. `rejected` supplies the session-ephemeral rejected-card set
+ * (#1017 — card-level now that durable REJECTs are gone); a rejected card
+ * keeps its occurrences so its context stays reachable on the card.
  */
 export function filterGalleryCards(
   cards: GalleryCard[],
@@ -150,20 +220,40 @@ export function filterGalleryCards(
   rejected: ReadonlyMap<string, string>,
 ): GalleryCard[] {
   return cards
-    .filter((c) => filter.direction === SignalDirection.ALL || c.direction === filter.direction)
     .filter((c) =>
       shouldShowInListFilter(c.symbol, lists.symbolLists, filter.listFilter, lists.exclusiveListKeys, lists.optionsEnabledSymbols, lists.derivedSymbols),
     )
-    .map((c) => ({
-      ...c,
+    .map((c) => {
       // Trim from the canonical full set — a re-filter of an already
-      // trimmed card can't permanently lose the other timeframe's legs.
-      occurrences: c.allOccurrences.filter(
-        (o) => filter.timeframe === SignalTimeframe.ALL || o.timeframe === filter.timeframe,
-      ),
-      allRejected: rejected.has(c.key),
-    }))
-    .filter((c) => c.occurrences.length > 0);
+      // trimmed card can't permanently lose the other lanes' legs.
+      const occurrences = c.allOccurrences
+        .filter(
+          (o) =>
+            (filter.timeframe === SignalTimeframe.ALL || o.timeframe === filter.timeframe) &&
+            (filter.direction === SignalDirection.ALL || o.direction === filter.direction),
+        )
+        .slice(0, GALLERY_CARD_ROW_LIMIT);
+      const head = occurrences[0];
+      return {
+        ...c,
+        occurrences,
+        // side/direction re-derive from the trimmed head — the badge and
+        // mint pick follow the displayed firing set.
+        ...(head ? {
+          side: sideFor(head.direction),
+          direction: head.direction,
+        } : {}),
+        allRejected: rejected.has(c.key),
+      };
+    })
+    .filter((c) => {
+      if (!c.occurrences.length) return false;
+      // Presence gate — the newest matching firing must be in-window.
+      // occurrences are barDate desc, so [0] < windowStart means EVERY
+      // matching firing predates the window: the symbol's actual window
+      // firing was a different lane/side and this card is stale context.
+      return !filter.windowStart || c.occurrences[0].barDate >= filter.windowStart;
+    });
 }
 
 /**
@@ -223,7 +313,7 @@ export function retainGalleryCards(
 
 /** Shallow equivalence over the fields the card + chart actually read.
  *  Occurrences compare element-wise — filter() rebuilds the array but the
- *  StSignalItem refs stay stable. */
+ *  GalleryOccurrence refs stay stable. */
 function sameGalleryCard(a: GalleryCard, b: GalleryCard): boolean {
   return (
     a.symbol === b.symbol &&

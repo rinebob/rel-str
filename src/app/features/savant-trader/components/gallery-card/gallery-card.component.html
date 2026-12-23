@@ -68,7 +68,7 @@
   }
 
   <ul class="occurrences">
-    @for (occ of card().occurrences; track occ.id + occ.timeframe + occ.signalType) {
+    @for (occ of card().occurrences; track occ.occurrenceId) {
       <li class="occurrence">
         <span class="tf-chip" [class.weekly]="occ.timeframe === SignalTimeframe.WEEKLY">
           {{ occ.timeframe }}

@@ -13,9 +13,8 @@ import { GalleryCardChartStore } from '../../stores/gallery-card-chart.store';
 import { GalleryChartMountQueueService } from '../../services/gallery-chart-mount-queue.service';
 import { GalleryUiStore } from '../../stores/gallery-ui.store';
 import { IndicatorSeriesStore } from '../../stores/indicator-series.store';
-import { buildGalleryCards, filterGalleryCards, GalleryCard } from '../../utils/gallery-cards.util';
-import type { StSignalItem } from '../../services/types';
-import { SignalDirection, SignalStatus, SignalTimeframe } from '../../common/constants';
+import { buildGalleryCards, filterGalleryCards, GalleryCard, GalleryOccurrence } from '../../utils/gallery-cards.util';
+import { SignalDirection, SignalTimeframe } from '../../common/constants';
 
 import { ST_SIGNAL_DOT_COLORS } from '@flex-chart/indicator-visuals';
 import type { FlexChartConfig, FlexChartDataset } from '../../../shared/components/flex-chart/flex-chart.types';
@@ -62,23 +61,21 @@ const TWO_DAY_BARS: PriceBar[] = [
   { date: '2026-08-25', x: new Date(2026, 7, 25), open: 200, high: 215, low: 198, close: 213.44 },
 ];
 
-const DAILY_OCC: StSignalItem = {
-  id: '2026-08-25',
+const DAILY_OCC: GalleryOccurrence = {
+  occurrenceId: 'AAPL_2026-08-25_D_ST_TREND_RIDER_V1_LONG',
   symbol: 'AAPL',
+  signalType: 'D_ST_TREND_RIDER_V1_LONG',
   barDate: '2026-08-25',
-  marketDate: '2026-08-25',
-  runId: 'run-1',
   timeframe: SignalTimeframe.DAILY,
   direction: SignalDirection.LONG,
-  signalType: 'D_ST_TREND_RIDER_V1_LONG',
-  status: SignalStatus.CONFIRMED,
-  indicators: {},
+  suppressed: false,
+  mintable: true,
   closePrice: 213.44,
 };
 
-const WEEKLY_OCC: StSignalItem = {
+const WEEKLY_OCC: GalleryOccurrence = {
   ...DAILY_OCC,
-  id: '2026-08-28',
+  occurrenceId: 'AAPL_2026-08-28_W_ST_TREND_RIDER_V1_LONG',
   barDate: '2026-08-28',
   timeframe: SignalTimeframe.WEEKLY,
   signalType: 'W_ST_TREND_RIDER_V1_LONG',
@@ -113,7 +110,7 @@ const TWO_DAY_RESPONSE = {
 
 function card(): GalleryCard {
   return {
-    key: 'AAPL:buy',
+    key: 'AAPL',
     symbol: 'AAPL',
     side: 'buy',
     direction: SignalDirection.LONG,
@@ -484,9 +481,9 @@ describe('GalleryCardChartComponent', () => {
 
   // ── #1827: the 2D lane — chip, header toggle, fold, extras, occurrence dots ─
 
-  const TWO_DAY_OCC: StSignalItem = {
+  const TWO_DAY_OCC: GalleryOccurrence = {
     ...DAILY_OCC,
-    id: '2026-08-25',
+    occurrenceId: 'AAPL_2026-08-25_2D_ST_TREND_RIDER_V1_LONG',
     barDate: '2026-08-25', // pair END date (24+25 fold into one 2D bar)
     timeframe: SignalTimeframe.TWO_DAY,
     signalType: '2D_ST_TREND_RIDER_V1_LONG',
