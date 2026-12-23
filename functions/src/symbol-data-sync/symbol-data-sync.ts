@@ -131,7 +131,9 @@ export const symbolDataSyncSymbol = onTaskDispatched<SymbolDataSyncPayload>(
   },
   async (req) => {
     const { symbol, forceFullFetch, syncRunId, totalSymbols, marketDate } = req.data;
-    const result = await syncSymbolToSymbolData(symbol, forceFullFetch);
+    const result = await syncSymbolToSymbolData(symbol, forceFullFetch, {
+      runId: syncRunId, triggeredBy: 'symbolDataSyncSymbol',
+    });
     logger.info('symbol_data_sync_symbol_done', result);
 
     // If this sync has a tracking doc, increment counter and check for completion

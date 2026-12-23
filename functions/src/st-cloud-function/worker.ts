@@ -66,7 +66,7 @@ export const stProcessSymbol = onTaskDispatched<SymbolJobPayload>(
       //    Skipped on nightly runs — nightly sync already wrote fresh bars before
       //    the worker was enqueued.
       if (triggeredBy !== 'nightly') {
-        await syncSymbolToSymbolData(symbol, false);
+        await syncSymbolToSymbolData(symbol, false, { runId, triggeredBy });
       }
 
       // 3. Load cached bars

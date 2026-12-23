@@ -19,6 +19,32 @@ import { isValidPrice, type OhlcBar } from '../common/market-data-types';
 export const IMPLAUSIBLE_WICK_RATIO = 1.5;
 
 /**
+ * Pure wick-flag computation shared by normalizeBar and ingest paths that
+ * store raw PartnerBar-shaped data (symbol-fetch, #2057) where no OhlcBar
+ * is ever materialized. Callers pass field values pre-gated the same way
+ * normalizeBar does — invalid o/h/l substituted by the close — and this
+ * evaluates flag ratios on the *post-repair* bar (h floored at bodyMax, l
+ * ceilinged at bodyMin) so a structurally impossible bar reports its
+ * structural repair through the caller, not a flag. Flag-not-clip: entries
+ * are observability only, the values are never modified. (#1938, #2057)
+ */
+export function wickFlagEntries(d: string, o: number, h: number, l: number, c: number): string[] {
+  const out: string[] = [];
+  const bodyMax = Math.max(o, c);
+  const bodyMin = Math.min(o, c);
+  const up = Math.max(h, bodyMax) / bodyMax;
+  if (Number.isFinite(up) && up > IMPLAUSIBLE_WICK_RATIO) out.push(`${d}:h-flag@${up.toFixed(1)}x`);
+  const down = bodyMin / Math.min(l, bodyMin);
+  if (Number.isFinite(down) && down > IMPLAUSIBLE_WICK_RATIO) out.push(`${d}:l-flag@${down.toFixed(1)}x`);
+  return out;
+}
+
+/** Repair-sink entries ending in `-flag@` are magnitude flags (implausible
+ *  wick left intact); everything else is a structural repair. Shared so the
+ *  `*_bars_repaired` warn-logs don't each re-sniff the string format. */
+export const isFlagEntry = (e: string): boolean => e.includes('-flag@');
+
+/**
  * Convert a raw SA partner bar to our compact OhlcBar.
  * SA returns: { t: epochMs, o, h, l, c, v, d?: string, barStatus?: string }
  * We store: { d: YYYY-MM-DD, o, h, l, c, v, barStatus? }
@@ -70,10 +96,7 @@ export function normalizeBar(raw: any, repairs?: string[]): OhlcBar | null {
   const bodyMin = Math.min(bar.o, bar.c);
   if (bar.h < bodyMax) { bar.h = bodyMax; repairs?.push(`${d}:h`); }
   if (bar.l > bodyMin) { bar.l = bodyMin; repairs?.push(`${d}:l`); }
-  const up = bar.h / bodyMax;
-  if (up > IMPLAUSIBLE_WICK_RATIO) repairs?.push(`${d}:h-flag@${up.toFixed(1)}x`);
-  const down = bodyMin / bar.l;
-  if (down > IMPLAUSIBLE_WICK_RATIO) repairs?.push(`${d}:l-flag@${down.toFixed(1)}x`);
+  if (repairs) repairs.push(...wickFlagEntries(d, bar.o, bar.h, bar.l, bar.c));
 
   if (Number.isFinite(v) && v > 0) bar.v = v;
   if (raw?.barStatus != null && ['-1', '0', '1'].includes(String(raw.barStatus))) {

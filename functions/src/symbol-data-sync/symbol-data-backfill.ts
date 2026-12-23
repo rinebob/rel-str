@@ -11,7 +11,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase-admin-init';
 import { callPartnerTimeSeries } from '../partner-proxy';
 import type { OhlcBar } from '../common/market-data-types';
-import { normalizeBar, mergeBars } from './symbol-data-bar-helpers';
+import { normalizeBar, mergeBars, isFlagEntry } from './symbol-data-bar-helpers';
 import { writeWeeklyMonthlyBars } from './symbol-data-writer';
 import { getMarketDatePT } from '../common/pt-date-utils';
 import {
@@ -83,6 +83,27 @@ function daysSince(dateStr: string): number {
 // Backfill one symbol
 // ============================================================================
 
+/** Trigger context callers can pass so *_bars_repaired warn-logs attribute a
+ *  corruption burst to the run that served it (#2057). */
+export interface BackfillCtx {
+  runId?: string;
+  triggeredBy?: string;
+}
+
+/** Warn-log payload for symbol_data_backfill_bars_repaired — exported so the
+ *  attribution fields are unit-testable without a live Firestore. */
+export function barsRepairedPayload(symbol: string, repairs: string[], ctx?: BackfillCtx) {
+  const flagged = repairs.filter(isFlagEntry).length;
+  return {
+    symbol,
+    structural: repairs.length - flagged,
+    flagged,
+    entries: repairs.slice(0, 10),
+    runId: ctx?.runId,
+    triggeredBy: ctx?.triggeredBy ?? 'backfill',
+  };
+}
+
 /**
  * Sync one symbol into the symbol-data schema:
  *   - symbol-data/{SYMBOL}/daily/{YYYY}  — year-sharded OhlcBar[]
@@ -93,7 +114,7 @@ function daysSince(dateStr: string): number {
  * Pure data-sync: no side-effects on other collections.
  * Staleness and incremental logic mirrors the original syncSymbol behavior.
  */
-export async function syncSymbolToSymbolData(symbol: string, forceFullFetch: boolean): Promise<SyncResult> {
+export async function syncSymbolToSymbolData(symbol: string, forceFullFetch: boolean, ctx?: BackfillCtx): Promise<SyncResult> {
   try {
     const rootRef = db.collection(SYMBOL_DATA_COLLECTION).doc(symbol);
     const rootSnap = await rootRef.get();
@@ -132,10 +153,9 @@ export async function syncSymbolToSymbolData(symbol: string, forceFullFetch: boo
         });
       }
       if (repairs.length > 0) {
-        const flagged = repairs.filter((e) => e.includes('-flag@')).length;
         logger.warn('symbol_data_backfill_bars_repaired', {
-          symbol, interval, structural: repairs.length - flagged, flagged,
-          entries: repairs.slice(0, 10),
+          ...barsRepairedPayload(symbol, repairs, ctx),
+          interval,
         });
       }
       return (normalized.filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));

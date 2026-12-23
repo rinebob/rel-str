@@ -125,7 +125,7 @@ export function prodAddedSymbolDeps(firestoreDb: Firestore = db): AddedSymbolDep
     writeSymbol: (symbol, doc) =>
       firestoreDb.collection(ST_SYMBOLS_ROOT).doc(symbol)
         .set(doc, { merge: true }).then(() => undefined),
-    syncSymbol: (symbol, force) => syncSymbolToSymbolData(symbol, force),
+    syncSymbol: (symbol, force) => syncSymbolToSymbolData(symbol, force, { triggeredBy: 'symbol_added' }),
     addToNewList: (symbol) => addSymbolToDefaultList(symbol, firestoreDb),
     writeOverview: (symbol) => fetchAndWriteSymbolOverview(symbol).then(() => undefined),
     triggerRun: (symbol) => triggerSymbolAddedRun(symbol),

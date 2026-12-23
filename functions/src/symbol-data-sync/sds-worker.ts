@@ -12,7 +12,7 @@ import { logger } from 'firebase-functions';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase-admin-init';
 import { callPartnerTimeSeries } from '../partner-proxy';
-import { normalizeBar } from './symbol-data-bar-helpers';
+import { normalizeBar, isFlagEntry } from './symbol-data-bar-helpers';
 import type { OhlcBar } from '../common/market-data-types';
 import { processSymbolInterval, type SdsWorkerPayload, type SdsWorkerDeps, type SdsWorkerResult } from './sds-worker-core';
 import { checkSyncRunCompletion, checkIntradayRunCompletion, type RunContext } from './sds-completion';
@@ -41,6 +41,49 @@ interface SaTimeSeriesResponse {
   bars?: Array<{ d?: string; t?: number; o?: number; h?: number; l?: number; c?: number; ac?: number; v?: number; barStatus?: string }>;
 }
 
+/** fetchBars factory — extracted so tests can inject the SA fetcher and the
+ *  log sink. The repaired warn-log carries runId/sequenceRunId/sequence so a
+ *  corruption burst is attributable to the SA run that served it (#2057). */
+export function makeFetchBars(
+  payload: SdsWorkerPayload,
+  opts: {
+    fetcher?: typeof callPartnerTimeSeries;
+    log?: Pick<typeof logger, 'warn'>;
+  } = {},
+): SdsWorkerDeps['fetchBars'] {
+  const fetcher = opts.fetcher ?? callPartnerTimeSeries;
+  const log = opts.log ?? logger;
+  return async function fetchBars(symbol: string, interval: string): Promise<OhlcBar[]> {
+    const raw = await fetcher({
+      symbol,
+      interval: interval as 'DAILY' | 'WEEKLY' | 'MONTHLY',
+      adjusted: true,
+      limit: interval === 'DAILY' ? 14 : interval === 'WEEKLY' ? 10 : 6,
+    }).catch(() => null);
+    const rawBars = (raw as SaTimeSeriesResponse | null)?.bars ?? [];
+    const repairs: string[] = [];
+    const normalized = rawBars.map((b) => normalizeBar(b, repairs));
+    const kept = normalized.filter((b): b is OhlcBar => b !== null);
+    const dropped = normalized.length - kept.length;
+    if (dropped > 0) {
+      log.warn('sds_worker_bars_dropped', {
+        symbol, interval, dropped, total: rawBars.length,
+      });
+    }
+    if (repairs.length > 0) {
+      const flagged = repairs.filter(isFlagEntry).length;
+      log.warn('sds_worker_bars_repaired', {
+        symbol, interval, structural: repairs.length - flagged, flagged,
+        entries: repairs.slice(0, 10),
+        runId: payload.runId,
+        sequenceRunId: payload.sequenceRunId,
+        sequence: payload.sequence,
+      });
+    }
+    return kept;
+  };
+}
+
 export const symbolDataSyncWorker = onTaskDispatched<SdsWorkerPayload>(
   {
     retryConfig: { maxAttempts: 3, minBackoffSeconds: 5, maxBackoffSeconds: 60 },
@@ -53,31 +96,7 @@ export const symbolDataSyncWorker = onTaskDispatched<SdsWorkerPayload>(
     const payload = req.data;
     const deps: SdsWorkerDeps = {
       db,
-      async fetchBars(symbol: string, interval: string) {
-        const raw = await callPartnerTimeSeries({
-          symbol,
-          interval: interval as 'DAILY' | 'WEEKLY' | 'MONTHLY',
-          adjusted: true,
-          limit: interval === 'DAILY' ? 14 : interval === 'WEEKLY' ? 10 : 6,
-        }).catch(() => null);
-        const rawBars = (raw as SaTimeSeriesResponse | null)?.bars ?? [];
-        const repairs: string[] = [];
-        const normalized = rawBars.map((b) => normalizeBar(b, repairs));
-        const dropped = normalized.length - normalized.filter(Boolean).length;
-        if (dropped > 0) {
-          logger.warn('sds_worker_bars_dropped', {
-            symbol, interval, dropped, total: rawBars.length,
-          });
-        }
-        if (repairs.length > 0) {
-          const flagged = repairs.filter((e) => e.includes('-flag@')).length;
-          logger.warn('sds_worker_bars_repaired', {
-            symbol, interval, structural: repairs.length - flagged, flagged,
-            entries: repairs.slice(0, 10),
-          });
-        }
-        return normalized.filter((b): b is OhlcBar => b !== null);
-      },
+      fetchBars: makeFetchBars(payload),
     };
 
     let result: SdsWorkerResult | undefined;
