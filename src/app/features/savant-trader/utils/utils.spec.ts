@@ -515,4 +515,9 @@ describe('getNextPdrWindowPt', () => {
     const now = new Date('2026-12-18T22:00:00Z'); // Fri 14:00 PT
     expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-12-21T16:00:00Z'));
   });
+
+  it('honors PDT — the 1:15 PM PT tick resolves through the UTC-7 offset', () => {
+    const now = new Date('2026-07-20T19:30:00Z'); // Mon 12:30 PT (PDT)
+    expect(getNextPdrWindowPt(now)).toEqual(new Date('2026-07-20T20:15:00Z'));
+  });
 });

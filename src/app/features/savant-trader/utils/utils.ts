@@ -475,7 +475,7 @@ export function getPtDayOfWeek(dateStr: string): number {
 /** Find the next PT PDR window (8/10/12 AM, 1:15 PM) that is at least 1 minute in the future. */
 export function getNextPdrWindowPt(now = new Date()): Date | undefined {
   const dateFmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles' });
-  const windows = [[8, 0], [10, 0], [12, 0], [13, 15]];
+  const windows = [[8, 0], [10, 0], [12, 0], [13, 15]] as const;
   for (let i = 0; i < 7; i++) {
     const d = new Date(now);
     d.setUTCDate(d.getUTCDate() + i);
