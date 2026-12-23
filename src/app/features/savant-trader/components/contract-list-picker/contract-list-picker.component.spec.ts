@@ -350,6 +350,55 @@ describe('ContractListPickerComponent', () => {
     expect(store.selection().has('2026-06-10#pos-a')).toBe(true);
   });
 
+  it('a meta-less minted doc renders timeline ticks on the row-derived window — chunks-tab parity (#2047)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'pos-a' }),
+          mintedPick('2026-06-10', 'BBB', { positionId: 'pos-b' }),
+          mintedPick('2026-06-12', 'CCC', { positionId: 'pos-c' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+    fixture.componentInstance.activeTab.set('chunks');
+    fixture.detectChanges();
+
+    // One tick per position row — dup dates get two ticks at the same pct.
+    expect(el(fixture).querySelectorAll('.timeline-tick')).toHaveLength(3);
+    expect(el(fixture).querySelector('.timeline-chunk')).not.toBeNull();
+
+    // Same-date ticks fan out horizontally so both are visible/clickable
+    // (#2047 QA — they stacked on one pixel).
+    const ticks = Array.from(el(fixture).querySelectorAll<HTMLElement>('.timeline-tick'));
+    const transforms = ticks.map((t) => t.style.transform);
+    expect(transforms.filter(Boolean)).toHaveLength(2);
+    expect(new Set(transforms).size).toBe(3); // two jittered + one centered
+  });
+
+  it('a meta-less minted doc shows the row-derived window in provenance — no fabricated picks/misses/grid (#2047)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-12', 'BBB', { positionId: 'pos-b' }),
+          mintedPick('2026-06-10', 'AAA', { positionId: 'pos-a' }), // unsorted — min/max derived, not assumed
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const prov = el(fixture).querySelector<HTMLElement>('.provenance')!.textContent!;
+    expect(prov).toContain('2026-06-10 → 2026-06-12');
+    expect(prov).not.toContain('picks');
+    expect(prov).not.toContain('grid v');
+  });
+
   it('renders the provenance line from the active doc', async () => {
     await setup();
     const fixture = await render();

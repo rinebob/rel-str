@@ -41,6 +41,10 @@ import {
 type PickerTab = 'rows' | 'chunks' | 'lines';
 
 interface TimelineTick {
+  /** contractRowKey of the backing row — minted docs legitimately
+   *  carry same-openDate positions, so `date` alone is not a unique
+   *  track key (#2047 review). */
+  key: string;
   date: string;
   pct: number;
   inChunk: boolean;
@@ -52,6 +56,9 @@ interface TimelineTick {
    *  target state, not this day's (#1420 chunk-granular model). */
   chunkSelected: boolean;
   chunkIdx: number;
+  /** Horizontal jitter (px) for same-date ticks — without it co-located
+   *  positions stack on one pixel and read as a single tick (#2047 QA). */
+  dx: number;
 }
 
 /** Dialog-data contract — the page injects the emit callback Send
@@ -113,15 +120,33 @@ export class ContractListPickerComponent {
 
   readonly chunkSizeOptions = CHUNK_SIZE_OPTIONS;
 
+  /** Doc window for timeline + provenance — `pickDocMeta`'s
+   *  [firstDate, lastDate] (the grid's honest coverage) when present,
+   *  else row-derived min/max entryDate (#1963 — minted
+   *  strategy-instance docs carry no meta; an honest row window, no
+   *  fabricated gridVersion). */
+  readonly docWindow = computed(() => {
+    const meta = this.store.activeList()?.pickDocMeta;
+    if (meta) return { lo: meta.firstDate, hi: meta.lastDate };
+    const rows = this.store.pickRows();
+    if (!rows.length) return null;
+    let lo = rows[0].entryDate, hi = rows[0].entryDate;
+    for (const r of rows) {
+      if (r.entryDate < lo) lo = r.entryDate;
+      if (r.entryDate > hi) hi = r.entryDate;
+    }
+    return { lo, hi };
+  });
+
   /** Timeline over the doc window: one tick per pick day, positioned by
    *  calendar distance between first/last. Ticks derive from `chunks()`
    *  so each tick's chunk binding IS the store's partition — no
-   *  restated `floor(i / chunkSize)` rule to drift. `pickDocMeta` is
-   *  required by doc validation, so no silent row-derived fallback. */
+   *  restated `floor(i / chunkSize)` rule to drift. The window is
+   *  `docWindow` — minted docs get the row-derived span. */
   readonly timeline = computed(() => {
-    const meta = this.store.activeList()?.pickDocMeta;
-    if (!meta || this.store.pickRows().length === 0) return null;
-    const { firstDate: lo, lastDate: hi } = meta;
+    const w = this.docWindow();
+    if (!w || this.store.pickRows().length === 0) return null;
+    const { lo, hi } = w;
     const span = Math.max(1, daysBetween(lo, hi));
     const pct = (d: string) =>
       Math.min(100, Math.max(0, (daysBetween(lo, d) / span) * 100));
@@ -137,24 +162,34 @@ export class ContractListPickerComponent {
       const width = Math.max(0.5, pct(cur[cur.length - 1].entryDate) - rawLeft);
       chunkSpan = { left: Math.min(rawLeft, 100 - width), width };
     }
-    return {
-      lo,
-      hi,
-      ticks: this.store.chunks().flatMap((chunk, chunkIdx) => {
-        const allSelected = chunk.every((r) => sel.has(contractRowKey(r)));
-        return chunk.map(
-          (r): TimelineTick => ({
-            date: r.entryDate,
-            pct: pct(r.entryDate),
-            inChunk: chunkIdx === curIdx,
-            selected: sel.has(contractRowKey(r)),
-            chunkSelected: allSelected,
-            chunkIdx,
-          }),
-        );
-      }),
-      chunkSpan,
-    };
+    const ticks = this.store.chunks().flatMap((chunk, chunkIdx) => {
+      const allSelected = chunk.every((r) => sel.has(contractRowKey(r)));
+      return chunk.map(
+        (r): TimelineTick => ({
+          key: contractRowKey(r),
+          date: r.entryDate,
+          pct: pct(r.entryDate),
+          inChunk: chunkIdx === curIdx,
+          selected: sel.has(contractRowKey(r)),
+          chunkSelected: allSelected,
+          chunkIdx,
+          dx: 0,
+        }),
+      );
+    });
+    // Same-date ticks share one x — fan them horizontally so each stays
+    // visible and individually clickable (#2047 QA: they stacked as one).
+    const byDate = new Map<string, TimelineTick[]>();
+    for (const t of ticks) {
+      const g = byDate.get(t.date) ?? [];
+      g.push(t);
+      byDate.set(t.date, g);
+    }
+    for (const group of byDate.values()) {
+      if (group.length < 2) continue;
+      group.forEach((t, i) => (t.dx = (i - (group.length - 1) / 2) * 6));
+    }
+    return { lo, hi, ticks, chunkSpan };
   });
 
   // One-shot toolbar params — control values, not feature state (the

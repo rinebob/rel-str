@@ -6,11 +6,13 @@
     <div class="state error-state">{{ store.error() }}</div>
   } @else if (store.activeList(); as list) {
     <p class="provenance">
-      {{ list.templateId }} · {{ list.symbol }} · {{ list.generatedAtIso | date: 'yyyy-MM-dd':'UTC' }}
-      @if (list.pickDocMeta) {
-        · {{ list.pickDocMeta.pickCount }} picks · {{ list.pickDocMeta.missCount }} misses
-        · {{ list.pickDocMeta.firstDate }} → {{ list.pickDocMeta.lastDate }}
-        · grid v{{ list.pickDocMeta.gridVersion }}
+      strategy {{ list.templateId }} · symbol {{ list.symbol }} · generated {{ list.generatedAtIso | date: 'yyyy-MM-dd':'UTC' }}
+      @if (list.pickDocMeta; as meta) {
+        · {{ meta.pickCount }} picks · {{ meta.missCount }} misses
+        · window {{ meta.firstDate }} → {{ meta.lastDate }}
+        · grid v{{ meta.gridVersion }}
+      } @else if (docWindow(); as w) {
+        · positions {{ w.lo }} → {{ w.hi }}
       }
     </p>
     <p class="readout">
@@ -235,9 +237,10 @@
               @if (tl.chunkSpan; as span) {
                 <div class="timeline-chunk" [style.left.%]="span.left" [style.width.%]="span.width"></div>
               }
-              @for (t of tl.ticks; track t.date) {
+              @for (t of tl.ticks; track t.key) {
                 <button type="button" class="timeline-tick" [class.in-chunk]="t.inChunk"
                   [class.selected]="t.selected" [style.left.%]="t.pct"
+                  [style.transform]="t.dx ? 'translateX(' + t.dx + 'px)' : null"
                   [title]="t.date + ' — chunk ' + (t.chunkIdx + 1) + (t.selected ? ' — selected' : '')"
                   [attr.aria-label]="(t.chunkSelected ? 'Deselect' : 'Select') + ' chunk ' + (t.chunkIdx + 1) + ' (' + t.date + ')'"
                   [attr.aria-pressed]="t.chunkSelected"
