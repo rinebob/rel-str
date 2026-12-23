@@ -17,6 +17,9 @@
 - [Data Pipeline Maintenance] 1937-2067_BE-CHORE-DATA-PIPELINE: `StRunIdDoc.startedAt` comment now lists all four PDR ticks (8AM/10AM/12PM/1:15PM) — review in-gate fix
 - [Data Pipeline Maintenance] 1937-2067_DOCS-DATA-PIPELINE: Task #2067 docs — MONITORING.md four-tick PRE list + `2026-12-21-MON-LIVE-1315` runId example; DISCUSSION-pdr-driven-pipeline tick-table row + clockPt list + SA cron annotation; CODE-REVIEW (PASS — 3 axes; in-gate: cron table self-contradiction, PDT spec leg, signals.ts comment, `as const`, example date), UAT (Complete, QA #2070 — S1/S2/S5 automated green; S3 12:00–13:14 PT live check + S4 post-SA-deploy `-LIVE-1315` observation deferred) + changelog
 
+- [Data Pipeline Maintenance] 1937-2057_BE-IMPL-DATA-PIPELINE: run attribution on `*_bars_repaired` warn-logs — `sds_worker_bars_repaired` gains runId/sequenceRunId/sequence via extracted `makeFetchBars` seam; `BackfillCtx` threads {runId,triggeredBy} into `symbol_data_bars_repaired`/`st_worker`/`symbol_added` callers; `wickFlagEntries` extracted from `normalizeBar` (shared ratio + isFinite guards) + `isFlagEntry` single-sources the -flag@ classifier; m7 gap closed — `symbol_fetch_bars_repaired` on rs-cache ingest (:h/:l structural entries + wick flags, c-preferred basis, {structural,flagged,entries,runId} parity)
+- [Data Pipeline Maintenance] 1937-2057_BE-CHORE-DATA-PIPELINE: verify `data-pipeline-2057-corruption-attribution.ts` — 4 offline injected-seam legs (flag-math equivalence, sds_worker run attribution, symbol_fetch wick+structural detection, backfill ctx passthrough); registered run-all + README + companion guide w/ post-deploy log-read check
+- [Data Pipeline Maintenance] 1937-2057_DOCS-DATA-PIPELINE: Task #2057 docs — CODE-REVIEW (PASS, 2 passes; in-gate: structural-silence on fetch path, ac-vs-c basis, runId; pipeline consolidation → #2071), UAT (Complete, QA #2069 — S1–S4 automated green, S5/S6 deferred natural-run) + changelog
 ## [2026-12-19]
 
 ### Added
