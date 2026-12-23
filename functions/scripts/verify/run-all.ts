@@ -108,6 +108,7 @@ const scripts = [
   'data-pipeline-1941-weekly-dedup.ts',
   'data-pipeline-1965-rs-cache-placeholders.ts',
   'data-pipeline-1998-overview-freshness.ts',
+  'data-pipeline-2057-corruption-attribution.ts',
   'paper-trading-1950-options-gate.ts',
   'paper-trading-1825-2d-ingest-whitelist.ts',
   'indicator-lib-2015-ibs-algo-version.ts',
