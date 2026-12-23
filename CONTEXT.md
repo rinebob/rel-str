@@ -668,3 +668,9 @@ _Avoid_: exitDate (day-grain resolution, not intraday evidence), terminalMark (t
 
 The two-phase execution pattern for a two-leg spread order ticket: fire the long (debit) leg first, then the short (credit) leg only after the long fills — never submit the short uncovered. Persisted on the spread ticket as `legIn` (`st-order-tickets`), with `phase` running `pending` → `longSubmitted` → `longFilled` → `shortSubmitted` → `filled`; `failed` = the long never landed (terminal, short never fires) and `incomplete` = the long filled but the short never landed (manual-unwind flag, never auto-resolved). Per-leg `orderId` is the resume-on-reopen anchor — an in-flight leg can be re-polled after a session restart without server machinery.
 _Avoid_: multi-leg order (implies one atomic broker order — this is deliberately sequential), spread order submission (the leg-in is the execution lifecycle, not the ticket's order terms)
+
+## Pre-window W/M bars
+
+Weekly/monthly `symbol-data` bars dated BEFORE the sync lookback windows (monthly ~8y, weekly ~7y, daily ~7y). SA only re-serves the window, and the writer is union-merge — so bars older than the window are never re-pulled and survive whatever basis they were first ingested on. They are also invisible to the daily-basis audit (no daily coverage to compare against). Healing requires an explicit deep SA pull (the partner serves full history on request; the window is our constant, not their limit). #1955.
+
+_Avoid_: assuming re-pulls fix old bars — they silently don't reach them
