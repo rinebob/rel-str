@@ -24,7 +24,7 @@ import { TradingConfigService } from '../services/trading-config.service';
 import { UiStateService } from '../../../core/services/ui-state.service';
 import { ScrollTargetService } from '../services/scroll-target.service';
 import { GalleryTicketDialogComponent } from '../components/gallery-ticket-dialog/gallery-ticket-dialog.component';
-import { SignalDirection, SignalTimeframe } from '../common/constants';
+import { SignalDirection, SignalTimeframe, DERIVED_ANY, type DerivedListFilter } from '../common/constants';
 import { OrderTicketStatus, OrderSource, InstrumentType } from '../services/order-ticket.types';
 import type { StSignalItem } from '../services/types';
 
@@ -206,6 +206,15 @@ describe('SignalReviewFacade', () => {
 
     symbolListStoreMock = {
       symbolListsLoading: signal(false),
+      derivedFilterOptionGroups: signal([
+        {
+          label: 'Zone window (W)',
+          options: [
+            { value: 'zw:w-long', label: 'Long window open' },
+            { value: 'zw:w-short', label: 'Short window open' },
+          ],
+        },
+      ]),
     };
 
     signalServiceMock = {
@@ -221,6 +230,9 @@ describe('SignalReviewFacade', () => {
       latestCompletedRun: signal(null),
       symbolsLoading: signal(false),
       groups: signal<any[]>([]),
+      flatFilteredSymbols: signal<string[]>([]),
+      activeDerivedFilter: signal<DerivedListFilter>(DERIVED_ANY),
+      setActiveDerivedFilter: jest.fn(),
       setActiveRun: jest.fn(),
       loadSymbolsWithSignals: jest.fn(),
     };
@@ -534,6 +546,38 @@ describe('SignalReviewFacade', () => {
 
     it('returns 0 when no groups are visible', () => {
       expect(facade.filteredSignalCount()).toBe(0);
+    });
+  });
+
+  describe('derived filter (#1989)', () => {
+    it('setActiveDerivedFilter forwards the pick to the group store', () => {
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(groupStoreMock.setActiveDerivedFilter).toHaveBeenCalledWith('zw:w-long');
+    });
+
+    it('setActiveDerivedFilter forwards the neutral pick verbatim', () => {
+      facade.setActiveDerivedFilter(DERIVED_ANY);
+      expect(groupStoreMock.setActiveDerivedFilter).toHaveBeenCalledWith(DERIVED_ANY);
+    });
+
+    it('activeDerivedFilter reflects the store pick', () => {
+      expect(facade.activeDerivedFilter()).toBe(DERIVED_ANY);
+      groupStoreMock.activeDerivedFilter.set('zw:w-short');
+      expect(facade.activeDerivedFilter()).toBe('zw:w-short');
+    });
+
+    it('derivedFilterOptionGroups exposes the store groupings for the second dropdown', () => {
+      const groups = facade.derivedFilterOptionGroups();
+      expect(groups).toHaveLength(1);
+      expect(groups[0].label).toBe('Zone window (W)');
+      expect(groups[0].options.map((o: { value: string }) => o.value)).toEqual(['zw:w-long', 'zw:w-short']);
+    });
+
+    it('flatSymbols reads the derived-narrowed queue off the group store', () => {
+      groupStoreMock.flatFilteredSymbols.set(['AAA', 'BBB']);
+      expect(facade.flatSymbols()).toEqual(['AAA', 'BBB']);
+      groupStoreMock.flatFilteredSymbols.set(['AAA']);
+      expect(facade.flatSymbols()).toEqual(['AAA']);
     });
   });
 });

@@ -48,6 +48,7 @@ import {
   NO_MEMBERSHIP,
   SignalTimeframe,
   SignalDirection,
+  type DerivedListFilter,
 } from '../common/constants';
 import type { StRun } from '../services/types';
 import { formatTradingViewWatchlist } from '../utils/utils';
@@ -90,6 +91,10 @@ export class SignalReviewFacade {
   readonly showAllSymbols = computed(() => this.groupStore.showAllSymbols());
   readonly activeListFilter = computed(() => this.symbolListStore.activeListFilter());
   readonly filterOptionGroups = computed(() => this.symbolListStore.filterOptionGroups());
+  /** Derived-filter pick + its dropdown groups (#1989) — narrows the
+   *  review queue to `list ∩ derived` via the group store's seam. */
+  readonly activeDerivedFilter = computed(() => this.groupStore.activeDerivedFilter());
+  readonly derivedFilterOptionGroups = computed(() => this.symbolListStore.derivedFilterOptionGroups());
   readonly symbolLists = computed(() => this.symbolListStore.symbolLists());
   readonly listCatalog = computed(() => this.symbolListStore.catalog());
 
@@ -261,6 +266,10 @@ export class SignalReviewFacade {
 
   setActiveListFilter(filter: SymbolListFilter): void {
     this.symbolListStore.setActiveListFilter(filter);
+  }
+
+  setActiveDerivedFilter(filter: DerivedListFilter): void {
+    this.groupStore.setActiveDerivedFilter(filter);
   }
 
   setTimeframeFilter(timeframe: SignalTimeframe): void {

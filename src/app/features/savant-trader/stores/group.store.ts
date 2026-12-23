@@ -9,6 +9,7 @@
  * - Group symbols by the selected dimension (sector, industry, marketCapTier)
  * - Track selected symbol for the detail panel
  * - Track quick-chart symbol and show-all mode
+ * - Narrow the rendered set by list ∩ derived filter (#1989)
  */
 import { inject, effect, computed, DestroyRef } from '@angular/core';
 import {
@@ -36,9 +37,11 @@ import { TriageStore } from './triage.store';
 import { SymbolListStore } from './symbol-list.store';
 import { SymbolHistoryStore } from './symbol-history.store';
 import {
+  DERIVED_ANY,
   GroupDimension,
   SignalTimeframe,
   SignalDirection,
+  type DerivedListFilter,
 } from '../common/constants';
 import {
   buildFilteredCandidates,
@@ -102,6 +105,12 @@ export interface GroupState {
   allSymbols: StSymbolProfile[];
   /** Loading state for the all-symbols query. */
   allSymbolsLoading: boolean;
+  /** Active derived-filter pick — narrows the list selection to
+   *  `list ∩ derived` (zw:* membership keys today; #1989). DERIVED_ANY =
+   *  no narrowing. Session-scoped; no persistence. zw:* keys are
+   *  compile-time constants, so unlike `activeListFilter` the pick can't
+   *  go stale against a catalog emission — no reset guard needed. */
+  activeDerivedFilter: DerivedListFilter;
 }
 
 const initialState: GroupState = {
@@ -116,6 +125,7 @@ const initialState: GroupState = {
   showAllSymbols: false,
   allSymbols: [],
   allSymbolsLoading: false,
+  activeDerivedFilter: DERIVED_ANY,
 };
 
 // ---------------------------------------------------------------------------
@@ -238,6 +248,25 @@ export const GroupStore = signalStore(
     setQuickChartSymbol(symbol: string | null): void {
       patchState(state, { quickChartSymbol: symbol });
     },
+
+    /** Set the active derived filter — DERIVED_ANY clears the intersect. */
+    setActiveDerivedFilter(filter: DerivedListFilter): void {
+      patchState(state, { activeDerivedFilter: filter });
+    },
+  })),
+
+  withComputed((state, symbolListStore = inject(SymbolListStore)) => ({
+    /** Resolved membership set for the active derived pick (#1989) —
+     *  intersect-narrows the candidate pool in `groups`/`filteredProfiles`.
+     *  DERIVED_ANY → `undefined` (no narrowing); any other key resolves
+     *  through `symbolLists` (zw:* entries derive from st-symbols profile
+     *  fields, membership uppercase) — a key absent from the record
+     *  narrows to empty rather than silently passing the pool through. */
+    derivedSymbols: computed((): ReadonlySet<string> | undefined => {
+      const key = state.activeDerivedFilter();
+      if (key === DERIVED_ANY) return undefined;
+      return new Set(symbolListStore.symbolLists()[key] ?? []);
+    }),
   })),
 
   withComputed((state, triageStore = inject(TriageStore), symbolListStore = inject(SymbolListStore), historyStore = inject(SymbolHistoryStore), uiStore = inject(SignalReviewUiStore)) => ({
@@ -255,6 +284,7 @@ export const GroupStore = signalStore(
         symbolLists: symbolListStore.symbolLists(),
         exclusiveListKeys: symbolListStore.exclusiveListKeys(),
         optionsEnabledSymbols: new Set(symbolListStore.optionsEnabledSymbols()),
+        derivedSymbols: state.derivedSymbols(),
         activeListFilter: symbolListStore.activeListFilter(),
         reviewFlagSymbols: new Set(
           Object.entries(triageStore.reviewFlags())
@@ -283,6 +313,7 @@ export const GroupStore = signalStore(
         symbolLists: symbolListStore.symbolLists(),
         exclusiveListKeys: symbolListStore.exclusiveListKeys(),
         optionsEnabledSymbols: new Set(symbolListStore.optionsEnabledSymbols()),
+        derivedSymbols: state.derivedSymbols(),
         activeListFilter: symbolListStore.activeListFilter(),
       });
       return candidates.filter((p) => profileMatchesSignalFilter(p, uiStore.signalFilter()));

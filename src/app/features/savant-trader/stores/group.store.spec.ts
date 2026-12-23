@@ -11,7 +11,8 @@ import { SymbolListStore } from './symbol-list.store';
 import { SymbolHistoryStore } from './symbol-history.store';
 import { SignalReviewUiStore } from './signal-review-ui.store';
 import { SignalService } from '../services/signal.service';
-import { isCompletedRun, type StRun } from '../services/types';
+import { isCompletedRun, type StRun, type StSymbolProfile } from '../services/types';
+import { DERIVED_ANY, NO_MEMBERSHIP, OPTIONS_ENABLED, type SymbolListFilter } from '../common/constants';
 
 // =============================================================================
 // Fixtures
@@ -31,9 +32,17 @@ function makeRun(overrides: Partial<StRun> = {}): StRun {
 describe('GroupStore', () => {
   let store: InstanceType<typeof GroupStore>;
   let runs: ReturnType<typeof signal<StRun[]>>;
+  let symbolLists: ReturnType<typeof signal<Record<string, string[]>>>;
+  let activeListFilter: ReturnType<typeof signal<SymbolListFilter>>;
+  let exclusiveListKeys: ReturnType<typeof signal<string[]>>;
+  let optionsEnabledSymbols: ReturnType<typeof signal<string[]>>;
 
   beforeEach(() => {
     runs = signal<StRun[]>([]);
+    symbolLists = signal<Record<string, string[]>>({});
+    activeListFilter = signal<SymbolListFilter>('ALL');
+    exclusiveListKeys = signal<string[]>([]);
+    optionsEnabledSymbols = signal<string[]>([]);
     const latestCompletedRun = computed(() => runs().find(isCompletedRun) ?? null);
 
     TestBed.configureTestingModule({
@@ -58,8 +67,10 @@ describe('GroupStore', () => {
         {
           provide: SymbolListStore,
           useValue: {
-            symbolLists: signal({}),
-            activeListFilter: signal('ALL'),
+            symbolLists,
+            activeListFilter,
+            exclusiveListKeys,
+            optionsEnabledSymbols,
             loadSymbolLists: jest.fn(),
           },
         },
@@ -246,6 +257,119 @@ describe('GroupStore', () => {
       expect(store.symbolsLoading()).toBe(false);
       expect(store.symbolsError()).toBe('boom');
       expect(snackBar.open).toHaveBeenCalled();
+    });
+  });
+
+  // ===========================================================================
+  // activeDerivedFilter — the resolved zw:* membership set narrows
+  // candidates/groups to list ∩ derived (#1989). DERIVED_ANY → no
+  // narrowing; a key with empty membership → empty surface, no fallback.
+  // ===========================================================================
+
+  describe('activeDerivedFilter intersect (#1989)', () => {
+    // AAA/BBB: in PRIMARY and in the long window. CCC: in PRIMARY, not in
+    // the window. ZZZ: in the window, not in PRIMARY.
+    const prof = (symbol: string): StSymbolProfile =>
+      ({ symbol, industry: 'Tech', marketCap: 100, enabled: true } as StSymbolProfile);
+
+    const visibleSymbols = () =>
+      store.groups().flatMap((g) => g.rows.map((r) => r.profile.symbol)).sort();
+
+    beforeEach(() => {
+      // signalSymbols only populate via the real W+D load path.
+      const signalService = TestBed.inject(SignalService) as unknown as { getSymbolsWithSignals: jest.Mock };
+      signalService.getSymbolsWithSignals.mockReturnValue(
+        of([prof('AAA'), prof('BBB'), prof('CCC'), prof('ZZZ')]),
+      );
+      store.setActiveRun('run-1', '2026-08-25');
+
+      exclusiveListKeys.set(['PRIMARY', 'SECONDARY']);
+      symbolLists.set({
+        PRIMARY: ['AAA', 'BBB', 'CCC'],
+        'zw:w-long': ['AAA', 'BBB', 'ZZZ'],
+        'zw:w-short': [],
+      });
+      activeListFilter.set('PRIMARY');
+    });
+
+    it('defaults to DERIVED_ANY — the list pick alone decides the queue', () => {
+      expect(store.activeDerivedFilter()).toBe(DERIVED_ANY);
+      expect(store.derivedSymbols()).toBeUndefined();
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB', 'CCC']);
+      expect(store.filteredProfiles().map((p) => p.symbol).sort()).toEqual(['AAA', 'BBB', 'CCC']);
+    });
+
+    it('a derived pick narrows groups and candidates to list ∩ derived', () => {
+      store.setActiveDerivedFilter('zw:w-long');
+
+      expect(store.derivedSymbols()).toEqual(new Set(['AAA', 'BBB', 'ZZZ']));
+      // CCC drops (in list, not in window); ZZZ stays out (in window, not in list).
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB']);
+      expect(store.filteredProfiles().map((p) => p.symbol).sort()).toEqual(['AAA', 'BBB']);
+      // The nav queue follows the narrowed groups.
+      expect(store.flatFilteredSymbols().sort()).toEqual(['AAA', 'BBB']);
+    });
+
+    it('an empty derived membership empties the surface — no fallback', () => {
+      store.setActiveDerivedFilter('zw:w-short');
+
+      expect(store.groups()).toEqual([]);
+      expect(store.filteredProfiles()).toEqual([]);
+    });
+
+    it('the neutral pick restores the full list pool', () => {
+      store.setActiveDerivedFilter('zw:w-long');
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB']);
+
+      store.setActiveDerivedFilter(DERIVED_ANY);
+      expect(store.derivedSymbols()).toBeUndefined();
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB', 'CCC']);
+    });
+
+    it('untriaged ∩ derived under NO_MEMBERSHIP', () => {
+      activeListFilter.set(NO_MEMBERSHIP);
+      store.setActiveDerivedFilter('zw:w-long');
+
+      // AAA/BBB are triaged (PRIMARY is exclusive); CCC is untriaged but
+      // not in the window; ZZZ is untriaged AND in-window.
+      expect(visibleSymbols()).toEqual(['ZZZ']);
+    });
+
+    it('tracked ∩ derived when list = ALL — the intersect narrows even the ALL sentinel', () => {
+      activeListFilter.set('ALL');
+      store.setActiveDerivedFilter('zw:w-long');
+
+      // CCC drops (not in window); ZZZ joins (in window, ALL pool).
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB', 'ZZZ']);
+    });
+
+    it('options-enabled ∩ derived — the pseudo-filter branch intersects too', () => {
+      activeListFilter.set(OPTIONS_ENABLED);
+      optionsEnabledSymbols.set(['AAA', 'CCC', 'ZZZ']);
+      store.setActiveDerivedFilter('zw:w-long');
+
+      // BBB drops (not options-enabled); CCC drops (not in window).
+      expect(visibleSymbols()).toEqual(['AAA', 'ZZZ']);
+    });
+
+    it('show-all candidates narrow by the derived pick too', () => {
+      // NNN is a non-signal symbol in the window; OOO is not.
+      const signalService = TestBed.inject(SignalService) as unknown as { getAllSymbols: jest.Mock };
+      signalService.getAllSymbols.mockReturnValue(of([prof('NNN'), prof('OOO')]));
+      symbolLists.update((m) => ({
+        ...m,
+        'zw:w-long': ['AAA', 'BBB', 'ZZZ', 'NNN'],
+      }));
+      store.toggleShowAllSymbols();
+      activeListFilter.set('ALL');
+      store.setActiveDerivedFilter('zw:w-long');
+
+      expect(visibleSymbols()).toEqual(['AAA', 'BBB', 'NNN', 'ZZZ']);
+    });
+
+    it('a derived key absent from symbolLists narrows to empty, not pass-through', () => {
+      store.setActiveDerivedFilter('zw:unknown-key');
+      expect(store.groups()).toEqual([]);
     });
   });
 });
