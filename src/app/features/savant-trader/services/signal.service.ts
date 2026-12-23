@@ -199,6 +199,30 @@ export class SignalService {
   }
 
   /**
+   * Symbols that fired any st-signal with barDate in [start, end] —
+   * the gallery lookback's candidate-set read (#2006): one range query
+   * over st-signals, distinct symbols back (sorted). The caller joins the
+   * set against st-symbols for profiles; per-symbol payload is the card's
+   * own indicator dotMarkers, not this collection's docs.
+   */
+  getSignalSymbolsInRange(start: string, end: string): Observable<string[]> {
+    const ref = collection(this.firestore, ST_SIGNALS_ROOT);
+    const q = query(ref, where('barDate', '>=', start), where('barDate', '<=', end));
+    return from(runInInjectionContext(this.injector, () => getDocs(q))).pipe(
+      map((snapshot) => {
+        const symbols = new Set<string>();
+        for (const docSnap of snapshot.docs) {
+          const symbol = docSnap.data()['symbol'];
+          if (typeof symbol === 'string' && symbol.length) {
+            symbols.add(symbol.toUpperCase());
+          }
+        }
+        return [...symbols].sort();
+      }),
+    );
+  }
+
+  /**
    * Per-symbol signal history from canonical st-signals (#1019 — supersedes
    * the nightly-only signal-history subcollection; INTERIM occurrences are
    * now included with their real status). Returns all signals sorted by

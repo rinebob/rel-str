@@ -19,6 +19,7 @@ describe('GalleryUiStore', () => {
     expect(store.listFilter()).toBe('PRIMARY');
     expect(store.groupDimension()).toBe(GroupDimension.NONE);
     expect(store.chartTimeframe()).toBe(SignalTimeframe.DAILY);
+    expect(store.lookbackDays()).toBe(1); // #2006 — current day is the working view; lookback is retrospection (#2054 UAT)
     expect(store.expandedGroups()).toEqual({});
   });
 
@@ -96,5 +97,25 @@ describe('GalleryUiStore', () => {
     store.setChartTimeframe(SignalTimeframe.WEEKLY);
     store.resetForPage();
     expect(store.chartTimeframe()).toBe(SignalTimeframe.DAILY);
+  });
+
+  // #2006 — lookback window pick (session-scoped, a day count not an enum)
+
+  it('setLookbackDays stores the picked day count', () => {
+    store.setLookbackDays(1);
+    expect(store.lookbackDays()).toBe(1);
+    store.setLookbackDays(3);
+    expect(store.lookbackDays()).toBe(3);
+  });
+
+  it('lookbackDays is a plain count — values beyond the initial 1–5 picker range are legal', () => {
+    store.setLookbackDays(10);
+    expect(store.lookbackDays()).toBe(10);
+  });
+
+  it('resetForPage restores the lookback default', () => {
+    store.setLookbackDays(3);
+    store.resetForPage();
+    expect(store.lookbackDays()).toBe(1);
   });
 });

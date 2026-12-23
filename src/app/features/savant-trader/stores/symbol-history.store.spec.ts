@@ -112,4 +112,20 @@ describe('SymbolHistoryStore — run-scoped close-price enrichment', () => {
     expect(signalService.getSymbolSignalsForRun).toHaveBeenCalledTimes(2);
     expect(store.signalHistoryCache()['AAPL::run-1']).toHaveLength(1);
   });
+
+  it('clearCache drops cached + loading entries so the next load refetches (#2006 QA)', async () => {
+    setup([makeSignal()]);
+
+    store.loadSignalHistoryForRun('AAPL', 'run-1');
+    await flush();
+    expect(store.signalHistoryCache()['AAPL::run-1']).toHaveLength(1);
+
+    store.clearCache();
+    expect(store.signalHistoryCache()).toEqual({});
+    expect(store.signalHistoryLoading()).toEqual({});
+
+    store.loadSignalHistoryForRun('AAPL', 'run-1');
+    await flush();
+    expect(signalService.getSymbolSignalsForRun).toHaveBeenCalledTimes(2);
+  });
 });

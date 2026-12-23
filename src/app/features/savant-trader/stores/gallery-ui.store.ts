@@ -35,6 +35,12 @@ export interface GalleryUiState {
   chartTimeframeSeq: number;
   /** Per-group expansion state; absent key = collapsed (default closed). */
   expandedGroups: Partial<Record<string, boolean>>;
+  /** Trading-day lookback for card enumeration (#2006) — a plain day
+   *  count, not a fixed enum: the picker offers 1–5 but larger values
+   *  are legal for future picker options. Default 1 — the current day is
+   *  the working view; multi-day is a cleanup/retrospection aid (#2054
+   *  UAT). */
+  lookbackDays: number;
 }
 
 const initialState: GalleryUiState = {
@@ -45,6 +51,7 @@ const initialState: GalleryUiState = {
   chartTimeframe: DEFAULT_CARD_CHART_TIMEFRAME,
   chartTimeframeSeq: 0,
   expandedGroups: {},
+  lookbackDays: 1,
 };
 
 export const GalleryUiStore = signalStore(
@@ -77,6 +84,12 @@ export const GalleryUiStore = signalStore(
       const next = { ...state.expandedGroups() };
       for (const key of keys) next[key] = expanded;
       patchState(state, { expandedGroups: next });
+    },
+    /** Lookback window pick (#2006) — the facade re-derives the trading-day
+     *  window off this count; no reload needed (indicator payloads already
+     *  carry every dot). */
+    setLookbackDays(days: number): void {
+      patchState(state, { lookbackDays: days });
     },
     /** Re-apply page-entry defaults (called on every gallery enter). */
     resetForPage(): void {

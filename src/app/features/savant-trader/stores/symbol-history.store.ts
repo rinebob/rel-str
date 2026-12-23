@@ -129,7 +129,10 @@ export const SymbolHistoryStore = signalStore(
       });
 
       runInInjectionContext(injector, () => signalService.getSymbolSignalHistoryFromHistory(symbol))
-        .pipe(takeUntilDestroyed(destroyRef))
+        .pipe(
+          switchMap((signals) => enrichClosePrices(barRead, symbol, signals)),
+          takeUntilDestroyed(destroyRef),
+        )
         .subscribe({
           next: (signals) => {
             patchState(state, {
@@ -146,6 +149,14 @@ export const SymbolHistoryStore = signalStore(
             console.error(`[SymbolHistoryStore] Failed to load signal history for ${symbol}:`, err);
           },
         });
+    },
+
+    /** Drop every cached entry (all-history and `symbol::runId` keys) —
+     *  entries are session-permanent otherwise, so a page refresh or run
+     *  change would hide newly emitted st-signals (#2006 QA). The next
+     *  load* call refetches. */
+    clearCache(): void {
+      patchState(state, { ...initialState });
     },
   })),
 );
