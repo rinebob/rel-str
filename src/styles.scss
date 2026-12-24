@@ -239,6 +239,16 @@ select.dse-select[multiple] {
 .dse-combobox { @include savant-ds.ds-combobox; }
 .dse-date { @include savant-ds.ds-date; }
 .dse-dialog { @include savant-ds.ds-dialog; }
+// The pane is a flex column with overflow:hidden — without this the
+// container refuses to shrink below its content height and tall dialog
+// content gets CLIPPED (the footer silently disappears, #2033 QA).
+// min-height:0 lets it shrink to the pane; overflow-y scrolls the
+// clipped region for any dialog; hosts that pin their own chrome
+// (gallery-ticket-dialog) height:100% against this definite box.
+.dse-dialog cdk-dialog-container {
+  min-height: 0;
+  overflow-y: auto;
+}
 .dse-menu { @include savant-ds.ds-menu; }
 .dse-tip { @include savant-ds.ds-tooltip; }
 .dse-toast { @include savant-ds.ds-toast; }
