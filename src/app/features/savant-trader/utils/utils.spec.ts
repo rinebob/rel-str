@@ -1,4 +1,4 @@
-import { SignalTimeframe, SignalDirection, SignalStatus, SIGNAL_FILTER_ALL, GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED } from '../common/constants';
+import { DERIVED_ANY, SignalTimeframe, SignalDirection, SignalStatus, SIGNAL_FILTER_ALL, GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED } from '../common/constants';
 import type { StSignalItem, StSymbolProfile } from '../services/types';
 import type { SymbolGroup } from '../stores/group.store';
 import {
@@ -13,6 +13,7 @@ import {
   formatTradingViewWatchlist,
   isUntriaged,
   shouldShowInListFilter,
+  resolveDerivedSymbols,
   fillSignalClosePrices,
   tradingDaysWindow,
   getNextPdrWindowPt,
@@ -449,6 +450,22 @@ describe('shouldShowInListFilter', () => {
       // a lowercase set silently narrows to nothing.
       expect(shouldShowInListFilter('AAPL', lists, 'ALL', exclusiveKeys, noEnabled, new Set(['aapl']))).toBe(false);
     });
+  });
+});
+
+describe('resolveDerivedSymbols (#1990)', () => {
+  const lists = { PRIMARY: ['AAPL'], 'zw:w-long': ['AAPL', 'MSFT'] };
+
+  it('DERIVED_ANY → undefined — no narrowing', () => {
+    expect(resolveDerivedSymbols(lists, DERIVED_ANY)).toBeUndefined();
+  });
+
+  it('a real key resolves its membership set', () => {
+    expect(resolveDerivedSymbols(lists, 'zw:w-long')).toEqual(new Set(['AAPL', 'MSFT']));
+  });
+
+  it('a key absent from the record narrows to empty — never pass-through', () => {
+    expect(resolveDerivedSymbols(lists, 'zw:w-short')).toEqual(new Set());
   });
 });
 

@@ -7,7 +7,7 @@ import { MarketCapTier, StSignalItem, StSymbolProfile, ST_SCHEDULE_CRON, StSymbo
 import type { SymbolRow, SymbolGroup } from '../stores/group.store';
 import type { PriceBar } from '../../shared/components/flex-chart/flex-chart.types';
 import type { OhlcBar } from '../../../core/models/market-data.types';
-import { GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED, SignalFilter, SignalTimeframe, SignalDirection, type SymbolListFilter } from '../common/constants';
+import { DERIVED_ANY, GroupDimension, NO_MEMBERSHIP, OPTIONS_ENABLED, SignalFilter, SignalTimeframe, SignalDirection, type DerivedListFilter, type SymbolListFilter } from '../common/constants';
 import type { Company } from '../../shared/types/rs.interfaces';
 
 /** Format a YYYY-MM-DD date string as a UTC date with the given Intl options. */
@@ -226,7 +226,7 @@ export function shouldShowInListFilter(
   filter: SymbolListFilter,
   exclusiveKeys: readonly string[],
   optionsEnabledSymbols: ReadonlySet<string>,
-  /** Active derived-filter membership - uppercase symbols, same convention
+  /** Active derived-filter membership — uppercase symbols, same convention
    *  as `lists` values/`optionsEnabledSymbols`. Intersects BEFORE any
    *  filter branch: `undefined` = no narrowing, an empty set empties every
    *  pool including ALL (#1988). */
@@ -239,6 +239,23 @@ export function shouldShowInListFilter(
   if (filter === NO_MEMBERSHIP) return isUntriaged(symbol, lists, exclusiveKeys);
   const list = lists[filter] ?? [];
   return list.includes(sym);
+}
+
+/**
+ * Resolve a derived-filter pick to its membership set — the single owner
+ * of the `undefined`-vs-empty contract `shouldShowInListFilter` consumes
+ * (#1990). `DERIVED_ANY` → `undefined` (no narrowing); any other key
+ * resolves through `symbolLists` (zw:* entries derive from st-symbols
+ * profile fields) — a key absent from the record narrows to empty rather
+ * than silently passing the pool through. Every surface resolves its own
+ * pick through here so the semantics can't drift across copies.
+ */
+export function resolveDerivedSymbols(
+  symbolLists: Record<string, string[]>,
+  pick: DerivedListFilter,
+): ReadonlySet<string> | undefined {
+  if (pick === DERIVED_ANY) return undefined;
+  return new Set(symbolLists[pick] ?? []);
 }
 
 /** Market cap tier display label. */

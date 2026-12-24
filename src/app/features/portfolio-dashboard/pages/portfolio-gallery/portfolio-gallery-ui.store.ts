@@ -17,13 +17,19 @@ import {
 import {
   CardChartTimeframe,
   DEFAULT_CARD_CHART_TIMEFRAME,
+  DERIVED_ANY,
   SymbolListFilter,
+  type DerivedListFilter,
 } from '../../../savant-trader/common/constants';
 import { PositionGroupDimension, PositionSide } from './utils/position-cards.util';
 
 export interface PortfolioGalleryUiState {
   side: 'all' | PositionSide;
   listFilter: SymbolListFilter;
+  /** Derived-filter pick — intersects the list pick to `list ∩ derived`
+   *  (zw:* membership today; #1990). DERIVED_ANY = no narrowing. Page-local
+   *  like `listFilter`; resetForPage restores the neutral sentinel. */
+  derivedFilter: DerivedListFilter;
   /** Grouping dimension — allocation bucket first per PRD; default flat. */
   groupDimension: PositionGroupDimension;
   /** Chart interval for every card — D/W is chart context only, not a
@@ -39,6 +45,7 @@ export interface PortfolioGalleryUiState {
 const initialState: PortfolioGalleryUiState = {
   side: 'all',
   listFilter: 'ALL',
+  derivedFilter: DERIVED_ANY,
   groupDimension: PositionGroupDimension.NONE,
   chartTimeframe: DEFAULT_CARD_CHART_TIMEFRAME,
   chartTimeframeSeq: 0,
@@ -55,6 +62,10 @@ export const PortfolioGalleryUiStore = signalStore(
     },
     setListFilter(listFilter: SymbolListFilter): void {
       patchState(state, { listFilter });
+    },
+    /** Set the derived pick — DERIVED_ANY clears the intersect. */
+    setDerivedFilter(filter: DerivedListFilter): void {
+      patchState(state, { derivedFilter: filter });
     },
     setGroupDimension(dimension: PositionGroupDimension): void {
       patchState(state, { groupDimension: dimension });

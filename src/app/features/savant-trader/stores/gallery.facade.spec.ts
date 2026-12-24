@@ -24,7 +24,7 @@ import { SymbolHistoryStore } from './symbol-history.store';
 import { SignalService } from '../services/signal.service';
 import { LocalBarReadService } from '../../../core/services/local-bar-read.service';
 import { StStore } from './st.store';
-import { GroupDimension, SignalDirection, SignalStatus, SignalTimeframe } from '../common/constants';
+import { DERIVED_ANY, GroupDimension, NO_MEMBERSHIP, SignalDirection, SignalStatus, SignalTimeframe } from '../common/constants';
 import { StSignalItem, StSymbolProfile } from '../services/types';
 import { EquityOrderTicket, InstrumentType, OrderSource, OrderTicket, OrderTicketStatus } from '../services/order-ticket.types';
 import { GalleryActionContext } from '../utils/gallery-cards.util';
@@ -116,6 +116,7 @@ describe('GalleryFacade', () => {
     optionsEnabledSymbols: ReturnType<typeof signal<string[]>>;
     symbolListsLoading: ReturnType<typeof signal<boolean>>;
     filterOptionGroups: ReturnType<typeof signal<{ label: string; options: { value: string; label: string }[] }[]>>;
+    derivedFilterOptionGroups: ReturnType<typeof signal<{ label: string; options: { value: string; label: string }[] }[]>>;
   };
   let ticketStoreMock: {
     ticketsBySymbol: ReturnType<typeof signal<Record<string, OrderTicket[]>>>;
@@ -185,6 +186,7 @@ describe('GalleryFacade', () => {
       optionsEnabledSymbols: signal<string[]>([]),
       symbolListsLoading: signal(false),
       filterOptionGroups: signal<{ label: string; options: { value: string; label: string }[] }[]>([]),
+      derivedFilterOptionGroups: signal<{ label: string; options: { value: string; label: string }[] }[]>([]),
     };
     ticketStoreMock = {
       ticketsBySymbol: signal<Record<string, OrderTicket[]>>({}),
@@ -269,12 +271,14 @@ describe('GalleryFacade', () => {
       uiStore.setTimeframe(SignalTimeframe.ALL);
       uiStore.setDirection(SignalDirection.ALL);
       uiStore.setListFilter('ALL');
+      uiStore.setDerivedFilter('zw:w-long');
       uiStore.setGroupDimension(GroupDimension.MARKET_CAP_TIER);
       uiStore.setLookbackDays(4);
       facade.enterGallery();
       expect(uiStore.timeframe()).toBe(SignalTimeframe.DAILY);
       expect(uiStore.direction()).toBe(SignalDirection.LONG);
       expect(uiStore.listFilter()).toBe('PRIMARY');
+      expect(uiStore.derivedFilter()).toBe(DERIVED_ANY);
       expect(uiStore.groupDimension()).toBe(GroupDimension.NONE);
       expect(uiStore.lookbackDays()).toBe(1);
     });
@@ -434,6 +438,79 @@ describe('GalleryFacade', () => {
       uiStore.setListFilter('EMPTY_LIST');
       expect(facade.visibleCards()).toHaveLength(0);
       expect(facade.allFilteredOut()).toBe(true);
+    });
+  });
+
+  // #1990 — derived pick intersects the list pick: cards render
+  // `list ∩ derived` via the facade's derivedSymbols → listContext seam.
+  describe('derived filter (#1990)', () => {
+    beforeEach(async () => {
+      groupStoreMock.activeRunId.set(RUN_ID);
+      primeWindow(['AAPL', 'TSLA']);
+      facade.enterGallery();
+      await flush();
+      uiStore.setTimeframe(SignalTimeframe.ALL);
+      uiStore.setDirection(SignalDirection.ALL);
+      primeHistory('AAPL', [stItem('AAPL', '2026-08-25')]);
+      primeHistory('TSLA', [stItem('TSLA', '2026-08-25')]);
+    });
+
+    it('defaults to DERIVED_ANY — the list pick alone decides the cards', () => {
+      expect(facade.activeDerivedFilter()).toBe(DERIVED_ANY);
+    });
+
+    it('intersects the list pick — a list member outside the window drops', () => {
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['AAPL', 'TSLA'], 'zw:w-long': ['AAPL'] });
+      uiStore.setListFilter('PRIMARY');
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('excludes a window member that is not in the list — derived never widens the pool', () => {
+      // TSLA is in the derived set but NOT in PRIMARY — the list pick drops it.
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['AAPL'], 'zw:w-long': ['AAPL', 'TSLA'] });
+      uiStore.setListFilter('PRIMARY');
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('narrows the untriaged pool — NO_MEMBERSHIP ∩ derived', () => {
+      // exclusiveListKeys = ['PRIMARY']: AAPL is triaged by PRIMARY so the
+      // untriaged pool is {TSLA}; TSLA is in the window → it survives.
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['AAPL'], 'zw:w-long': ['TSLA'] });
+      uiStore.setListFilter(NO_MEMBERSHIP);
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['TSLA']);
+    });
+
+    it('also narrows the ALL list pick — ALL ∩ derived', () => {
+      symbolListStoreMock.symbolLists.set({ 'zw:w-long': ['AAPL'] });
+      uiStore.setListFilter('ALL');
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('a derived key absent from symbolLists narrows to empty — never pass-through', () => {
+      uiStore.setListFilter('ALL');
+      facade.setActiveDerivedFilter('zw:w-short'); // real key, no members in the record
+      expect(facade.visibleCards()).toEqual([]);
+      expect(facade.allFilteredOut()).toBe(true);
+    });
+
+    it('DERIVED_ANY restores the full list pool — the intersect clears', () => {
+      symbolListStoreMock.symbolLists.set({ 'zw:w-long': ['AAPL'] });
+      uiStore.setListFilter('ALL');
+      facade.setActiveDerivedFilter('zw:w-long');
+      facade.setActiveDerivedFilter(DERIVED_ANY);
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL', 'TSLA']);
+    });
+
+    it('derivedFilterOptionGroups exposes the store groupings for the second dropdown', () => {
+      const groups = [
+        { label: 'Zone window (W)', options: [{ value: 'zw:w-long', label: 'Long window open' }] },
+      ];
+      symbolListStoreMock.derivedFilterOptionGroups.set(groups);
+      expect(facade.derivedFilterOptionGroups()).toEqual(groups);
     });
   });
 

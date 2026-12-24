@@ -48,6 +48,7 @@ import {
   buildSymbolGroups,
   computeProfileCounts,
   profileMatchesSignalFilter,
+  resolveDerivedSymbols,
 } from '../utils/utils';
 import { SignalReviewUiStore } from './signal-review-ui.store';
 
@@ -258,15 +259,11 @@ export const GroupStore = signalStore(
   withComputed((state, symbolListStore = inject(SymbolListStore)) => ({
     /** Resolved membership set for the active derived pick (#1989) —
      *  intersect-narrows the candidate pool in `groups`/`filteredProfiles`.
-     *  DERIVED_ANY → `undefined` (no narrowing); any other key resolves
-     *  through `symbolLists` (zw:* entries derive from st-symbols profile
-     *  fields, membership uppercase) — a key absent from the record
-     *  narrows to empty rather than silently passing the pool through. */
-    derivedSymbols: computed((): ReadonlySet<string> | undefined => {
-      const key = state.activeDerivedFilter();
-      if (key === DERIVED_ANY) return undefined;
-      return new Set(symbolListStore.symbolLists()[key] ?? []);
-    }),
+     *  The undefined-vs-empty contract lives in `resolveDerivedSymbols`
+     *  (#1990 — shared with the gallery facades). */
+    derivedSymbols: computed((): ReadonlySet<string> | undefined =>
+      resolveDerivedSymbols(symbolListStore.symbolLists(), state.activeDerivedFilter()),
+    ),
   })),
 
   withComputed((state, triageStore = inject(TriageStore), symbolListStore = inject(SymbolListStore), historyStore = inject(SymbolHistoryStore), uiStore = inject(SignalReviewUiStore)) => ({

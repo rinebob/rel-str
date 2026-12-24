@@ -16,12 +16,16 @@ import {
   patchState,
 } from '@ngrx/signals';
 
-import { CardChartTimeframe, DEFAULT_CARD_CHART_TIMEFRAME, GroupDimension, SignalDirection, SignalTimeframe, SymbolListFilter } from '../common/constants';
+import { CardChartTimeframe, DEFAULT_CARD_CHART_TIMEFRAME, DERIVED_ANY, GroupDimension, SignalDirection, SignalTimeframe, SymbolListFilter, type DerivedListFilter } from '../common/constants';
 
 export interface GalleryUiState {
   timeframe: SignalTimeframe;
   direction: SignalDirection;
   listFilter: SymbolListFilter;
+  /** Derived-filter pick — intersects the list pick to `list ∩ derived`
+   *  (zw:* membership today; #1990). DERIVED_ANY = no narrowing. Page-local
+   *  like `listFilter`; resetForPage restores the neutral sentinel. */
+  derivedFilter: DerivedListFilter;
   /** Grouping dimension for the expando layout (#783) — mirrors signal-review. */
   groupDimension: GroupDimension;
   /** Chart interval for every card — DAILY|WEEKLY only, decoupled from the
@@ -47,6 +51,7 @@ const initialState: GalleryUiState = {
   timeframe: SignalTimeframe.DAILY,
   direction: SignalDirection.LONG,
   listFilter: 'PRIMARY',
+  derivedFilter: DERIVED_ANY,
   groupDimension: GroupDimension.NONE,
   chartTimeframe: DEFAULT_CARD_CHART_TIMEFRAME,
   chartTimeframeSeq: 0,
@@ -67,6 +72,10 @@ export const GalleryUiStore = signalStore(
     },
     setListFilter(listFilter: SymbolListFilter): void {
       patchState(state, { listFilter });
+    },
+    /** Set the derived pick — DERIVED_ANY clears the intersect. */
+    setDerivedFilter(filter: DerivedListFilter): void {
+      patchState(state, { derivedFilter: filter });
     },
     setGroupDimension(dimension: GroupDimension): void {
       patchState(state, { groupDimension: dimension });

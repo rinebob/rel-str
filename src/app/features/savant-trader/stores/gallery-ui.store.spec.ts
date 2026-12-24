@@ -3,7 +3,7 @@
  */
 import { TestBed } from '@angular/core/testing';
 import { GalleryUiStore } from './gallery-ui.store';
-import { GroupDimension, SignalDirection, SignalTimeframe } from '../common/constants';
+import { DERIVED_ANY, GroupDimension, SignalDirection, SignalTimeframe } from '../common/constants';
 
 describe('GalleryUiStore', () => {
   let store: InstanceType<typeof GalleryUiStore>;
@@ -117,5 +117,24 @@ describe('GalleryUiStore', () => {
     store.setLookbackDays(3);
     store.resetForPage();
     expect(store.lookbackDays()).toBe(1);
+  });
+
+  // #1990 — derived-filter pick (list ∩ derived seam)
+
+  it('derivedFilter defaults to DERIVED_ANY — the list pick alone decides the cards', () => {
+    expect(store.derivedFilter()).toBe(DERIVED_ANY);
+  });
+
+  it('setDerivedFilter stores the pick', () => {
+    store.setDerivedFilter('zw:w-long');
+    expect(store.derivedFilter()).toBe('zw:w-long');
+    store.setDerivedFilter(DERIVED_ANY);
+    expect(store.derivedFilter()).toBe(DERIVED_ANY);
+  });
+
+  it('resetForPage restores the derived pick to DERIVED_ANY', () => {
+    store.setDerivedFilter('zw:w-short');
+    store.resetForPage();
+    expect(store.derivedFilter()).toBe(DERIVED_ANY);
   });
 });

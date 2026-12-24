@@ -37,8 +37,8 @@ import { SignalService } from '../services/signal.service';
 import { LocalBarReadService } from '../../../core/services/local-bar-read.service';
 import { StRun, StSymbolProfile } from '../services/types';
 import type { OhlcBar } from '../../../core/models/market-data.types';
-import { CardChartTimeframe, GroupDimension, SignalDirection, SignalTimeframe, SymbolListFilter } from '../common/constants';
-import { tradingDaysWindow } from '../utils/utils';
+import { CardChartTimeframe, GroupDimension, SignalDirection, SignalTimeframe, SymbolListFilter, type DerivedListFilter } from '../common/constants';
+import { resolveDerivedSymbols, tradingDaysWindow } from '../utils/utils';
 import { formatError } from '../utils/format-error.util';
 import {
   actionedGalleryCards,
@@ -216,10 +216,18 @@ export class GalleryFacade {
     buildGalleryCards(this._windowProfiles(), this.occurrencesBySymbol()),
   );
 
+  /** Resolved membership for the page's derived pick (#1990) — narrows the
+   *  card pool to `list ∩ derived` through `filterGalleryCards`. The
+   *  undefined-vs-empty contract lives in `resolveDerivedSymbols`. */
+  private readonly derivedSymbols = computed((): ReadonlySet<string> | undefined =>
+    resolveDerivedSymbols(this.symbolListStore.symbolLists(), this.uiStore.derivedFilter()),
+  );
+
   private readonly listContext = computed((): GalleryListContext => ({
     symbolLists: this.symbolListStore.symbolLists(),
     exclusiveListKeys: this.symbolListStore.exclusiveListKeys(),
     optionsEnabledSymbols: new Set(this.symbolListStore.optionsEnabledSymbols()),
+    derivedSymbols: this.derivedSymbols(),
   }));
 
   private readonly activeFilter = computed((): GalleryFilter => ({
@@ -397,6 +405,10 @@ export class GalleryFacade {
   readonly lookbackDays = computed(() => this.uiStore.lookbackDays());
   readonly groupDimension = computed(() => this.uiStore.groupDimension());
   readonly filterOptionGroups = computed(() => this.symbolListStore.filterOptionGroups());
+  /** Derived-filter pick + its dropdown groups (#1990) — narrows the card
+   *  pool to `list ∩ derived` via the `derivedSymbols` seam. */
+  readonly activeDerivedFilter = computed(() => this.uiStore.derivedFilter());
+  readonly derivedFilterOptionGroups = computed(() => this.symbolListStore.derivedFilterOptionGroups());
   readonly cardCount = computed(() => this.visibleCards().length);
 
   constructor() {
@@ -508,6 +520,11 @@ export class GalleryFacade {
 
   setListFilter(listFilter: SymbolListFilter): void {
     this.uiStore.setListFilter(listFilter);
+  }
+
+  /** Set the derived pick — DERIVED_ANY clears the intersect. */
+  setActiveDerivedFilter(filter: DerivedListFilter): void {
+    this.uiStore.setDerivedFilter(filter);
   }
 
   /** Lookback pick (#2006) — the window effect re-derives the range. */

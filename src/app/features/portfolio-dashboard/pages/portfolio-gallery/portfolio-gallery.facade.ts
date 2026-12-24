@@ -25,7 +25,8 @@ import { GalleryCardChartStore } from '../../../savant-trader/stores/gallery-car
 import { PositionAttributionService } from '../../position-attribution.service';
 import { AllocationBucketService } from '../../allocation-bucket.service';
 import { PortfolioGalleryUiStore } from './portfolio-gallery-ui.store';
-import { CardChartTimeframe, SymbolListFilter } from '../../../savant-trader/common/constants';
+import { CardChartTimeframe, SymbolListFilter, type DerivedListFilter } from '../../../savant-trader/common/constants';
+import { resolveDerivedSymbols } from '../../../savant-trader/utils/utils';
 import type { AllocationBucket, PositionAttribution } from '@portfolio-allocation/contracts';
 import { peakContextFor, type PositionPeak } from '../../utils/position-peak.util';
 import {
@@ -36,6 +37,7 @@ import {
   PositionCard,
   PositionCardGroup,
   PositionGroupDimension,
+  PositionListContext,
   PositionSide,
 } from './utils/position-cards.util';
 
@@ -140,10 +142,18 @@ export class PortfolioGalleryFacade {
     );
   });
 
-  private readonly listContext = computed(() => ({
+  /** Resolved membership for the page's derived pick (#1990) — narrows the
+   *  card pool to `list ∩ derived` through `filterPositionCards`. The
+   *  undefined-vs-empty contract lives in `resolveDerivedSymbols`. */
+  private readonly derivedSymbols = computed((): ReadonlySet<string> | undefined =>
+    resolveDerivedSymbols(this.symbolStore.symbolLists(), this.uiStore.derivedFilter()),
+  );
+
+  private readonly listContext = computed((): PositionListContext => ({
     symbolLists: this.symbolStore.symbolLists(),
     exclusiveListKeys: this.symbolStore.exclusiveListKeys(),
     optionsEnabledSymbols: new Set(this.symbolStore.optionsEnabledSymbols()),
+    derivedSymbols: this.derivedSymbols(),
   }));
 
   private readonly activeFilter = computed(() => ({
@@ -259,6 +269,10 @@ export class PortfolioGalleryFacade {
   readonly groupDimension = computed(() => this.uiStore.groupDimension());
   readonly chartTimeframe = computed(() => this.uiStore.chartTimeframe());
   readonly filterOptionGroups = computed(() => this.symbolStore.filterOptionGroups());
+  /** Derived-filter pick + its dropdown groups (#1990) — narrows the card
+   *  pool to `list ∩ derived` via the `derivedSymbols` seam. */
+  readonly activeDerivedFilter = computed(() => this.uiStore.derivedFilter());
+  readonly derivedFilterOptionGroups = computed(() => this.symbolStore.derivedFilterOptionGroups());
   readonly expandedGroups = computed(() => this.uiStore.expandedGroups());
 
   constructor() {
@@ -328,6 +342,11 @@ export class PortfolioGalleryFacade {
 
   setListFilter(listFilter: SymbolListFilter): void {
     this.uiStore.setListFilter(listFilter);
+  }
+
+  /** Set the derived pick — DERIVED_ANY clears the intersect. */
+  setActiveDerivedFilter(filter: DerivedListFilter): void {
+    this.uiStore.setDerivedFilter(filter);
   }
 
   setGroupDimension(dimension: PositionGroupDimension): void {

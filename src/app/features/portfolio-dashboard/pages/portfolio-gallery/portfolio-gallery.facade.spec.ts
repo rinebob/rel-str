@@ -31,7 +31,7 @@ import {
 import type { StSymbolProfile } from '../../../savant-trader/services/types';
 import type { AllocationBucket, PositionAttribution } from '@portfolio-allocation/contracts';
 import { BucketStatus } from '@portfolio-allocation/contracts';
-import { SignalTimeframe } from '../../../savant-trader/common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP, SignalTimeframe } from '../../../savant-trader/common/constants';
 import { PositionPeak } from '../../utils/position-peak.util';
 import { PositionGroupDimension } from './utils/position-cards.util';
 import {
@@ -127,6 +127,7 @@ interface StoreMocks {
   loadProfiles: jest.Mock;
   loadSymbolLists: jest.Mock;
   symbolLists: ReturnType<typeof signal<Record<string, string[]>>>;
+  derivedFilterOptionGroups: ReturnType<typeof signal<{ label: string; options: { value: string; label: string }[] }[]>>;
   clearCache: jest.Mock;
   prefetch: jest.Mock;
   watchAttributions: jest.Mock;
@@ -155,6 +156,7 @@ function setup(overrides: {
     loadProfiles: jest.fn(),
     loadSymbolLists: jest.fn(),
     symbolLists: signal<Record<string, string[]>>({}),
+    derivedFilterOptionGroups: signal<{ label: string; options: { value: string; label: string }[] }[]>([]),
     clearCache: jest.fn(),
     prefetch: jest.fn(),
     watchAttributions: jest.fn(() => of(overrides.attributions ?? [])),
@@ -194,6 +196,7 @@ function setup(overrides: {
           exclusiveListKeys: computed(() => ['PRIMARY']),
           optionsEnabledSymbols: signal<string[]>([]),
           filterOptionGroups: signal([]),
+          derivedFilterOptionGroups: mocks.derivedFilterOptionGroups,
         },
       },
       { provide: GalleryCardChartStore, useValue: { clearCache: mocks.clearCache, prefetch: mocks.prefetch } },
@@ -339,6 +342,87 @@ describe('PortfolioGalleryFacade', () => {
       expect(facade.allFilteredOut()).toBe(true);
       ui.setSide('all');
       expect(facade.allFilteredOut()).toBe(false);
+    });
+  });
+
+  // #1990 — derived pick intersects the list pick: cards render
+  // `list ∩ derived` via the facade's derivedSymbols → listContext seam.
+  describe('derived filter (#1990)', () => {
+    it('defaults to DERIVED_ANY — the list pick alone decides the cards', () => {
+      const { facade } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' })] })],
+      });
+      expect(facade.activeDerivedFilter()).toBe(DERIVED_ANY);
+    });
+
+    it('intersects the list pick — a list member outside the window drops', () => {
+      const { facade, ui, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      mocks.symbolLists.set({ PRIMARY: ['AAPL', 'MSFT'], 'zw:w-long': ['AAPL'] });
+      ui.setListFilter('PRIMARY');
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('excludes a window member that is not in the list — derived never widens the pool', () => {
+      const { facade, ui, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      // MSFT is in the derived set but NOT in PRIMARY — the list pick drops it.
+      mocks.symbolLists.set({ PRIMARY: ['AAPL'], 'zw:w-long': ['AAPL', 'MSFT'] });
+      ui.setListFilter('PRIMARY');
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('narrows the untriaged pool — NO_MEMBERSHIP ∩ derived', () => {
+      const { facade, ui, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      // exclusiveListKeys = ['PRIMARY']: AAPL is triaged by PRIMARY so the
+      // untriaged pool is {MSFT}; MSFT is in the window → it survives.
+      mocks.symbolLists.set({ PRIMARY: ['AAPL'], 'zw:w-long': ['MSFT'] });
+      ui.setListFilter(NO_MEMBERSHIP);
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['MSFT']);
+    });
+
+    it('also narrows the ALL list pick — ALL ∩ derived', () => {
+      const { facade, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      mocks.symbolLists.set({ 'zw:w-long': ['AAPL'] });
+      facade.setActiveDerivedFilter('zw:w-long');
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL']);
+    });
+
+    it('a derived key absent from symbolLists narrows to empty — never pass-through', () => {
+      const { facade } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      facade.setActiveDerivedFilter('zw:w-short'); // real key, no members in the record
+      expect(facade.visibleCards()).toEqual([]);
+      expect(facade.allFilteredOut()).toBe(true);
+    });
+
+    it('DERIVED_ANY restores the full list pool — the intersect clears', () => {
+      const { facade, ui, mocks } = setup({
+        accounts: [account({ positions: [withPnl({ symbol: 'AAPL' }), withPnl({ symbol: 'MSFT' })] })],
+      });
+      mocks.symbolLists.set({ 'zw:w-long': ['AAPL'] });
+      facade.setActiveDerivedFilter('zw:w-long');
+      facade.setActiveDerivedFilter(DERIVED_ANY);
+      expect(facade.visibleCards().map((c) => c.symbol)).toEqual(['AAPL', 'MSFT']);
+    });
+
+    it('derivedFilterOptionGroups exposes the store groupings for the second dropdown', () => {
+      const { facade, mocks } = setup();
+      const groups = [
+        { label: 'Zone window (W)', options: [{ value: 'zw:w-long', label: 'Long window open' }] },
+      ];
+      mocks.derivedFilterOptionGroups.set(groups);
+      expect(facade.derivedFilterOptionGroups()).toEqual(groups);
     });
   });
 

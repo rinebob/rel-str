@@ -9,7 +9,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 
 import { PortfolioGalleryUiStore } from './portfolio-gallery-ui.store';
 import { PositionGroupDimension } from './utils/position-cards.util';
-import { SignalTimeframe } from '../../../savant-trader/common/constants';
+import { DERIVED_ANY, SignalTimeframe } from '../../../savant-trader/common/constants';
 
 describe('PortfolioGalleryUiStore', () => {
   let store: InstanceType<typeof PortfolioGalleryUiStore>;
@@ -48,6 +48,14 @@ describe('PortfolioGalleryUiStore', () => {
     expect(store.groupDimension()).toBe(PositionGroupDimension.BUCKET);
   });
 
+  // #1990 — derived-filter pick (list ∩ derived seam)
+
+  it('derivedFilter defaults to DERIVED_ANY and setDerivedFilter stores the pick', () => {
+    expect(store.derivedFilter()).toBe(DERIVED_ANY);
+    store.setDerivedFilter('zw:w-long');
+    expect(store.derivedFilter()).toBe('zw:w-long');
+  });
+
   it('tracks group expansion per key and in bulk', () => {
     store.setGroupExpanded('Technology', true);
     expect(store.expandedGroups()['Technology']).toBe(true);
@@ -59,11 +67,13 @@ describe('PortfolioGalleryUiStore', () => {
   it('resetForPage restores entry defaults', () => {
     store.setSide('short');
     store.setListFilter('PRIMARY');
+    store.setDerivedFilter('zw:w-long');
     store.setChartTimeframe(SignalTimeframe.WEEKLY);
     store.setGroupExpanded('X', true);
     store.resetForPage();
     expect(store.side()).toBe('all');
     expect(store.listFilter()).toBe('ALL');
+    expect(store.derivedFilter()).toBe(DERIVED_ANY);
     expect(store.chartTimeframe()).toBe(SignalTimeframe.DAILY);
     expect(store.chartTimeframeSeq()).toBe(0);
     expect(store.expandedGroups()).toEqual({});
