@@ -3,6 +3,13 @@
 ## [2026-12-24]
 
 ### Added
+- [Option Contract Time-Series Viewer] 1243-2048_FE-IMPL-OPTIONS: minted-leg lifecycle + derivable render — `ContractListPositionRow` +`positionStatus`/`closeDate`/`netCost`/`capitalRequired` + `MintedPositionStatus` union (shared/, compile-pins enum↔union drift); minted arm renders type/qty/`@{premium}` badges, first-leg status chip + `· {date}` + `net ±$`, `Und. Close` joined from loaded `underlyingBars`, `DTE` derived, last `Capital` column; Δ/IV/mark/bid/ask/vol/OI stay `—` → join = #2089 (IMPL-FE §7; QA #2081 F1/F2/F4)
+- [Option Contract Time-Series Viewer] 1243-2048_FE-BUG-OPTIONS: chooser empty-state flash — `toSignal` `[]` seed made pre-emission indistinguishable from empty; dropped seed → `loading` computed + `dse-spinner` until first emission (QA #2081 F3)
+- [Option Contract Time-Series Viewer] 1243-2048_DOCS-OPTIONS: Task #2048 docs — CODE-REVIEW (PASS — 3 axes; in-gate: labels record retype `Record<MintedPositionStatus,string>`, neutral `· {date}`, uppercase pipe, scss merge), UAT (Complete, QA #2081 — S1–S4/S6 + refinement user-confirmed; S5 dropped — deprecated `?list=` path; F1–F4 in-gate, F5 → BUG #2096) + IMPL-FE §7 as-built + changelog
+
+## [2026-12-24]
+
+### Added
 - [Watchlist Management] 465-2086_FE-IMPL-WATCHLIST: ETFS system list registration — `SymbolListDef` +`excludeFromActions`/`meta`, `SYSTEM_LIST_KEYS.ETFS` def (label 'ETFs', order 6, nonexclusive), `toDef` carries seed-written fields through the read path, chip row filter suppresses excluded lists; swing-analysis option expectation updated (IMPL-FE §Registry def; IMPL-FE §Chip suppression)
 - [Watchlist Management] 465-2086_DOCS-WATCHLIST: Task #2086 docs — CODE-REVIEW (PASS — 3 axes, converged r2; load-bearing `toDef` passthrough finding), UAT (Complete, QA #2091 — S1–S3 user-confirmed on `/trading/chart-view`, S4 spec-level) + PRD/IMPL/TEST thread docs + CONTEXT.md ETF List glossary + changelog
 
