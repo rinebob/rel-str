@@ -11,7 +11,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
-import { of } from 'rxjs';
+import { of, Subject } from 'rxjs';
 
 import type { ManageInstance } from '@manage/instance-contracts';
 import { StrategyManageService } from '../../services/strategy-manage.service';
@@ -107,6 +107,35 @@ describe('ContractListChooserComponent', () => {
     expect(badge?.getAttribute('data-runstate')).toBe('ACTIVE');
     expect(el.querySelector('.row-sub')?.textContent?.trim()).toBe('2026-06-16');
     expect(el.querySelector('.row-id')?.textContent?.trim()).toBe('QQQ-CDS-30-50-40-ALL');
+  });
+
+  it('shows a spinner until the first emission — the empty state never flashes during load (#2048 QA F3)', async () => {
+    const source = new Subject<ManageInstance[]>();
+    loadInstances$ = jest.fn(() => source);
+    close = jest.fn();
+    TestBed.configureTestingModule({
+      providers: [
+        provideZonelessChangeDetection(),
+        { provide: StrategyManageService, useValue: { loadInstances$ } },
+        { provide: DS_DIALOG_DATA, useValue: { symbol: 'QQQ' } },
+        { provide: DsDialogRef, useValue: { close } },
+      ],
+    });
+    const fixture = TestBed.createComponent(ContractListChooserComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+
+    const el = fixture.nativeElement as HTMLElement;
+    expect(fixture.componentInstance.loading()).toBe(true);
+    expect(el.querySelector('.dse-spinner')).not.toBeNull();
+    expect(el.querySelector('.chooser-empty')?.textContent).not.toContain('No strategy instances');
+
+    source.next([]);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    expect(fixture.componentInstance.loading()).toBe(false);
+    expect(el.querySelector('.dse-spinner')).toBeNull();
+    expect(el.querySelector('.chooser-empty')?.textContent).toContain('No strategy instances found.');
   });
 
   it('renders the empty state when no instances match', async () => {

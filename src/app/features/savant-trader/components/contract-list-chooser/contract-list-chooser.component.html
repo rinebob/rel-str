@@ -11,7 +11,12 @@
     </button>
   </div>
 
-  @if (visibleInstances().length === 0) {
+  @if (loading()) {
+    <p class="chooser-empty chooser-loading">
+      <span class="dse-spinner" style="--spinner-size: 18px" role="progressbar" aria-label="Loading"></span>
+      Loading instances…
+    </p>
+  } @else if (visibleInstances().length === 0) {
     <p class="chooser-empty">No strategy instances found.</p>
   }
 

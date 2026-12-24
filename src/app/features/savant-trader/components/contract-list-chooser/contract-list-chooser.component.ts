@@ -42,15 +42,18 @@ export class ContractListChooserComponent {
   /** Widen toggle — off filters to the page symbol. */
   readonly showAll = signal(false);
 
-  private readonly instances = toSignal(this.svc.loadInstances$(), {
-    initialValue: [] as ManageInstance[],
-  });
+  private readonly instances = toSignal(this.svc.loadInstances$());
+
+  /** Pre-emission reads as `undefined` — an empty emitted array is a
+   *  real "none found" result, the undefined seed is still loading
+   *  (#2048 QA: the empty message flashed during the fetch). */
+  readonly loading = computed(() => this.instances() === undefined);
 
   /** Service order (createdAt desc); `lastFiredAt`-bearing instances
    *  only (unfired ⇒ zero positions ⇒ the pick can only error), then
    *  symbol-filtered unless widened. */
   readonly visibleInstances = computed(() => {
-    const fired = this.instances().filter((i) => i.lastFiredAt);
+    const fired = (this.instances() ?? []).filter((i) => i.lastFiredAt);
     if (this.showAll()) return fired;
     const sym = (this.data.symbol ?? '').trim().toUpperCase();
     return fired.filter((i) => i.symbol === sym);
