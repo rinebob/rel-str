@@ -12,6 +12,8 @@
 ### Added
 - [Watchlist Management] 465-2086_FE-IMPL-WATCHLIST: ETFS system list registration — `SymbolListDef` +`excludeFromActions`/`meta`, `SYSTEM_LIST_KEYS.ETFS` def (label 'ETFs', order 6, nonexclusive), `toDef` carries seed-written fields through the read path, chip row filter suppresses excluded lists; swing-analysis option expectation updated (IMPL-FE §Registry def; IMPL-FE §Chip suppression)
 - [Watchlist Management] 465-2086_DOCS-WATCHLIST: Task #2086 docs — CODE-REVIEW (PASS — 3 axes, converged r2; load-bearing `toDef` passthrough finding), UAT (Complete, QA #2091 — S1–S3 user-confirmed on `/trading/chart-view`, S4 spec-level) + PRD/IMPL/TEST thread docs + CONTEXT.md ETF List glossary + changelog
+- [Derived List Filters] 1957-1991_FE-IMPL-SYMBOL-FILTERS: chart-view + symbol-nav derived apply — `ChartViewViewportService` +`activeDerived` (root-scoped like `activeSource`) + `derivedFilterOptionGroups` + `viewportSymbols` `resolveSourceSymbols` refactor with shared `resolveDerivedSymbols` post-filter (scans un-narrowed by design); `SwingAnalysisStore` +`navDerivedFilter` → `navSequence` post-filter + `setNavDerivedFilter` jump-to-first via extracted `jumpToSeqStart`; 19 spec rows incl. pick-persistence (IMPL §Apply paths; review in-gate: `trackedSet` hoist, named inner fn, typed mock)
+- [Derived List Filters] 1957-1991_DOCS-SYMBOL-FILTERS: Task #1991 docs — CODE-REVIEW (PASS — 3 axes, 2 passes; in-gate: per-element `new Set(tracked)` hoist, IIFE→`resolveSourceSymbols`, `RhSelectOptionGroup`-typed mock, +2 persistence rows; deferred: `OPTIONS_ENABLED ∩ derived` rows → #1869), UAT (Complete, QA #2095 — S1 user-confirmed on `/trading/chart-view`; seam-only, no producer until #1992) + changelog
 
 ## [2026-12-23]
 
