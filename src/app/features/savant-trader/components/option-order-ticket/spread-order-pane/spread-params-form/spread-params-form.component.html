@@ -1,0 +1,69 @@
+<div class="param-form" data-testid="param-form">
+  <div class="form-row">
+    <span class="field-label">Type</span>
+    <div class="pill-group">
+      <button type="button" class="pill" data-testid="param-type-call"
+        [class.active]="store.paramInputs().type === 'call'" (click)="onParamType('call')">Call</button>
+      <button type="button" class="pill" data-testid="param-type-put"
+        [class.active]="store.paramInputs().type === 'put'" (click)="onParamType('put')">Put</button>
+    </div>
+  </div>
+
+  <div class="form-row">
+    <span class="field-label">DTE</span>
+    <select class="dse-select compact" data-testid="param-dte"
+      [value]="store.paramInputs().dte" (change)="onParamDte($event)">
+      @for (d of dteOptions; track d) {
+        <option [value]="d">{{ d }}d</option>
+      }
+    </select>
+    <span class="field-label">Long Δ</span>
+    <select class="dse-select compact" data-testid="param-long-delta"
+      [value]="store.paramInputs().longDelta" (change)="onParamDelta('longDelta', $event)">
+      @for (d of deltaOptions; track d) {
+        <option [value]="d">{{ (d * 100).toFixed(0) }}Δ</option>
+      }
+    </select>
+    <span class="field-label">Short Δ</span>
+    <select class="dse-select compact" data-testid="param-short-delta"
+      [value]="store.paramInputs().shortDelta" (change)="onParamDelta('shortDelta', $event)">
+      @for (d of deltaOptions; track d) {
+        <option [value]="d">{{ (d * 100).toFixed(0) }}Δ</option>
+      }
+    </select>
+  </div>
+
+  <div class="form-row">
+    @if (resolution.resolution().loading) {
+      <span class="inline-loading" data-testid="param-resolving">Resolving…</span>
+    } @else {
+      <button type="button" class="ds-btn" data-testid="param-resolve-btn"
+        (click)="resolveNow()">Resolve</button>
+    }
+    @if (resolutionErrors().length) {
+      <span class="inline-error" data-testid="param-resolve-error">
+        {{ resolutionErrors().join(' · ') }}
+      </span>
+    }
+    @if (store.stale()) {
+      <span class="inline-loading" data-testid="param-stale">Params changed — re-resolve</span>
+    }
+  </div>
+
+  <!-- Resolved readout — strikes, observed deltas, width under the leg
+       list (AC: readout is computed, not an input). -->
+  @if (resolution.resolution().results; as results) {
+    <div class="resolved-readout" data-testid="resolved-readout">
+      @for (r of results; track $index; let i = $index) {
+        @if (r.kind === 'resolved') {
+          <span class="readout-leg" [attr.data-testid]="'resolved-leg-' + i">
+            {{ i === 0 ? 'Long' : 'Short' }} {{ r.strike }} · {{ ((r.delta ?? 0) * 100).toFixed(0) }}Δ
+          </span>
+        }
+      }
+      @if (strikeWidth(); as w) {
+        <span class="stat-value" data-testid="resolved-width">Width {{ w }}</span>
+      }
+    </div>
+  }
+</div>

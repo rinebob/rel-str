@@ -1,0 +1,61 @@
+// Mirrors the pane's small utility rules — component scoping means the
+// parent sheet can't reach this template (#2033 QA: the form shipped
+// unstyled, so each 100%-wide dse-select claimed its own line).
+.param-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.field-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--mat-sys-on-surface-variant);
+  white-space: nowrap;
+}
+
+// ds-input-chrome emits width:100% — inline pickers size to content.
+select.dse-select {
+  width: auto;
+}
+
+.inline-loading {
+  font-size: 11px;
+  color: var(--mat-sys-on-surface-variant);
+  font-style: italic;
+}
+
+.inline-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--mat-sys-error);
+}
+
+.resolved-readout {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.readout-leg {
+  color: var(--mat-sys-on-surface-variant);
+  font-family: monospace;
+}
+
+.stat-value {
+  font-weight: 600;
+  font-family: monospace;
+  color: var(--mat-sys-on-surface);
+}

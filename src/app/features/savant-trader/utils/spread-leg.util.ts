@@ -6,6 +6,33 @@
  * spread-ticket-staging.util.
  */
 import type { OptionContractRef } from './option-ticket-staging.util';
+import {
+  PICK_GRID_DELTA_BAND,
+  PICK_GRID_DELTA_STEP,
+  PICK_GRID_DTES,
+} from '@options-replay/contracts';
+
+/** Param-picker menus — the selects only offer on-grid cells (the
+ *  orchestrator's coordinate vocabulary); legs→params sync snaps
+ *  actual leg values onto these (#2033 QA). */
+export const PARAM_DTE_OPTIONS = PICK_GRID_DTES;
+export const PARAM_DELTA_OPTIONS: number[] = (() => {
+  const [lo, hi] = PICK_GRID_DELTA_BAND;
+  const out: number[] = [];
+  for (let d = lo; d <= hi; d += PICK_GRID_DELTA_STEP) out.push(d / 100);
+  return out;
+})();
+
+/** Nearest offered value — an actual leg value (days-to-exp, observed
+ *  delta) snaps onto the grid menu so the params UI can mirror the
+ *  legs without inventing off-grid inputs. */
+export function snapToOptions(value: number, options: readonly number[]): number {
+  let best = options[0];
+  for (const o of options) {
+    if (Math.abs(o - value) < Math.abs(best - value)) best = o;
+  }
+  return best;
+}
 
 /** The two vertical-debit structures v1 supports — credit spreads and
  *  non-vertical structures are out of scope (IMPL-FE). */

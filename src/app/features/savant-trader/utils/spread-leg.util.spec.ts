@@ -7,6 +7,9 @@ import {
   emptyLegDraft,
   emptySpreadLegs,
   OptionLegDraft,
+  PARAM_DELTA_OPTIONS,
+  PARAM_DTE_OPTIONS,
+  snapToOptions,
   spreadKind,
   spreadStructureErrors,
 } from './spread-leg.util';
@@ -151,5 +154,21 @@ describe('spreadStructureErrors', () => {
     expect(errors).toEqual([
       'The legs must be opposite sides — one buy, one sell',
     ]);
+  });
+});
+
+describe('snapToOptions', () => {
+  it('snaps an actual value onto the nearest offered grid cell (#2033 QA)', () => {
+    expect(snapToOptions(388, PARAM_DTE_OPTIONS)).toBe(365);
+    expect(snapToOptions(28, PARAM_DTE_OPTIONS)).toBe(30);
+    expect(snapToOptions(0.52, PARAM_DELTA_OPTIONS)).toBe(0.5);
+    expect(snapToOptions(0.53, PARAM_DELTA_OPTIONS)).toBe(0.55);
+  });
+
+  it('clamps to the grid edges instead of overshooting', () => {
+    expect(snapToOptions(2, PARAM_DTE_OPTIONS)).toBe(7);
+    expect(snapToOptions(999, PARAM_DTE_OPTIONS)).toBe(365);
+    expect(snapToOptions(0.01, PARAM_DELTA_OPTIONS)).toBe(0.05);
+    expect(snapToOptions(0.99, PARAM_DELTA_OPTIONS)).toBe(0.95);
   });
 });

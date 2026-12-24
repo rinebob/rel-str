@@ -122,6 +122,19 @@ describe('SpreadOrderStore', () => {
     expect(store.stale()).toBe(false);
   });
 
+  it('syncParamInputs mirrors legs into params without flagging stale (#2033 QA)', () => {
+    const store = createStore();
+    store.applyResolved(resolvedPair());
+    expect(store.stale()).toBe(false);
+
+    store.syncParamInputs({ type: 'put', dte: 45 });
+
+    expect(store.paramInputs()).toEqual({
+      type: 'put', dte: 45, longDelta: 0.5, shortDelta: 0.4,
+    });
+    expect(store.stale()).toBe(false);
+  });
+
   it('selectTemplate records the id and invalidates resolved legs', () => {
     const store = createStore();
     store.applyResolved(resolvedPair());

@@ -1,4 +1,13 @@
 <div class="spread-pane" data-testid="spread-pane">
+  <!-- Sub-mode switch (F2) — legs = manual row picks; params = the
+       DTE/Δ resolver writing into the same leg list. F3 adds templates. -->
+  <div class="pill-group submode-switch">
+    <button type="button" class="pill" data-testid="submode-legs"
+      [class.active]="subMode() === 'legs'" (click)="onSubMode('legs')">Legs</button>
+    <button type="button" class="pill" data-testid="submode-params"
+      [class.active]="subMode() === 'params'" (click)="onSubMode('params')">Params</button>
+  </div>
+
   <!-- Leg rows — order is [long, short]; the side pills flip a row's
        role. Widens, not taller (PRD dialog constraint). -->
   <div class="leg-rows">
@@ -70,9 +79,19 @@
             <span class="inline-loading" [attr.data-testid]="'leg-' + i + '-unresolved'">—</span>
           }
         </div>
+
+        <div class="form-row leg-facts" [attr.data-testid]="'leg-' + i + '-facts'">
+          <span class="field-label">Actual</span>
+          <span class="mono">DTE {{ legDteText(i) }} · Δ {{ legDeltaText(i) }}</span>
+        </div>
       </div>
     }
   </div>
+
+  <!-- Params sub-mode (F2) — form + resolved readout under the leg list -->
+  @if (subMode() === 'params') {
+    <app-spread-params-form [symbol]="symbol()"></app-spread-params-form>
+  }
 
   <!-- Structure + readout -->
   <div class="spread-summary">

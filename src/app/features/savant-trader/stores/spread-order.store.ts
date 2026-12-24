@@ -96,6 +96,15 @@ export const SpreadOrderStore = signalStore(
         stale: store.legs().some((l) => l.source === 'resolved'),
       });
     },
+    /** Legs → params mirror (#2033 QA): a manual leg edit rewrites the
+     *  param inputs so the two UIs never drift — intentionally does
+     *  NOT touch `stale` (the params now describe the legs, not a
+     *  pending resolution intent). */
+    syncParamInputs(patch: Partial<SpreadParamInputs>): void {
+      patchState(store, {
+        paramInputs: { ...store.paramInputs(), ...patch },
+      });
+    },
     selectTemplate(templateId: string | null): void {
       patchState(store, {
         templateId,

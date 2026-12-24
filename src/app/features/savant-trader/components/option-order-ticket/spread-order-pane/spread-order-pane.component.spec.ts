@@ -17,6 +17,7 @@ import type {
   OptionChain,
   OptionInstrument,
   OptionInstrumentFilters,
+  OptionQuote,
 } from '../../../../../core/robinhood-mcp/types/robinhood-mcp.types';
 import {
   InstrumentType,
@@ -29,6 +30,11 @@ import {
 import { SignalDirection, SignalTimeframe } from '../../../common/constants';
 import { buildStOccurrenceDecisionId } from '../../../services/firestore-helpers';
 import type { SignalOccurrenceLike } from '../../../utils/computed-occurrences';
+import {
+  PARAM_DTE_OPTIONS,
+  snapToOptions,
+} from '../../../utils/spread-leg.util';
+import { formatLocalDate } from '../../../utils/utils';
 
 const SYMBOL = 'QQQ';
 const EXP = '2027-01-15';
@@ -83,6 +89,7 @@ describe('SpreadOrderPaneComponent', () => {
   let mcp: {
     getOptionChains: jest.Mock<Promise<OptionChain[]>, [string]>;
     getOptionInstruments: jest.Mock<Promise<OptionInstrument[]>, [OptionInstrumentFilters]>;
+    getOptionQuotes: jest.Mock<Promise<Map<string, OptionQuote>>, [string[]]>;
   };
   let tickets: ReturnType<typeof signal<Record<string, OrderTicket>>>;
   let ticketsBySymbol: ReturnType<typeof computed<Record<string, OrderTicket[]>>>;
@@ -161,6 +168,20 @@ describe('SpreadOrderPaneComponent', () => {
               (r) => r.strikePrice === f.strikePrice && r.type === f.type,
             )
           : AT_EXP,
+      ),
+      getOptionQuotes: jest.fn(
+        async (ids: string[]) =>
+          new Map<string, OptionQuote>(
+            ids.map((id) => [
+              id,
+              {
+                instrumentId: id,
+                lastTradePrice: 2.4,
+                previousClose: 2.4,
+                delta: 0.52,
+              },
+            ]),
+          ),
       ),
     };
     tickets = signal<Record<string, OrderTicket>>({});
@@ -346,5 +367,74 @@ describe('SpreadOrderPaneComponent', () => {
     await render();
 
     expect(q('swap-sides-btn')).toBeNull();
+  });
+
+  // ------------------------------------------------------------------
+  // Params sub-mode (F2, #2033)
+  // ------------------------------------------------------------------
+
+  it('switches to params mode and shows the param form', async () => {
+    await render();
+
+    q<HTMLButtonElement>('submode-params')!.click();
+    fixture.detectChanges();
+
+    expect(q('param-form')).toBeTruthy();
+    expect(q('param-type-call')).toBeTruthy();
+    expect(q('param-dte')).toBeTruthy();
+    expect(q('param-long-delta')).toBeTruthy();
+    expect(q('param-short-delta')).toBeTruthy();
+    expect(q('param-resolve-btn')).toBeTruthy();
+    // The leg list stays rendered — resolution lands in it.
+    expect(q('leg-card-0')).toBeTruthy();
+  });
+
+  // ------------------------------------------------------------------
+  // Legs → params sync + per-leg actuals (#2033 QA)
+  // ------------------------------------------------------------------
+
+  it('syncs the params UI with manual leg picks — type, snapped DTE, observed Δs', async () => {
+    await render({ manual: true });
+    await pickLeg(0, 'call', 560);
+    await pickLeg(1, 'call', 580);
+
+    const params = (component as any).store.paramInputs();
+    expect(params.type).toBe('call');
+    const days = Math.round(
+      (Date.parse(EXP) - Date.parse(formatLocalDate(new Date()))) / 86_400_000,
+    );
+    expect(params.dte).toBe(snapToOptions(days, PARAM_DTE_OPTIONS));
+    // Quotes mock yields observed 0.52 → snaps onto the 0.50 grid cell.
+    expect(params.longDelta).toBe(0.5);
+    expect(params.shortDelta).toBe(0.5);
+  });
+
+  it('shows actual DTE + observed delta under each leg', async () => {
+    await render({ manual: true });
+    await pickLeg(0, 'call', 560);
+
+    const facts = q('leg-0-facts')!.textContent!;
+    expect(facts).toMatch(/DTE \d+d/);
+    expect(facts).toContain('52Δ');
+    // An unpicked row reports unknowns, not fabricated values.
+    expect(q('leg-1-facts')!.textContent).toContain('DTE —');
+    expect(q('leg-1-facts')!.textContent).toContain('Δ —');
+  });
+
+  it('a param edit is not clobbered by the legs→params sync effect', async () => {
+    await render({ manual: true });
+    // A picked leg lands an observed delta (0.52 → param snaps to 0.50).
+    await pickLeg(0, 'call', 560);
+    const store = (component as any).store;
+    expect(store.paramInputs().longDelta).toBe(0.5);
+
+    // The user's own param pick must survive — the effect fires only
+    // on leg-side changes, never on the paramInputs it reads/writes.
+    store.setParam({ longDelta: 0.7 });
+    fixture.detectChanges();
+    await flush();
+    fixture.detectChanges();
+
+    expect(store.paramInputs().longDelta).toBe(0.7);
   });
 });
