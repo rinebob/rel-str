@@ -1823,9 +1823,12 @@ describe('RobinhoodMcpClient', () => {
       expect(quotes.get('opt-uuid-1')).toEqual({
         instrumentId: 'opt-uuid-1',
         lastTradePrice: 3.5,
+        markPrice: null,
+        adjustedMarkPrice: null,
         previousClose: 3,
         bidPrice: null,
         askPrice: null,
+        delta: null,
       } satisfies OptionQuote);
     });
 
@@ -1845,6 +1848,7 @@ describe('RobinhoodMcpClient', () => {
                   previous_close_price: '192.550000',
                   bid_price: '193.00',
                   ask_price: '193.70',
+                  delta: '0.452',
                 },
                 close: { instrument_id: 'opt-uuid-1', price: '192.55' },
               },
@@ -1860,9 +1864,12 @@ describe('RobinhoodMcpClient', () => {
       expect(quotes.get('opt-uuid-1')).toEqual({
         instrumentId: 'opt-uuid-1',
         lastTradePrice: 193.35,
+        markPrice: 193.35,
+        adjustedMarkPrice: null,
         previousClose: 192.55,
         bidPrice: 193.0,
         askPrice: 193.7,
+        delta: 0.452,
       } satisfies OptionQuote);
     });
 

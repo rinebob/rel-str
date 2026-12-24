@@ -505,12 +505,15 @@ export class RobinhoodMcpClient {
           // name is the equity shape's. mark is the better "current
           // price" anyway.
           lastTradePrice: this.toNumber(raw['last_trade_price']) ?? this.toNumber(raw['mark_price']),
+          markPrice: this.toNumber(raw['mark_price']),
+          adjustedMarkPrice: this.toNumber(raw['adjusted_mark_price']),
           previousClose:
             this.toNumber(close['price']) ??
             this.toNumber(raw['previous_close_price']) ??
             this.toNumber(raw['previous_close']),
           bidPrice: this.toNumber(raw['bid_price']),
           askPrice: this.toNumber(raw['ask_price']),
+          delta: this.toNumber(raw['delta']),
         };
       },
       (quote) => quote.instrumentId,

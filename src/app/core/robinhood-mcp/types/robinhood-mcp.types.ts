@@ -134,9 +134,18 @@ export interface EquityQuote {
 export interface OptionQuote {
   instrumentId: string;
   lastTradePrice: number | null;
+  /** Raw wire `mark_price` / `adjusted_mark_price` — kept distinct so
+   *  mark-first consumers (the live-resolution adapter) can mirror the
+   *  BE `quoteMark` priority: adjusted → mark → last trade (#2033). */
+  markPrice?: number | null;
+  adjustedMarkPrice?: number | null;
   previousClose: number | null;
   bidPrice?: number | null;
   askPrice?: number | null;
+  /** Black-Scholes delta carried on the wire's quote object (RH computes
+   *  it server-side) — the coordinate the param builder resolves legs
+   *  against (#2033). */
+  delta?: number | null;
 }
 
 // ---------------------------------------------------------------------------
