@@ -29,6 +29,7 @@ import {
   symbolNavMethods,
   type NavFilter,
 } from './symbol-nav.feature';
+import { DERIVED_ANY, type DerivedListFilter } from '../common/constants';
 import { deriveParamsId, deriveSetParamsId, docConfigs } from './swing-analysis.types';
 import type {
   SwingConfigDoc,
@@ -117,6 +118,10 @@ export interface SwingAnalysisState {
   configLibraryLoading: boolean;
   /** Watchlist filter narrowing the nav sequence; 'ALL' = all tracked. */
   navFilter: NavFilter;
+  /** Derived pick narrowing the nav sequence to `list ∩ derived`
+   *  (#1991); DERIVED_ANY = no narrowing. zw:* keys are compile-time
+   *  constants — the pick can't go stale against a catalog emission. */
+  navDerivedFilter: DerivedListFilter;
 }
 
 const initialState: SwingAnalysisState = {
@@ -134,6 +139,7 @@ const initialState: SwingAnalysisState = {
   configLibrary: [],
   configLibraryLoading: false,
   navFilter: 'ALL',
+  navDerivedFilter: DERIVED_ANY,
 };
 
 // =============================================================================

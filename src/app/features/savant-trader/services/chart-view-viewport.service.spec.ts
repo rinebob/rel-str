@@ -5,7 +5,8 @@ import { computed, provideZonelessChangeDetection, signal } from '@angular/core'
 import { SymbolListStore } from '../stores/symbol-list.store';
 import { LatestRunStore } from '../stores/latest-run.store';
 import { ChartViewViewportService } from './chart-view-viewport.service';
-import { NO_MEMBERSHIP, isScanSource, scanSourceRecipeId } from '../common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP, isScanSource, scanSourceRecipeId, type DerivedListFilter } from '../common/constants';
+import type { RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import type { SymbolListDef } from '../common/symbol-list-defs';
 import type { ScanLatestRun } from '@st/scanner';
 import { scanRun } from '../testing/scan-fixtures';
@@ -46,6 +47,7 @@ describe('ChartViewViewportService', () => {
       })),
       untriagedSymbols: signal(untriaged),
       trackedSymbols: signal(tracked),
+      derivedFilterOptionGroups: signal<RhSelectOptionGroup<DerivedListFilter>[]>([]),
       loadTrackedSymbols: jest.fn(),
     };
     // Signal-backed mock — same contract as the real store (latestRuns
@@ -203,5 +205,117 @@ describe('ChartViewViewportService', () => {
     service.setActiveSource('primary');
     expect(service.activeList()).toBe('primary');
     expect(service.viewportSymbols()).toEqual(['AAPL']);
+  });
+
+  // #1991 — the derived pick intersects the resolved source set: the pane
+  // renders `list ∩ derived` via the shared resolveDerivedSymbols seam.
+  // Scan sources are unhandled by design — the pick never narrows them.
+  describe('derived filter (#1991)', () => {
+    const zw = { 'zw:w-long': ['AAPL'] };
+
+    it('defaults to DERIVED_ANY — the source pick alone decides the pane', () => {
+      const { service } = setup([listDef('primary', ['AAPL', 'MSFT'])], [], [], new Map(), zw);
+      expect(service.activeDerived()).toBe(DERIVED_ANY);
+      expect(service.derivedFilterOptionGroups()).toEqual([]);
+      service.setActiveSource('primary');
+      expect(service.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+    });
+
+    it('intersects a named list — a list member outside the window drops', () => {
+      const { service } = setup([listDef('primary', ['AAPL', 'MSFT'])], [], [], new Map(), zw);
+      service.setActiveSource('primary');
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['AAPL']);
+    });
+
+    it('excludes a window member that is not in the list — derived never widens the pool', () => {
+      const { service } = setup(
+        [listDef('primary', ['AAPL'])],
+        [],
+        [],
+        new Map(),
+        { 'zw:w-long': ['AAPL', 'TSLA'] },
+      );
+      service.setActiveSource('primary');
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['AAPL']);
+    });
+
+    it('narrows the ALL union — tracked ∩ derived', () => {
+      const { service } = setup(
+        [listDef('primary', ['AAPL', 'MSFT']), listDef('secondary', ['TSLA'])],
+        [],
+        [],
+        new Map(),
+        zw,
+      );
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['AAPL']);
+    });
+
+    it('narrows the untriaged pool — NO_MEMBERSHIP ∩ derived', () => {
+      const { service } = setup([], ['NEW1', 'NEW2'], [], new Map(), { 'zw:w-long': ['NEW2'] });
+      service.setActiveSource(NO_MEMBERSHIP);
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['NEW2']);
+    });
+
+    it('an absent zw:* key narrows to empty — never pass-through', () => {
+      const { service } = setup([listDef('primary', ['AAPL'])], [], [], new Map(), zw);
+      service.setActiveSource('primary');
+      service.setActiveDerivedFilter('zw:w-short');
+      expect(service.viewportSymbols()).toEqual([]);
+    });
+
+    it('empty intersection → empty pane, no fallback', () => {
+      const { service } = setup(
+        [listDef('primary', ['MSFT'])],
+        [],
+        [],
+        new Map(),
+        zw,
+      );
+      service.setActiveSource('primary');
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual([]);
+    });
+
+    it('DERIVED_ANY restores the full resolved pool', () => {
+      const { service } = setup([listDef('primary', ['AAPL', 'MSFT'])], [], [], new Map(), zw);
+      service.setActiveSource('primary');
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['AAPL']);
+      service.setActiveDerivedFilter(DERIVED_ANY);
+      expect(service.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+    });
+
+    it('the pick persists across source switches — root-scoped like activeSource', () => {
+      const { service } = setup(
+        [listDef('primary', ['AAPL', 'MSFT']), listDef('secondary', ['TSLA', 'NVDA'])],
+        [],
+        [],
+        new Map(),
+        { 'zw:w-long': ['AAPL', 'NVDA'] },
+      );
+      service.setActiveDerivedFilter('zw:w-long');
+      service.setActiveSource('primary');
+      expect(service.viewportSymbols()).toEqual(['AAPL']);
+      service.setActiveSource('secondary');
+      expect(service.viewportSymbols()).toEqual(['NVDA']);
+    });
+
+    it('scan sources are unhandled — the derived pick never narrows scan rows', () => {
+      const { service } = setup(
+        [],
+        [],
+        [],
+        new Map([['gainers', scanRun('gainers', ['NEW1', 'NEW2'])]]),
+        zw,
+      );
+      service.setNewOnly(false);
+      service.setActiveSource('scan:gainers');
+      service.setActiveDerivedFilter('zw:w-long');
+      expect(service.viewportSymbols()).toEqual(['NEW1', 'NEW2']);
+    });
   });
 });

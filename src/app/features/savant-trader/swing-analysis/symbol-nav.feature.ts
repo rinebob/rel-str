@@ -15,9 +15,11 @@
 import { computed, effect } from '@angular/core';
 import { patchState, WritableStateSource } from '@ngrx/signals';
 
-import { isLiveListFilter, NO_MEMBERSHIP, SymbolListFilter } from '../common/constants';
+import { isLiveListFilter, NO_MEMBERSHIP, SymbolListFilter, type DerivedListFilter } from '../common/constants';
 import type { SymbolListDef } from '../common/symbol-list-defs';
+import type { RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import type { SwingAnalysisState } from './swing-analysis.store';
+import { resolveDerivedSymbols } from '../utils/utils';
 
 /** Nav filter: all tracked symbols, one Symbol List name, or NO_MEMBERSHIP. */
 export type NavFilter = SymbolListFilter;
@@ -26,6 +28,7 @@ export type NavFilter = SymbolListFilter;
 export interface SymbolNavComputedInput {
   symbol(): string;
   navFilter(): NavFilter;
+  navDerivedFilter(): DerivedListFilter;
 }
 
 /** Minimal view of SymbolListStore the nav sequence reads. */
@@ -34,6 +37,7 @@ export interface SymbolNavListsInput {
   symbolLists(): Record<string, string[]>;
   trackedSymbols(): string[];
   unlistedSymbols(): string[];
+  derivedFilterOptionGroups(): RhSelectOptionGroup<DerivedListFilter>[];
 }
 
 /** Store API the nav methods need — state + the nav computeds + setSymbol. */
@@ -58,15 +62,21 @@ export function symbolNavComputedBlock(
    * Ordered nav sequence — alphabetical tracked symbols for ALL, the
    * watchlist's stored order filtered to tracked symbols (drops stale
    * list entries that are no longer tracked), or the canonical unlisted
-   * set for NO_MEMBERSHIP.
+   * set for NO_MEMBERSHIP. The derived pick (#1991) post-filters the
+   * resolved sequence — `list ∩ derived`, empty set empties the pane.
    */
   const navSequence = computed((): string[] => {
     const tracked = lists.trackedSymbols();
     const filter = state.navFilter();
-    if (filter === 'ALL') return tracked;
-    if (filter === NO_MEMBERSHIP) return lists.unlistedSymbols();
     const trackedSet = new Set(tracked);
-    return (lists.symbolLists()[filter] ?? []).filter((s) => trackedSet.has(s));
+    const base =
+      filter === 'ALL'
+        ? tracked
+        : filter === NO_MEMBERSHIP
+          ? lists.unlistedSymbols()
+          : (lists.symbolLists()[filter] ?? []).filter((s) => trackedSet.has(s));
+    const derived = resolveDerivedSymbols(lists.symbolLists(), state.navDerivedFilter());
+    return derived ? base.filter((s) => derived.has(s.toUpperCase())) : base;
   });
   /** Index of the current symbol in the sequence — -1 when outside it. */
   const navIndex = computed(() => navSequence().indexOf(state.symbol()));
@@ -76,6 +86,8 @@ export function symbolNavComputedBlock(
     navIndex,
     /** Passthrough to the canonical tracked-symbols universe. */
     trackedSymbols: lists.trackedSymbols,
+    /** Grouped derived-filter options — the #1992 nav-dropdown seam. */
+    derivedFilterOptionGroups: lists.derivedFilterOptionGroups,
     /** Position label — "N of M" in sequence, "— of M" outside it. */
     navPosition: computed(() => {
       const i = navIndex();
@@ -94,11 +106,17 @@ export function symbolNavMethods(store: SymbolNavStoreApi, deps: SymbolNavDeps) 
       deps.lists.catalog().some((def) => def.key === key),
     );
 
+  /** Jump to the resolved sequence's first symbol so position reads
+   *  "1 of N" — without this the stale symbol shows "— of N". */
+  function jumpToSeqStart(): void {
+    const seq = store.navSequence();
+    if (seq.length > 0 && store.symbol() !== seq[0]) store.setSymbol(seq[0]);
+  }
+
   function applyNavFilter(filter: NavFilter): void {
     const next = filterExists(filter) ? filter : 'ALL';
     patchState(store, { navFilter: next });
-    const seq = store.navSequence();
-    if (seq.length > 0 && store.symbol() !== seq[0]) store.setSymbol(seq[0]);
+    jumpToSeqStart();
   }
 
   effect(() => {
@@ -135,6 +153,16 @@ export function symbolNavMethods(store: SymbolNavStoreApi, deps: SymbolNavDeps) 
      */
     setNavFilter(filter: NavFilter): void {
       applyNavFilter(filter);
+    },
+
+    /**
+     * Set the derived pick (#1991) — narrows the nav sequence to
+     * `list ∩ derived`; DERIVED_ANY clears it. Jumps to the narrowed
+     * sequence's first symbol like a nav-filter change.
+     */
+    setNavDerivedFilter(filter: DerivedListFilter): void {
+      patchState(store, { navDerivedFilter: filter });
+      jumpToSeqStart();
     },
 
     /** Advance to the next symbol in the sequence — wraps to first. */

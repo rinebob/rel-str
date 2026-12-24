@@ -39,7 +39,8 @@ import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
 import { SymbolListService } from '../services/symbol-list.service';
 import { SignalService } from '../services/signal.service';
 import { SymbolListStore } from '../stores/symbol-list.store';
-import { NO_MEMBERSHIP } from '../common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP } from '../common/constants';
+import type { StSymbolProfile } from '../services/types';
 import { SYSTEM_LIST_KEYS } from '../common/symbol-list-defs';
 import { SYSTEM_LIST_DEFS, systemListDef, type SymbolListDef } from '../common/symbol-list-defs';
 import type { Company } from '../../shared/types/rs.interfaces';
@@ -94,6 +95,7 @@ interface NavSetup {
 function setupNav(
   companies: Company[] = [],
   lists: { name: string; symbols: string[] }[] = [],
+  profiles: StSymbolProfile[] = [],
 ): NavSetup {
   const watchSubject = new Subject<SymbolListDef[]>();
   const db = { getTrackedSymbols$: jest.fn(() => of(companies)) };
@@ -127,7 +129,7 @@ function setupNav(
       },
       { provide: RelStrDbV2Service, useValue: db },
       { provide: SymbolListService, useValue: listService },
-      { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of([])) } },
+      { provide: SignalService, useValue: { getAllSymbols: jest.fn(() => of(profiles)) } },
       { provide: DsToastService, useValue: { open: jest.fn() } },
       SwingAnalysisStore,
       SymbolListStore,
@@ -355,6 +357,112 @@ describe('SwingAnalysisStore next/prev navigation', () => {
 
     store.nextSymbol();
     expect(store.symbol()).toBe('AAA');
+  });
+});
+
+// =============================================================================
+// navDerivedFilter — list ∩ derived on the nav sequence (#1991)
+// =============================================================================
+
+describe('SwingAnalysisStore nav derived filter (#1991)', () => {
+  const companies = [makeCompany('AAA'), makeCompany('BBB'), makeCompany('MSFT'), makeCompany('NVDA')];
+  /** Worker-stamped profiles → zw:* membership in the real store's symbolLists. */
+  const longProfiles = (symbols: string[]): StSymbolProfile[] =>
+    symbols.map((symbol) => ({
+      symbol,
+      enabled: true,
+      createdAt: '2026-01-01',
+      weeklyZoneWindow: 'long',
+    }));
+
+  async function setupDerived(lists: { name: string; symbols: string[] }[], zwLong: string[]) {
+    const { store, listStore, emitLists } = setupNav(companies, lists, longProfiles(zwLong));
+    listStore.loadSymbolLists();
+    emitLists();
+    await listStore.loadProfiles();
+    store.loadTrackedSymbols();
+    return { store };
+  }
+
+  it('defaults to DERIVED_ANY — the nav filter alone decides the sequence', async () => {
+    const { store } = await setupDerived([{ name: 'my-picks', symbols: ['AAA', 'MSFT'] }], ['AAA']);
+    expect(store.navDerivedFilter()).toBe(DERIVED_ANY);
+    store.setNavFilter('my-picks');
+    expect(store.navSequence()).toEqual(['AAA', 'MSFT']);
+  });
+
+  it('intersects a named list — a list member outside the window drops', async () => {
+    const { store } = await setupDerived([{ name: 'my-picks', symbols: ['AAA', 'MSFT'] }], ['AAA']);
+    store.setNavFilter('my-picks');
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual(['AAA']);
+  });
+
+  it('excludes a window member that is not in the list — derived never widens the pool', async () => {
+    const { store } = await setupDerived([{ name: 'my-picks', symbols: ['AAA'] }], ['AAA', 'BBB']);
+    store.setNavFilter('my-picks');
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual(['AAA']);
+  });
+
+  it('narrows ALL — tracked ∩ derived', async () => {
+    const { store } = await setupDerived([], ['AAA', 'NVDA']);
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual(['AAA', 'NVDA']);
+  });
+
+  it('narrows the untriaged pool — NO_MEMBERSHIP ∩ derived', async () => {
+    const { store } = await setupDerived(
+      [{ name: SYSTEM_LIST_KEYS.PRIMARY, symbols: ['NVDA'] }],
+      ['AAA'],
+    );
+    store.setNavFilter(NO_MEMBERSHIP);
+    store.setNavDerivedFilter('zw:w-long');
+    // Untriaged = AAA/BBB/MSFT; only AAA is in the window.
+    expect(store.navSequence()).toEqual(['AAA']);
+  });
+
+  it('empty intersection → empty sequence, nav disabled, no fallback', async () => {
+    const { store } = await setupDerived([{ name: 'my-picks', symbols: ['AAA'] }], ['BBB']);
+    store.setNavFilter('my-picks');
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual([]);
+    expect(store.navEnabled()).toBe(false);
+    expect(store.navPosition()).toBe('— of 0');
+  });
+
+  it('setNavDerivedFilter jumps to the narrowed sequence\'s first symbol', async () => {
+    const { store } = await setupDerived([], ['MSFT', 'NVDA']);
+    store.setSymbol('AAA');
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.symbol()).toBe('MSFT');
+    expect(store.navPosition()).toBe('1 of 2');
+  });
+
+  it('the pick persists across a navFilter switch — jump lands on the narrowed sequence', async () => {
+    const { store } = await setupDerived(
+      [
+        { name: 'my-picks', symbols: ['AAA', 'MSFT'] },
+        { name: 'other', symbols: ['BBB', 'NVDA'] },
+      ],
+      ['AAA', 'NVDA'],
+    );
+    store.setNavDerivedFilter('zw:w-long');
+    store.setNavFilter('my-picks');
+    expect(store.navSequence()).toEqual(['AAA']);
+    store.setNavFilter('other');
+    expect(store.navSequence()).toEqual(['NVDA']);
+    expect(store.symbol()).toBe('NVDA');
+    expect(store.navPosition()).toBe('1 of 1');
+  });
+
+  it('DERIVED_ANY restores the full sequence', async () => {
+    const { store } = await setupDerived([{ name: 'my-picks', symbols: ['AAA', 'MSFT'] }], ['AAA']);
+    store.setNavFilter('my-picks');
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual(['AAA']);
+    store.setNavDerivedFilter(DERIVED_ANY);
+    expect(store.navSequence()).toEqual(['AAA', 'MSFT']);
   });
 });
 

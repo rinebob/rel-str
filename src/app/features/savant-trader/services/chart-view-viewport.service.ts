@@ -8,12 +8,15 @@
 import { Injectable, inject, computed, signal } from '@angular/core';
 
 import {
+  DERIVED_ANY,
   isLiveListFilter,
   isScanSource,
   scanSourceRecipeId,
   NO_MEMBERSHIP,
+  type DerivedListFilter,
   type SymbolListFilter,
 } from '../common/constants';
+import { resolveDerivedSymbols } from '../utils/utils';
 import { SymbolListStore } from '../stores/symbol-list.store';
 import { LatestRunStore } from '../stores/latest-run.store';
 
@@ -32,6 +35,15 @@ export class ChartViewViewportService {
    *  row so tracked ones are never locked out, #1258). List sources
    *  ignore it. */
   readonly newOnly = signal(true);
+
+  /** The selected derived pick (#1991) — DERIVED_ANY = no narrowing.
+   *  Root-scoped like activeSource: the pick persists across page
+   *  visits. zw:* keys are compile-time constants — no liveness mask. */
+  readonly activeDerived = signal<DerivedListFilter>(DERIVED_ANY);
+
+  /** Grouped derived-filter options for the second dropdown — the
+   *  #1992 header binding seam. */
+  readonly derivedFilterOptionGroups = computed(() => this.symbolListStore.derivedFilterOptionGroups());
 
   /** The live source — masks a deleted list key back to 'ALL'. Scan keys
    *  are never live-list filters and pass through untouched. */
@@ -64,21 +76,30 @@ export class ChartViewViewportService {
       return [...tickers].filter((t) => !tracked.has(t));
     }
 
-    if (source === 'ALL') {
-      // Union of real list members only — derived zw:* lists live in
-      // symbolLists for keyed lookups but aren't "the user's lists".
-      const all = new Set<string>();
-      for (const def of this.symbolListStore.catalog()) {
-        for (const s of def.symbols) all.add(s);
+    const resolveSourceSymbols = (): string[] => {
+      if (source === 'ALL') {
+        // Union of real list members only — derived zw:* lists live in
+        // symbolLists for keyed lookups but aren't "the user's lists".
+        const all = new Set<string>();
+        for (const def of this.symbolListStore.catalog()) {
+          for (const s of def.symbols) all.add(s);
+        }
+        return [...all];
       }
-      return [...all];
-    }
 
-    if (source === NO_MEMBERSHIP) {
-      return this.symbolListStore.untriagedSymbols();
-    }
+      if (source === NO_MEMBERSHIP) {
+        return this.symbolListStore.untriagedSymbols();
+      }
 
-    return this.symbolListStore.symbolLists()[source] ?? [];
+      return this.symbolListStore.symbolLists()[source] ?? [];
+    };
+    const resolved = resolveSourceSymbols();
+
+    // Derived post-filter (#1991) — every list-class source narrows to
+    // `source ∩ derived`; scan sources returned above, unhandled by
+    // design. Empty set empties the pane, never falls back.
+    const derived = resolveDerivedSymbols(this.symbolListStore.symbolLists(), this.activeDerived());
+    return derived ? resolved.filter((s) => derived.has(s.toUpperCase())) : resolved;
   });
 
   /** Set the active source. NO_MEMBERSHIP and scan sources (with New-only
@@ -98,5 +119,10 @@ export class ChartViewViewportService {
       this.symbolListStore.loadTrackedSymbols();
     }
     this.newOnly.set(value);
+  }
+
+  /** Set the derived pick — DERIVED_ANY clears the intersect. */
+  setActiveDerivedFilter(filter: DerivedListFilter): void {
+    this.activeDerived.set(filter);
   }
 }
