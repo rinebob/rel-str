@@ -52,4 +52,27 @@ describe('SymbolListActionsComponent', () => {
 
     expect(events).toEqual([{ symbol: 'aapl', listKey: 'MONITOR' }]);
   });
+
+  it('suppresses the chip for an excludeFromActions def — ETFS never renders a toggle (#2086)', () => {
+    fixture.componentRef.setInput('listCatalog', [
+      listDef('PRIMARY', 'Primary', 'exclusive', 0, ['AAPL']),
+      listDef('MONITOR', 'Monitor', 'nonexclusive', 5),
+      { ...listDef('ETFS', 'ETFs', 'nonexclusive', 6, ['AAPL']), excludeFromActions: true },
+    ]);
+    fixture.detectChanges();
+
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.textContent.trim())).toEqual(['star', 'history']);
+  });
+
+  it('a hidden def still renders no chip — independent of excludeFromActions', () => {
+    fixture.componentRef.setInput('listCatalog', [
+      listDef('PRIMARY', 'Primary', 'exclusive', 0),
+      { ...listDef('secret', 'Secret', 'exclusive', 7), hidden: true },
+    ]);
+    fixture.detectChanges();
+
+    const buttons = Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.textContent.trim())).toEqual(['star']);
+  });
 });

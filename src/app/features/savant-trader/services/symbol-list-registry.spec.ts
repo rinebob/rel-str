@@ -6,7 +6,10 @@
 import { toDef, fallbackDefs } from './symbol-list-registry';
 import {
   normalizeListSymbols,
+  ALL_LEGACY_LIST_IDS,
+  SYSTEM_LIST_DEFS,
   SYSTEM_LIST_KEYS,
+  systemListDef,
 } from '../common/symbol-list-defs';
 
 describe('symbol-list-registry — canonical symbols', () => {
@@ -47,6 +50,27 @@ describe('symbol-list-registry — canonical symbols', () => {
     it('a missing or non-array symbols field yields []', () => {
       expect(toDef({ key: 'X' }).symbols).toEqual([]);
       expect(toDef({ key: 'X', symbols: 'nope' }).symbols).toEqual([]);
+    });
+
+    it('carries excludeFromActions + meta through — the ETFS doc fields must survive the read path (#2086)', () => {
+      const def = toDef({
+        key: 'ETFS',
+        label: 'ETFs',
+        order: 6,
+        role: 'nonexclusive',
+        hidden: false,
+        excludeFromActions: true,
+        symbols: ['SPY'],
+        meta: { SPY: { tags: ['broad-market', 'us-large'] } },
+      });
+      expect(def.excludeFromActions).toBe(true);
+      expect(def.meta).toEqual({ SPY: { tags: ['broad-market', 'us-large'] } });
+    });
+
+    it('docs without the flags produce absent fields, not fabricated values', () => {
+      const def = toDef({ key: 'PRIMARY', role: 'exclusive' });
+      expect(def.excludeFromActions).toBeUndefined();
+      expect(def.meta).toBeUndefined();
     });
   });
 
@@ -102,6 +126,31 @@ describe('symbol-list-registry — canonical symbols', () => {
       for (const key of Object.values(SYSTEM_LIST_KEYS)) {
         expect(defs.some((d) => d.key === key)).toBe(true);
       }
+    });
+  });
+
+  describe('ETFS system def (#2077)', () => {
+    it('SYSTEM_LIST_KEYS.ETFS is registered and resolves to the canonical def', () => {
+      expect(SYSTEM_LIST_KEYS.ETFS).toBe('ETFS');
+      expect(systemListDef('ETFS')).toEqual({
+        key: 'ETFS',
+        label: 'ETFs',
+        order: 6,
+        role: 'nonexclusive',
+        hidden: false,
+        excludeFromActions: true,
+      });
+    });
+
+    it('ETFS has no legacy name — absent from ALL_LEGACY_LIST_IDS', () => {
+      expect(ALL_LEGACY_LIST_IDS).not.toContain('ETFS');
+    });
+
+    it('materializes ETFS like every other system def — template fields land on the doc', () => {
+      const defs = fallbackDefs('u', []);
+      const etfs = defs.find((d) => d.key === 'ETFS');
+      expect(etfs).toMatchObject({ order: 6, role: 'nonexclusive', excludeFromActions: true });
+      expect(etfs?.symbols).toEqual([]);
     });
   });
 });

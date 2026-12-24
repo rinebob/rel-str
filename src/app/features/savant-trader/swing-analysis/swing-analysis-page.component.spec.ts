@@ -1262,7 +1262,7 @@ describe('SwingAnalysisPageComponent — company info strip', () => {
     const groups = Array.from(select.querySelectorAll('optgroup'));
     expect(groups.map((group) => group.label)).toEqual(['Triage', 'My lists']);
     const values = Array.from(select.querySelectorAll('option')).map((o) => (o as HTMLOptionElement).value);
-    expect(values).toEqual(['ALL', 'NEW', 'PRIMARY', 'SECONDARY', 'NEUTRAL', 'AVOID', 'HIDE', 'NO_MEMBERSHIP', 'MONITOR', 'my-picks']);
+    expect(values).toEqual(['ALL', 'NEW', 'PRIMARY', 'SECONDARY', 'NEUTRAL', 'AVOID', 'HIDE', 'NO_MEMBERSHIP', 'MONITOR', 'ETFS', 'my-picks']);
     expect(select.textContent).toContain('Not triaged');
     expect(select.textContent).toContain('my-picks');
   });

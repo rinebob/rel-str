@@ -25,6 +25,12 @@ export interface SymbolListDef {
   role: SymbolListRole;
   /** Excluded from filter dropdowns when true. */
   hidden: boolean;
+  /** No SymbolListActions toggle chip — curated system lists (ETFS) are
+   *  maintained by a seed script, not the filing UI (#2077). */
+  excludeFromActions?: boolean;
+  /** Per-symbol tag map (`[groupTag, ...specificTags]`) — declared for the
+   *  writer's typecheck; no FE reader consumes it until the grouping UI. */
+  meta?: Record<string, { tags: string[] }>;
   symbols: string[];
   userId?: string;
   createdAt?: Timestamp;
@@ -65,6 +71,7 @@ export const SYSTEM_LIST_KEYS = {
   AVOID: 'AVOID',
   HIDE: 'HIDE',
   MONITOR: 'MONITOR',
+  ETFS: 'ETFS',
 } as const;
 
 export type SystemListKey = (typeof SYSTEM_LIST_KEYS)[keyof typeof SYSTEM_LIST_KEYS];
@@ -91,7 +98,7 @@ export const USER_LIST_ORDER_START = 100;
 
 /** Seed template — metadata stamped onto system docs at materialization. */
 export const SYSTEM_LIST_DEFS: ReadonlyArray<
-  Pick<SymbolListDef, 'key' | 'label' | 'order' | 'role' | 'hidden'>
+  Pick<SymbolListDef, 'key' | 'label' | 'order' | 'role' | 'hidden' | 'excludeFromActions'>
 > = [
   // Inbox list — exclusive, sorts ahead of the triage block. A symbol sits
   // here until it's filed; moveToList strips NEW on re-filing like any
@@ -103,6 +110,10 @@ export const SYSTEM_LIST_DEFS: ReadonlyArray<
   { key: SYSTEM_LIST_KEYS.AVOID,     label: 'Avoid',     order: 3, role: 'exclusive',    hidden: false },
   { key: SYSTEM_LIST_KEYS.HIDE,      label: 'Hidden',    order: 4, role: 'exclusive',    hidden: false },
   { key: SYSTEM_LIST_KEYS.MONITOR,   label: 'Monitor',   order: 5, role: 'nonexclusive', hidden: false },
+  // Curated ETF list — nonexclusive overlay seeded by
+  // functions/scripts/seed-etf-list.ts (Thread #2077). Not a filing
+  // bucket: excludeFromActions keeps its toggle chip off the chip row.
+  { key: SYSTEM_LIST_KEYS.ETFS,      label: 'ETFs',      order: 6, role: 'nonexclusive', hidden: false, excludeFromActions: true },
 ];
 
 const SYSTEM_DEF_BY_KEY = new Map(SYSTEM_LIST_DEFS.map((d) => [d.key, d]));

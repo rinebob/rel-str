@@ -37,7 +37,8 @@ export class SymbolListActionsComponent {
 
   readonly systemActionLists = computed(() =>
     this.listCatalog().filter(
-      (list) => list.order < USER_LIST_ORDER_START && !list.hidden,
+      (list) =>
+        list.order < USER_LIST_ORDER_START && !list.hidden && !list.excludeFromActions,
     ),
   );
 

@@ -38,6 +38,10 @@ export function toDef(data: DocumentData): SymbolListDef {
     order: typeof data['order'] === 'number' ? data['order'] : 0,
     role,
     hidden: data['hidden'] === true,
+    // Seed-written fields (ETFS, #2077) — absent on user docs; carried
+    // through so the catalog def can suppress the chip / expose tags.
+    excludeFromActions: data['excludeFromActions'] === true || undefined,
+    meta: data['meta'],
     symbols: normalizeListSymbols(data['symbols']),
     userId: data['userId'],
     createdAt: data['createdAt'],
