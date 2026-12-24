@@ -100,6 +100,7 @@
                   <th class="num">Ask</th>
                   <th class="num">Vol</th>
                   <th class="num">OI</th>
+                  <th class="num">Capital</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,25 +137,43 @@
                           <td class="num">{{ pl.ask | number:'1.2-2' }}</td>
                           <td class="num">{{ pl.volume }}</td>
                           <td class="num">{{ pl.openInterest }}</td>
-                        } @else if (mintedLeg(leg); as ml) {
                           <td class="num">—</td>
+                        } @else if (mintedLeg(leg); as ml) {
+                          <td class="num" title="Underlying close on entry date">{{ undCloseText(row.entryDate) }}</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td class="contract-id" [title]="ml.contractId">
+                            <span class="type-badge" [class.put]="ml.optionType === OptionType.PUT">{{ ml.optionType | uppercase }}</span>
                             <span class="side-badge" [class.side-short]="ml.side === TradeSide.SHORT" [title]="ml.side === TradeSide.SHORT ? 'Sold to open' : 'Bought to open'">{{ sideLabel(ml.side) }}</span>
                             {{ ml.contractId }}
+                            @if (ml.quantity != null) {
+                              <span class="qty-badge" title="Contracts in this leg">×{{ ml.quantity }}</span>
+                            }
+                            @if (ml.premium != null) {
+                              <span class="prem-badge" title="Entry fill price (ledger premium)">@{{ ml.premium | number:'1.2-2' }}</span>
+                            }
                             @if (first && row.legs.length > 1) {
                               <span class="legs-badge" title="Position row — the checkbox selects the whole day">{{ row.legs.length }} legs</span>
+                            }
+                            @if (first && row.positionStatus; as st) {
+                              <span class="status-badge" [class.status-open]="st === 'OPEN'" title="Position status">{{ positionStatusLabel(st) }}</span>
+                            }
+                            @if (first && row.closeDate) {
+                              <span class="close-date" title="Position's last leg-close date">· {{ row.closeDate }}</span>
+                            }
+                            @if (first && row.netCost != null) {
+                              <span class="net-cost" title="Net cash flow at open — + credit collected, − debit paid">net {{ netCostText(row) }}</span>
                             }
                           </td>
                           <td class="num">—</td>
                           <td class="num">{{ ml.strike | number:'1.2-2' }}</td>
                           <td>{{ ml.expiration }}</td>
+                          <td class="num" title="Days to expiry at entry">{{ dteFor(row.entryDate, ml.expiration) }}</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
-                          <td class="num">—</td>
+                          <td class="num" title="Margin/collateral reserved by the position">{{ first && row.capitalRequired != null ? (row.capitalRequired | currency:'USD':'symbol':'1.0-0') : '' }}</td>
                         } @else if (stockLeg(leg); as sl) {
                           <td class="num">{{ sl.underlyingClose | number:'1.2-2' }}</td>
                           <td class="num">—</td>
@@ -168,6 +187,7 @@
                           <td class="num">—</td>
                           <td class="num">—</td>
                           <td class="num">—</td>
+                          <td class="num" title="Margin/collateral reserved by the position">{{ first && row.capitalRequired != null ? (row.capitalRequired | currency:'USD':'symbol':'1.0-0') : '' }}</td>
                         }
                       </tr>
                     } @empty {
@@ -181,7 +201,18 @@
                         </td>
                         <td class="entry-date">{{ row.entryDate }}</td>
                         <td class="dow-cell">{{ dow(row.entryDate) }}</td>
-                        <td class="marker-cell" colspan="12">position has no leg data</td>
+                        <td class="marker-cell" colspan="13">position has no leg data
+                          @if (row.positionStatus; as st) {
+                            <span class="status-badge" [class.status-open]="st === 'OPEN'" title="Position status">{{ positionStatusLabel(st) }}</span>
+                          }
+                          @if (row.closeDate) {
+                            <span class="close-date" title="Position's last leg-close date">· {{ row.closeDate }}</span>
+                          }
+                          @if (row.netCost != null) {
+                            <span class="net-cost" title="Net cash flow at open — + credit collected, − debit paid">net {{ netCostText(row) }}</span>
+                          }
+                        </td>
+                        <td class="num" title="Margin/collateral reserved by the position">{{ row.capitalRequired != null ? (row.capitalRequired | currency:'USD':'symbol':'1.0-0') : '—' }}</td>
                       </tr>
                     }
                   } @else {
@@ -190,7 +221,7 @@
                         <input type="checkbox" disabled [attr.aria-label]="'No pick on ' + row.entryDate">
                       </td>
                       <td class="entry-date">{{ row.entryDate }}</td>
-                      <td class="marker-cell" colspan="13">{{ noSelectionLabel(row.reason) }}</td>
+                      <td class="marker-cell" colspan="14">{{ noSelectionLabel(row.reason) }}</td>
                     </tr>
                   }
                 }

@@ -133,6 +133,38 @@ describe('mintedPositionToRow', () => {
     expect(row.kind).toBe('position');
     expect(row.legs).toHaveLength(0);
   });
+
+  it('mints positionStatus + the latest leg closeDate onto the row (#2048)', () => {
+    const row = mintedPositionToRow(
+      position({
+        status: OptionsPositionStatus.CLOSED,
+        legs: [
+          leg({ closeDate: '2026-04-08' }),
+          leg({ id: 'PUT-540.00-2027-01-15', contractID: 'QQQ270115P00540000', closeDate: '2026-04-10' }),
+        ],
+      }),
+    );
+    expect(row.positionStatus).toBe('CLOSED');
+    expect(row.closeDate).toBe('2026-04-10');
+  });
+
+  it('open positions mint status with no closeDate — the chip reads honestly (#2048)', () => {
+    const row = mintedPositionToRow(position());
+    expect(row.positionStatus).toBe('OPEN');
+    expect(row.closeDate).toBeUndefined();
+  });
+
+  it('mints netCost only when the ledger carries it — signed dollars at open (#2048 QA)', () => {
+    expect(mintedPositionToRow(position({ netCost: 180 })).netCost).toBe(180);
+    expect(mintedPositionToRow(position({ netCost: -45.5 })).netCost).toBe(-45.5);
+    expect(mintedPositionToRow(position({ netCost: undefined })).netCost).toBeUndefined();
+  });
+
+  it('mints capitalRequired only when the ledger carries it — reserved margin/collateral (#2048 QA)', () => {
+    expect(mintedPositionToRow(position()).capitalRequired).toBe(5000);
+    expect(mintedPositionToRow(position({ capitalRequired: 0 })).capitalRequired).toBe(0);
+    expect(mintedPositionToRow(position({ capitalRequired: undefined })).capitalRequired).toBeUndefined();
+  });
 });
 
 describe('positionsToListUi', () => {

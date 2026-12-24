@@ -319,6 +319,17 @@ export interface PositionLegMiss {
   reason?: NoSelectionReason;
 }
 
+/** Ledger position lifecycle vocabulary mirrored as a literal union —
+ *  the values of FE `OptionsPositionStatus` (options-strategy.types.ts).
+ *  shared/ can't import the FE enum; enum members are assignable to
+ *  their literal type, so the adapter sets the field verbatim (#2048). */
+export type MintedPositionStatus =
+  | 'OPEN'
+  | 'EXPIRED_WORTHLESS'
+  | 'ASSIGNED_HOLDING_SHARES'
+  | 'COVERED_CALL_OPEN'
+  | 'CLOSED';
+
 /**
  * A day's resolved position — exists iff EVERY option leg resolved for
  * that date (atomicity: partial positions are never written). Pick-doc
@@ -338,6 +349,22 @@ export interface ContractListPositionRow {
    *  second half (`${entryDate}#${positionId}`) so same-openDate
    *  positions select independently (#1963). Absent on pick-doc rows. */
   positionId?: string;
+  /** Minted rows only: the ledger position's lifecycle status — drives
+   *  the picker's status chip (#2048). Absent on pick-doc rows. */
+  positionStatus?: MintedPositionStatus;
+  /** Minted rows only: the latest leg closeDate — the position's close
+   *  event, rendered beside the status chip (#2048). Absent on pick-doc
+   *  rows and on positions with no closed leg. */
+  closeDate?: string;
+  /** Minted rows only: the position's signed cash flow at open in
+   *  dollars — + credit collected, − debit paid (`Position.netCost`,
+   *  #2048 QA). Absent on pick-doc rows and on pre-#1716 ledger docs. */
+  netCost?: number;
+  /** Minted rows only: margin/collateral the position reserves
+   *  (`Position.capitalRequired`, #2048 QA) — e.g. the strike-collateral
+   *  a CSP or short credit spread ties up. Position-level: renders on
+   *  the first leg row only. Absent on pick-doc rows. */
+  capitalRequired?: number;
 }
 
 /** Explicit marker for a trading day with no position — never omitted.

@@ -22,9 +22,16 @@ import { FormsModule } from '@angular/forms';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 
 import { TradeSide } from '@common';
-import { contractRowKey, type NoSelectionReason } from '@options-replay/contracts';
+import { OptionType } from '@options/common';
+import {
+  contractRowKey,
+  type MintedPositionStatus,
+  type NoSelectionReason,
+} from '@options-replay/contracts';
 import { DAYS, daysBetween } from '../../../shared/utils/date.util';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
+import { OptionsContractViewerStore } from '../../stores/options-contract-viewer.store';
+import { OPTIONS_POSITION_STATUS_LABELS } from '../../services/options-strategy.types';
 import type { RowsToEntriesResult } from '../../utils/contract-list-emit.util';
 import {
   mintedLeg,
@@ -320,11 +327,57 @@ export class ContractListPickerComponent {
     return side === TradeSide.SHORT ? 'STO' : 'BTO';
   }
 
+  /** Ledger position status → chip label (#2048) — the labels record is
+   *  keyed by the `MintedPositionStatus` union, so indexing is cast-free;
+   *  an out-of-vocabulary runtime value (e.g. a newer BE status) shows
+   *  itself raw rather than rendering blank. */
+  positionStatusLabel(status: MintedPositionStatus): string {
+    return OPTIONS_POSITION_STATUS_LABELS[status] ?? status;
+  }
+
+  /** Underlying closes by ISO date — derived from the chart's already-
+   *  loaded `underlyingBars` (#2048 QA F1). Minted legs carry no pick-day
+   *  snapshot, but the underlying's close on `entryDate` is real data the
+   *  page holds — a join, not a fabrication. Bars still loading → `—`
+   *  until the signal lands. */
+  private readonly viewerStore = inject(OptionsContractViewerStore);
+  private readonly undCloseByDate = computed((): ReadonlyMap<string, number> => {
+    const m = new Map<string, number>();
+    for (const b of this.viewerStore.underlyingBars()) {
+      const d = b.date ?? b.x?.toISOString().slice(0, 10);
+      if (d) m.set(d, b.close);
+    }
+    return m;
+  });
+
+  /** Formatted underlying close for a row's entryDate, or '—' when the
+   *  bar isn't in the loaded window. */
+  undCloseText(entryDate: string): string {
+    const c = this.undCloseByDate().get(entryDate);
+    return c == null ? '—' : c.toFixed(2);
+  }
+
+  /** Signed-dollar net premium at open (#2048 QA) — `+$180.00` credit
+   *  collected / `−$45.50` debit paid. Dollars, not per-contract —
+   *  `Position.netCost` is mark×qty×100 at entry. */
+  netCostText(row: { netCost?: number }): string {
+    const v = row.netCost;
+    if (v == null) return '';
+    return `${v >= 0 ? '+' : '−'}$${Math.abs(v).toFixed(2)}`;
+  }
+
+  /** Days-to-expiry at entry — calendar math on two ledger-carried
+   *  dates (entry → expiry), parity with pick-doc `dte`. */
+  dteFor(entryDate: string, expiration: string): number {
+    return daysBetween(entryDate, expiration);
+  }
+
   readonly pickDocLeg = pickDocLeg;
   readonly mintedLeg = mintedLeg;
   readonly stockLeg = stockLeg;
   readonly rowKey = contractRowKey;
   readonly TradeSide = TradeSide;
+  readonly OptionType = OptionType;
 
   noSelectionLabel(reason?: NoSelectionReason): string {
     switch (reason) {

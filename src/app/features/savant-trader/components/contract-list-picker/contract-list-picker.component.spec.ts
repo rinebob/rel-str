@@ -12,7 +12,7 @@
  * then closes the dialog.
  */
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { provideZonelessChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection, signal } from '@angular/core';
 import { DS_DIALOG_DATA, DsDialogRef } from '../../../../shared/ds/ds-dialog';
 import { NEVER, of } from 'rxjs';
 
@@ -32,6 +32,8 @@ import { ContractListService } from '../../services/contract-list.service';
 import { ContractAvailabilityService } from '../../services/contract-availability.service';
 import { ContractListSessionStore } from '../../stores/contract-list-session.store';
 import { OptionGroupGeneratorStore } from '../../stores/option-group-generator.store';
+import { OptionsContractViewerStore } from '../../stores/options-contract-viewer.store';
+import type { OHLCDatum } from '../../../common/interfaces-rs';
 import { ContractListPickerComponent, type ContractListPickerData } from './contract-list-picker.component';
 
 const COORDINATE: PickDocCoordinate = {
@@ -72,7 +74,8 @@ const pick = (
 });
 
 /** Minted position leg (OSM/ledger source — #2044): real fields only.
- *  The picker renders '—' for the absent entry-day snapshot cells. */
+ *  The picker renders '—' for the absent entry-day snapshot cells;
+ *  expiry sits after the fixture openDates so derived DTE stays sane. */
 const mintedLeg = (contractId: string, over: Partial<MintedOptionLeg> = {}): MintedOptionLeg => ({
   kind: 'option',
   minted: true,
@@ -80,7 +83,7 @@ const mintedLeg = (contractId: string, over: Partial<MintedOptionLeg> = {}): Min
   optionType: OptionType.CALL,
   side: TradeSide.LONG,
   strike: 620,
-  expiration: '2026-05-15',
+  expiration: '2026-07-15',
   openDate: '2026-06-01',
   ...over,
 });
@@ -148,12 +151,16 @@ describe('ContractListPickerComponent', () => {
   let close: jest.Mock;
   let getList$: jest.Mock;
   let dialogData: ContractListPickerData | undefined;
+  /** Seeded per-spec before setup() — the picker's underlying-close join
+   *  reads these as the chart's already-loaded bars (#2048 QA F1). */
+  let viewerBars: OHLCDatum[];
 
   beforeEach(() => localStorage.clear());
 
   const setup = async (doc: OptionsContractListUi | null = listDoc()) => {
     close = jest.fn();
     dialogData = undefined;
+    viewerBars = [];
     getList$ = jest.fn(() => (doc ? of(doc) : NEVER));
     TestBed.configureTestingModule({
       providers: [
@@ -162,6 +169,7 @@ describe('ContractListPickerComponent', () => {
         { provide: ContractListService, useValue: { getList$ } },
         OptionGroupGeneratorStore,
         { provide: ContractAvailabilityService, useValue: { queryContractAvailability$: jest.fn() } },
+        { provide: OptionsContractViewerStore, useFactory: () => ({ underlyingBars: signal(viewerBars) }) },
         { provide: DsDialogRef, useValue: { close } },
         { provide: DS_DIALOG_DATA, useFactory: () => dialogData },
       ],
@@ -249,7 +257,7 @@ describe('ContractListPickerComponent', () => {
     );
     expect(headers).toEqual([
       '', 'Entry', 'DOW', 'Und. Close', 'Δ', 'IV', 'Contract', 'Mark',
-      'Strike', 'Expiry', 'DTE', 'Bid', 'Ask', 'Vol', 'OI',
+      'Strike', 'Expiry', 'DTE', 'Bid', 'Ask', 'Vol', 'OI', 'Capital',
     ]);
 
     // Entry-date weekday cell — the default fixture starts Mon 2026-06-01.
@@ -269,10 +277,14 @@ describe('ContractListPickerComponent', () => {
     const text = row.textContent!;
     expect(text).toContain('SPY260515C00620000');
     expect(text).toContain('620.00');
-    expect(text).toContain('2026-05-15');
+    expect(text).toContain('2026-07-15');
     expect(row.querySelector('.repeat-badge')).toBeNull();
     const nums = Array.from(row.querySelectorAll('td.num')).map((td) => td.textContent!.trim());
-    expect(nums).toEqual(['—', '—', '—', '—', '620.00', '—', '—', '—', '—', '—']);
+    // 11 td.num cells: undClose, Δ, IV, mark, strike, DTE, bid, ask, vol,
+    // OI, capital — DTE derives 44d (2026-06-01 → 2026-07-15); undClose
+    // stays '—' with no bars seeded; capital is '' — position-level,
+    // blank when the row carries none (join/mint, never fabricate).
+    expect(nums).toEqual(['—', '—', '—', '—', '620.00', '44', '—', '—', '—', '—', '']);
   });
 
   it('tags each minted leg BTO/STO by side — mixed-direction legs read correctly (#2046)', async () => {
@@ -331,7 +343,12 @@ describe('ContractListPickerComponent', () => {
         source: 'strategy-instance',
         legMetas: [],
         rows: [
-          mintedPick('2026-06-10', 'AAA', { positionId: 'pos-a', legs: [] }),
+          mintedPick('2026-06-10', 'AAA', {
+            positionId: 'pos-a',
+            legs: [],
+            positionStatus: 'CLOSED',
+            closeDate: '2026-06-18',
+          }),
           mintedPick('2026-06-11', 'BBB', { positionId: 'pos-b' }),
         ],
       }),
@@ -342,6 +359,9 @@ describe('ContractListPickerComponent', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain('position has no leg data');
     expect(rows[0].classList.contains('pick-row')).toBe(true);
+    // A legless row still carries the position's lifecycle — chip + close (#2048).
+    expect(rows[0].querySelector('.status-badge')?.textContent).toContain('Closed');
+    expect(rows[0].querySelector('.close-date')?.textContent).toContain('2026-06-18');
 
     const box = rows[0].querySelector<HTMLInputElement>('input[type=checkbox]')!;
     box.checked = true;
@@ -397,6 +417,174 @@ describe('ContractListPickerComponent', () => {
     expect(prov).toContain('2026-06-10 → 2026-06-12');
     expect(prov).not.toContain('picks');
     expect(prov).not.toContain('grid v');
+  });
+
+  it('a closed minted position renders a status chip + closeDate; an open one shows the chip only (#2048)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'p1', positionStatus: 'CLOSED', closeDate: '2026-06-20' }),
+          mintedPick('2026-06-11', 'BBB', { positionId: 'p2', positionStatus: 'OPEN' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const chips = Array.from(el(fixture).querySelectorAll<HTMLElement>('.status-badge')).map(
+      (e) => e.textContent?.trim(),
+    );
+    expect(chips).toEqual(['Closed', 'Open']);
+    const closes = el(fixture).querySelectorAll<HTMLElement>('.close-date');
+    expect(closes).toHaveLength(1);
+    expect(closes[0].textContent).toContain('2026-06-20');
+  });
+
+  it('an expired minted position labels its chip with the mapped status text (#2048)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'p1', positionStatus: 'EXPIRED_WORTHLESS', closeDate: '2026-05-15' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+    expect(ctrl(fixture, '.status-badge').textContent).toContain('Expired Worthless');
+  });
+
+  it('a minted leg renders option-type + qty badges — absent qty stays absent, never 1 (#2048)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', {
+            positionId: 'p1',
+            legs: [
+              mintedLeg('AAA260515P00620000', { optionType: OptionType.PUT, quantity: 3 }),
+              mintedLeg('AAA260515C00680000', { optionType: OptionType.CALL }),
+            ],
+          }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const types = Array.from(el(fixture).querySelectorAll<HTMLElement>('.type-badge')).map(
+      (e) => e.textContent?.trim(),
+    );
+    expect(types).toEqual(['PUT', 'CALL']);
+    const qtys = el(fixture).querySelectorAll<HTMLElement>('.qty-badge');
+    expect(qtys).toHaveLength(1);
+    expect(qtys[0].textContent?.trim()).toBe('×3');
+  });
+
+  it('minted rows join the underlying close + derive DTE — real data, never fabricated (#2048 QA F1)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [mintedPick('2026-06-01', 'SPY260715C00620000')],
+      }),
+    );
+    viewerBars = [
+      { x: new Date('2026-06-01'), date: '2026-06-01', open: 500, high: 520, low: 495, close: 512.34 } as OHLCDatum,
+    ];
+    const fixture = await render();
+
+    const row = el(fixture).querySelector<HTMLElement>('.rows-table tbody tr.pick-row')!;
+    const nums = Array.from(row.querySelectorAll('td.num')).map((td) => td.textContent!.trim());
+    expect(nums[0]).toBe('512.34'); // Und. Close — joined from loaded bars
+    expect(nums[5]).toBe('44'); // DTE — 2026-06-01 → 2026-07-15
+  });
+
+  it('a minted leg shows its ledger premium as @price — absent premium stays absent (#2048 QA F1)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', {
+            positionId: 'p1',
+            legs: [
+              mintedLeg('AAA260515P00620000', { premium: 1.25 }),
+              mintedLeg('AAA260515C00680000'),
+            ],
+          }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const prems = el(fixture).querySelectorAll<HTMLElement>('.prem-badge');
+    expect(prems).toHaveLength(1);
+    expect(prems[0].textContent?.trim()).toBe('@1.25');
+  });
+
+  it('a minted row shows its net premium as signed dollars — absent netCost stays absent (#2048 QA F2)', async () => {
+    await setup(
+      listDoc({
+        source: 'strategy-instance',
+        legMetas: [],
+        pickDocMeta: undefined,
+        rows: [
+          mintedPick('2026-06-10', 'AAA', { positionId: 'p1', netCost: 180 }),
+          mintedPick('2026-06-11', 'BBB', { positionId: 'p2', netCost: -45.5 }),
+          mintedPick('2026-06-12', 'CCC', { positionId: 'p3' }),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const nets = Array.from(el(fixture).querySelectorAll<HTMLElement>('.net-cost')).map(
+      (e) => e.textContent?.trim(),
+    );
+    expect(nets).toEqual(['net +$180.00', 'net −$45.50']);
+  });
+
+  it('a minted row shows reserved capital on its first leg only — absent stays blank; pick-doc rows show — (#2048 QA F4)', async () => {
+    await setup(
+      listDoc({
+        rows: [
+          {
+            ...mintedPick('2026-06-10', 'AAA', { positionId: 'p1', capitalRequired: 4380 }),
+            legs: [
+              mintedLeg('AAA260515P00620000', { side: TradeSide.SHORT }),
+              mintedLeg('AAA260515C00680000'),
+            ],
+          },
+          mintedPick('2026-06-11', 'BBB', { positionId: 'p2' }),
+          pick('2026-06-12', 'CCC'),
+        ],
+      }),
+    );
+    const fixture = await render();
+
+    const trs = Array.from(
+      el(fixture).querySelectorAll<HTMLElement>('.rows-table tbody tr.pick-row'),
+    );
+    const capitalCell = (tr: HTMLElement) =>
+      tr.querySelectorAll('td.num')[10]?.textContent?.trim();
+    expect(capitalCell(trs[0])).toBe('$4,380'); // first leg carries the position fact
+    expect(capitalCell(trs[1])).toBe(''); // second leg — blank like entry/dow
+    expect(capitalCell(trs[2])).toBe(''); // no capitalRequired minted
+    expect(capitalCell(trs[3])).toBe('—'); // pick-doc row — no such concept
+  });
+
+  it('pick-doc rows render no status/type/qty badges — minted chrome never leaks (#2048)', async () => {
+    await setup();
+    const fixture = await render();
+    expect(
+      el(fixture).querySelectorAll('.status-badge, .type-badge, .qty-badge, .prem-badge, .close-date, .net-cost'),
+    ).toHaveLength(0);
   });
 
   it('renders the provenance line from the active doc', async () => {

@@ -204,6 +204,54 @@
     }
   }
 
+  // Minted-leg option-type tag (#2048) — CALL neutral, PUT accented so
+  // credit-vs-debit direction reads at a glance beside the side tag.
+  .type-badge {
+    margin-right: 6px;
+    padding: 1px 5px;
+    border-radius: 8px;
+    font-size: 0.7rem;
+    background: var(--ds-surface-raised);
+    color: var(--ds-on-surface);
+    border: 1px solid var(--ds-outline-variant);
+
+    &.put {
+      background: var(--ds-accent-container);
+      color: var(--ds-on-accent-container);
+      border-color: transparent;
+    }
+  }
+
+  // Contract count, ledger fill price, position close date, and net
+  // premium on minted rows (#2048) — muted trailing chrome; absent
+  // stays absent.
+  .qty-badge,
+  .prem-badge,
+  .close-date,
+  .net-cost {
+    margin-left: 6px;
+    font-size: 0.75rem;
+    color: var(--ds-on-surface);
+    opacity: 0.8;
+  }
+
+  // Position lifecycle chip + close date on minted rows (#2048) — the
+  // chip shows always (Open reads muted), the date only when closed.
+  .status-badge {
+    margin-left: 6px;
+    padding: 1px 5px;
+    border-radius: 8px;
+    font-size: 0.7rem;
+    background: var(--ds-accent-container);
+    color: var(--ds-on-accent-container);
+
+    &.status-open {
+      background: var(--ds-surface-raised);
+      color: var(--ds-on-surface);
+      border: 1px solid var(--ds-outline-variant);
+    }
+  }
+
   // Multi-leg marker (#1890) — flags that the checkbox selects the whole
   // day's position; leg sub-rows render the repeat badge on leg 1 only.
   .legs-badge {

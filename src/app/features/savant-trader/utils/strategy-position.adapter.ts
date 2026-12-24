@@ -55,18 +55,31 @@ const mintedLeg = (l: LedgerLeg): MintedOptionLeg | null => {
 
 /** One position → one row. `entryDate` is the position's `openDate`
  *  (the pick-day analog); `positionId` rides for the composite
- *  selection key (#2047). A position with no usable legs keeps an
- *  empty-legs row — emit names it `missing-leg-data`, never dropped
- *  silently (IMPL-FE §1). */
-export const mintedPositionToRow = (p: Position): ContractListPositionRow => ({
-  kind: 'position',
-  entryDate: p.openDate,
-  positionId: p.id,
-  legs: (p.legs ?? [])
-    .map(mintedLeg)
-    .filter((l): l is MintedOptionLeg => l != null),
-  repeatsPrevious: false,
-});
+ *  selection key (#2047); `positionStatus` + `closeDate` (the latest
+ *  leg close — the position's close event) drive the picker's status
+ *  chip (#2048). A position with no usable legs keeps an empty-legs
+ *  row — emit names it `missing-leg-data`, never dropped silently
+ *  (IMPL-FE §1). */
+export const mintedPositionToRow = (p: Position): ContractListPositionRow => {
+  const closed = (p.legs ?? [])
+    .map((l) => l.closeDate)
+    .filter((d): d is string => d != null)
+    .sort()
+    .pop();
+  return {
+    kind: 'position',
+    entryDate: p.openDate,
+    positionId: p.id,
+    positionStatus: p.status,
+    ...(closed ? { closeDate: closed } : {}),
+    ...(p.netCost != null ? { netCost: p.netCost } : {}),
+    ...(p.capitalRequired != null ? { capitalRequired: p.capitalRequired } : {}),
+    legs: (p.legs ?? [])
+      .map(mintedLeg)
+      .filter((l): l is MintedOptionLeg => l != null),
+    repeatsPrevious: false,
+  };
+};
 
 /** Instance + positions response → the session's list-ui shape. No
  *  fabricated `pickDocMeta`/`legMetas` — minted lists carry neither;
