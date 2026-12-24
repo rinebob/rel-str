@@ -320,6 +320,12 @@ A non-exclusive symbol list created by the user (e.g. "coming earnings", "look f
 _Avoid_: custom list (fine but "user list" is the canonical term), folder
 _Avoid_: watchlist (ambiguous - the lists ARE the watchlists), tag, folder
 
+## ETF List
+
+A seeded **system** symbol list (key `ETFS`, label `ETFs`, `role: 'nonexclusive'`, order 6 — after MONITOR) classifying exchange-traded funds — an overlay list: membership coexists with any triage bucket and never counts as filed. Backed by a `st-symbol-lists/{userId}_ETFS` registry doc whose `symbols[]` (~90 names across broad-market, sector, industry, region, country, currency, bond, commodity, real-estate, and thematic groups — plain ETFs only; leveraged/inverse get their own list in a follow-up) is written by a maintainer seed script — deliberately **no maintenance UI** (Thread: etf-list, Topic #465); `excludeFromActions` keeps it out of the chip row while it remains in every list-filter dropdown under 'My lists'. The doc also carries a `meta` map — `{ SYM: { tags: string[] } }` with a group tag plus specific tags (e.g. `XLK: ['sector','technology']`) — ignored by today's readers, reserved for a future grouping/filtering UI. Untracked ETFs are seeded anyway; universe enrollment stays upstream with SA.
+
+_Avoid_: etf universe (it's a Symbol List, not an attribute-derived pseudo-filter like OPTIONS_ENABLED), leveraged/inverse list (planned as its own grouping — follow-up)
+
 ## Option Chain Grid
 
 The single-session option chain browser (Topic: Current option pricing) that renders a full chain in the percent-change grid's matrix form — strikes as rows, expirations as columns — showing mark price, $/% change vs the prior session, delta, and IV per cell, with the full contract payload on hover. Supports CALLS / PUTS / BOTH layouts (BOTH shares a strike column, calls left / puts right) and per-side strike-order orientation (default high→low top→bottom). Distinct from the pct-change grid: same visual form, different data (one session's chain, not a start→target price comparison).

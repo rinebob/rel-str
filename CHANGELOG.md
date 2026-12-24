@@ -1,5 +1,11 @@
 # Changelog
 
+## [2026-12-24]
+
+### Added
+- [Watchlist Management] 465-2086_FE-IMPL-WATCHLIST: ETFS system list registration — `SymbolListDef` +`excludeFromActions`/`meta`, `SYSTEM_LIST_KEYS.ETFS` def (label 'ETFs', order 6, nonexclusive), `toDef` carries seed-written fields through the read path, chip row filter suppresses excluded lists; swing-analysis option expectation updated (IMPL-FE §Registry def; IMPL-FE §Chip suppression)
+- [Watchlist Management] 465-2086_DOCS-WATCHLIST: Task #2086 docs — CODE-REVIEW (PASS — 3 axes, converged r2; load-bearing `toDef` passthrough finding), UAT (Complete, QA #2091 — S1–S3 user-confirmed on `/trading/chart-view`, S4 spec-level) + PRD/IMPL/TEST thread docs + CONTEXT.md ETF List glossary + changelog
+
 ## [2026-12-23]
 
 ### Added
