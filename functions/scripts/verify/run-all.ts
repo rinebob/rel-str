@@ -102,8 +102,8 @@ const scripts = [
   'backtest-signal-histogram-1919-aggregate.ts',
   'backtest-signal-histogram-1920-universe.ts',
   'multi-leg-spread-1887-callable.ts',
-  'multi-leg-spread-1890-emit-qa.ts',
   'backtest-signal-histogram-1921-generate.ts',
+  'multi-leg-spread-1890-emit-qa.ts',
   'data-pipeline-1938-wick-sanity.ts',
   'data-pipeline-1941-weekly-dedup.ts',
   'data-pipeline-1955-wm-basis-audit.ts',
@@ -115,6 +115,7 @@ const scripts = [
   'indicator-lib-2015-ibs-algo-version.ts',
   'indicator-lib-2017-emit-all-candidates.ts',
   'options-spread-live-resolution-2031.ts',
+  'watchlist-etf-seed-2088.ts',
 ];
 
 let passed = 0;
