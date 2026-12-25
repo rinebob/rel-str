@@ -56,10 +56,35 @@ describe('validateSymbolAddedPayload', () => {
     expect(reason).toContain('unsupported version');
   });
 
-  it('rejects a non-ready status', () => {
+  it('rejects an unrecognized status', () => {
     const { body, reason } = validateSymbolAddedPayload({ ...validPayload, status: 'pending' });
     expect(body).toBeNull();
     expect(reason).toContain('unsupported status');
+  });
+
+  it('accepts a failed payload with failureReason (#1839)', () => {
+    const { body, reason } = validateSymbolAddedPayload({
+      ...validPayload,
+      status: 'failed',
+      failureReason: 'SYMBOL_NOT_FOUND',
+      availableIntervals: [],
+    });
+    expect(reason).toBeUndefined();
+    expect(body?.status).toBe('failed');
+    expect(body?.failureReason).toBe('SYMBOL_NOT_FOUND');
+    expect(body?.availableIntervals).toEqual([]);
+  });
+
+  it('accepts a failed payload without availableIntervals (#1839)', () => {
+    const { body, reason } = validateSymbolAddedPayload({
+      ...validPayload,
+      status: 'failed',
+      failureReason: 'BACKFILL_FAILED',
+      availableIntervals: undefined,
+    });
+    expect(reason).toBeUndefined();
+    expect(body?.status).toBe('failed');
+    expect(body?.availableIntervals).toEqual([]);
   });
 
   it('rejects malformed symbols', () => {

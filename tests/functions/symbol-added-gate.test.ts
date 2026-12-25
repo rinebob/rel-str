@@ -24,6 +24,7 @@ import { StSymbolSource, type StSymbol, type StSymbolPatch } from '../../functio
 import type { SymbolAddedPayloadV1 } from '../../functions/src/common/st-symbol-added-helpers';
 import {
   handleAddedSymbol,
+  handleFailedSymbol,
   type AddedSymbolDeps,
 } from '../../functions/src/symbol-data-sync/symbol-data-symbol-added';
 
@@ -34,6 +35,15 @@ const BODY: SymbolAddedPayloadV1 = {
   status: 'ready',
   availableIntervals: ['D', 'W', 'M'],
   source: 'manual-add',
+};
+
+/** Async onboarding reject (#1839): SA emits status:'failed' with a
+ *  failureReason enum, no usable intervals. */
+const FAILED_BODY: SymbolAddedPayloadV1 = {
+  ...BODY,
+  status: 'failed',
+  failureReason: 'SYMBOL_NOT_FOUND',
+  availableIntervals: [],
 };
 
 interface SeededDeps extends AddedSymbolDeps {
@@ -67,14 +77,19 @@ function depsFor(
     writeSymbol: async (symbol, doc) => {
       writes.push({ symbol, doc });
       const prev = docs[symbol];
-      const merged: Partial<StSymbol> = { ...prev, ...doc };
-      if (doc.promotion) {
-        const promotion = { ...(prev?.promotion ?? {}) } as Record<string, unknown>;
-        for (const [k, v] of Object.entries(doc.promotion)) {
+      // promotion is merged separately — its patch-type union (FieldValue
+      // sentinels) doesn't overlap the stored StSymbolPromotion type, so
+      // it comes out of the spread by destructuring (delete keeps the key
+      // in the type).
+      const { promotion: docPromotion, ...docRest } = doc;
+      const merged: Partial<StSymbol> = { ...prev, ...docRest };
+      if (docPromotion) {
+        const promotion: Record<string, unknown> = { ...(prev?.promotion ?? {}) };
+        for (const [k, v] of Object.entries(docPromotion)) {
           if (v instanceof FieldValue) delete promotion[k];
           else promotion[k] = v;
         }
-        merged.promotion = promotion as StSymbol['promotion'];
+        merged.promotion = promotion as unknown as StSymbol['promotion'];
       }
       docs[symbol] = merged;
     },
@@ -278,5 +293,85 @@ describe('handleAddedSymbol — preserved behavior', () => {
     assert.equal(res.ok, true);
     assert.equal(deps.listCalls.length, 1);
     assert.equal(deps.runCalls.length, 1);
+  });
+});
+
+describe('handleFailedSymbol — async onboarding reject (#1839)', () => {
+  it('pending marker → promotion stamped rejected with SA failureReason; no other legs run', async () => {
+    const docs = {
+      BADTKR: {
+        symbol: 'BADTKR',
+        enabled: false,
+        source: StSymbolSource.MANUAL_ADD,
+        createdAt: '2026-11-28T19:00:00Z',
+        promotion: { requestedAt: '2026-11-28T19:00:00Z', status: 'pending' as const },
+      },
+    };
+    const deps = depsFor(docs);
+    const res = await handleFailedSymbol('BADTKR', FAILED_BODY, deps);
+
+    assert.equal(res.ok, true);
+    // The rejected stamp is the only write — no backfill, no list add, no
+    // overview, no run. The symbol was never enrolled.
+    assert.equal(deps.writes.length, 1);
+    assert.equal(deps.syncCalls.length, 0);
+    assert.equal(deps.listCalls.length, 0);
+    assert.equal(deps.overviewCalls.length, 0);
+    assert.equal(deps.runCalls.length, 0);
+    // merge preserves requestedAt; rejectReason carries SA's enum verbatim
+    // so the failure is diagnosable and a re-file can recover.
+    assert.deepEqual(docs.BADTKR.promotion, {
+      requestedAt: '2026-11-28T19:00:00Z',
+      status: 'rejected',
+      rejectReason: 'SYMBOL_NOT_FOUND',
+    });
+  });
+
+  it('failed event without failureReason → rejectReason defaults', async () => {
+    const docs: Record<string, Partial<StSymbol>> = {
+      NOWHY: {
+        symbol: 'NOWHY',
+        enabled: false,
+        promotion: { requestedAt: '2026-11-28T19:00:00Z', status: 'pending' },
+      },
+    };
+    const deps = depsFor(docs);
+    await handleFailedSymbol('NOWHY', { ...FAILED_BODY, failureReason: undefined }, deps);
+    assert.equal(docs.NOWHY.promotion?.status, 'rejected');
+    assert.equal(docs.NOWHY.promotion?.rejectReason, 'onboarding_failed');
+  });
+
+  it('no st-symbols doc → no-op, ok (SA-initiated add that failed)', async () => {
+    const deps = depsFor({});
+    const res = await handleFailedSymbol('GHOST', FAILED_BODY, deps);
+    assert.equal(res.ok, true);
+    assert.equal(deps.writes.length, 0);
+  });
+
+  it('enrolled marker → no-op (out-of-order/redelivery tolerance)', async () => {
+    const deps = depsFor({
+      DONE: {
+        symbol: 'DONE',
+        enabled: true,
+        promotion: { requestedAt: '2026-11-20T00:00:00Z', status: 'enrolled' as const },
+      },
+    });
+    const res = await handleFailedSymbol('DONE', FAILED_BODY, deps);
+    assert.equal(res.ok, true);
+    assert.equal(deps.writes.length, 0);
+    assert.equal(deps.readSymbol !== undefined, true);
+  });
+
+  it('already-rejected marker → no-op (idempotent redelivery)', async () => {
+    const deps = depsFor({
+      RJCT: {
+        symbol: 'RJCT',
+        enabled: false,
+        promotion: { requestedAt: '2026-11-28T19:30:00Z', status: 'rejected' as const, rejectReason: 'upstream said no' },
+      },
+    });
+    const res = await handleFailedSymbol('RJCT', FAILED_BODY, deps);
+    assert.equal(res.ok, true);
+    assert.equal(deps.writes.length, 0);
   });
 });

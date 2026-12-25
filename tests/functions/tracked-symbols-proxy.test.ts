@@ -14,7 +14,7 @@ import { callPartnerAddTrackedSymbol } from '../../functions/src/tracked-symbols
 import { PartnerHttpError } from '../../functions/src/partner-infrastructure.ts';
 
 const SA_BASE = 'https://us-central1-alpha-vantage-proxy-api.cloudfunctions.net';
-const ADD_PATH = `${SA_BASE}/partnerAddTrackedSymbol`;
+const ADD_PATH = `${SA_BASE}/partnerAddTrackedSymbolV2`;
 
 const jsonResp = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), {
@@ -57,7 +57,7 @@ describe('callPartnerAddTrackedSymbol', () => {
     assert.equal(fetchCalls.length, 0);
   });
 
-  it('POSTs {symbol, source:"manual-add"} with a Bearer token to the proposed path', async () => {
+  it('POSTs {symbol, source:"manual-add"} with a Bearer token to the V2 path (#1839)', async () => {
     stubFetch(jsonResp({ ok: true, status: 'accepted' }));
     const res = await callPartnerAddTrackedSymbol('  zzzt ');
     assert.deepEqual(res, { status: 'accepted' });

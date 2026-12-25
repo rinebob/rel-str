@@ -255,6 +255,56 @@ export async function handleAddedSymbol(
 }
 
 /**
+ * Async onboarding reject (#1839): a `status:'failed'` publish means SA's
+ * pipeline rejected the symbol after the endpoint's 202 — tombstoned
+ * upstream, never enrolled. The only ST-side state to repair is the
+ * promotion marker: stamp `rejected` + SA's failureReason so the failure
+ * is durable and a re-file becomes the documented recovery (SA re-POST →
+ * delete+recreate → fresh 202). Anything but a `pending` marker — absent
+ * doc, enrolled, already-rejected — is a no-op (at-least-once delivery +
+ * out-of-order tolerance). No backfill/list/overview/run legs: the symbol
+ * was never enrolled.
+ */
+export async function handleFailedSymbol(
+  symbol: string,
+  body: SymbolAddedPayloadV1,
+  deps: AddedSymbolDeps,
+): Promise<AddedSymbolResult> {
+  try {
+    const existing = await deps.readSymbol(symbol);
+    const promotion = existing?.promotion;
+    if (promotion?.status !== 'pending') {
+      logger.info('symbol_data_symbol_added_failed_noop', {
+        symbol,
+        priorStatus: promotion?.status ?? null,
+      });
+      return { symbol, ok: true };
+    }
+    // The type requires requestedAt even though merge:true would preserve
+    // the marker's own — carry it (addedAtUTC fallback mirrors the
+    // enrolled stamp's malformed-marker fallback).
+    await deps.writeSymbol(symbol, {
+      promotion: {
+        requestedAt: promotion.requestedAt ?? body.addedAtUTC,
+        status: 'rejected',
+        rejectReason: body.failureReason ?? 'onboarding_failed',
+      },
+    });
+    logger.warn('symbol_data_symbol_added_failed_rejected', {
+      symbol,
+      failureReason: body.failureReason ?? null,
+    });
+    return { symbol, ok: true };
+  } catch (err: any) {
+    logger.error('symbol_data_symbol_added_failed_error', {
+      symbol,
+      error: err?.message,
+    });
+    return { symbol, ok: false, error: err?.message };
+  }
+}
+
+/**
  * Pub/Sub consumer for partner-symbol-added messages.
  *
  * For each symbol in the payload:
@@ -265,6 +315,10 @@ export async function handleAddedSymbol(
  *   4. Fetches company overview so the symbol is reviewable right away.
  *   5. Creates a one-symbol ST run and enqueues the worker task so the
  *      symbol is immediately reviewable.
+ *
+ * A `status:'failed'` publish (#1839) skips all of the above — the symbol
+ * was rejected mid-pipeline; `handleFailedSymbol` flips any pending
+ * promotion marker to `rejected` and nothing else runs.
  *
  * Failures for one symbol do not block processing of the others, and the
  * message is acknowledged even if some symbols fail. Failed symbols are logged
@@ -293,6 +347,8 @@ export const processSymbolAdded = onMessagePublished(
 
     logger.info('symbol_data_symbol_added_received', {
       symbolCount: symbols.length,
+      status: body.status,
+      failureReason: body.failureReason ?? null,
       addedAtUTC: body.addedAtUTC,
       availableIntervals: body.availableIntervals,
       attributes,
@@ -300,7 +356,10 @@ export const processSymbolAdded = onMessagePublished(
 
     const deps = prodAddedSymbolDeps();
     const results = await Promise.all(
-      symbols.map((symbol) => handleAddedSymbol(symbol, body, deps)),
+      symbols.map((symbol) =>
+        body.status === 'failed'
+          ? handleFailedSymbol(symbol, body, deps)
+          : handleAddedSymbol(symbol, body, deps)),
     );
 
     const okCount = results.filter((r) => r.ok).length;

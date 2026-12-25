@@ -1,9 +1,10 @@
 /**
- * POST caller for SA's proposed `partnerAddTrackedSymbol` endpoint — enrolls
+ * POST caller for SA's `partnerAddTrackedSymbolV2` endpoint — enrolls
  * one symbol in SA's tracked universe (the same list partnerListTrackedSymbolsV2
  * enumerates) and routes it through SA's normal onboarding →
- * `partner-symbol-added` publish (#465 Thread #1345, task #1778; contract in
- * docs/dev-notes/SA-REQUEST-add-to-tracked-endpoint.md — name/shape TBC).
+ * `partner-symbol-added` publish (#465 Thread #1345, task #1778; as-built
+ * contract in av-proxy-api/docs/partner/add-tracked-symbol-endpoint.md —
+ * shipped as V2, reconciled in #1839).
  * Follows iv-metrics-proxy.ts conventions: OIDC token via
  * generateIdTokenWithEmail, fetchWithRetry transport, PartnerHttpError on
  * non-2xx. The response is normalized into a thin result union — contract
@@ -109,7 +110,13 @@ export async function callPartnerAddTrackedSymbol(
   }
 
   if (parsed.status === 'accepted' || parsed.ok === true) {
-    logger.info('partnerAddTrackedSymbol_accepted', { symbol: sym, body: parsed });
+    // SA's 2xx statuses (ACCEPTED / ALREADY_TRACKED / REACTIVATED) all fold
+    // to 'accepted' — the upstream status is logged for fidelity (#1839).
+    logger.info('partnerAddTrackedSymbol_accepted', {
+      symbol: sym,
+      upstreamStatus: parsed.status ?? null,
+      body: parsed,
+    });
     return { status: 'accepted' };
   }
   logger.warn('partnerAddTrackedSymbol_unrecognized_2xx', { symbol: sym, body: parsed });

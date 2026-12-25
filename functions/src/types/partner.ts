@@ -45,23 +45,26 @@ export enum PartnerEndpointPath {
   REALTIME_OPTIONS = 'partnerRealtimeOptions',
   IV_METRICS_V2 = 'partnerIvMetricsV2',
   IV_RANK_V2 = 'partnerIvRankV2',
-  /** Proposed SA "add to tracked" endpoint — name/shape TBC per
-   *  docs/dev-notes/SA-REQUEST-add-to-tracked-endpoint.md (#1778). */
-  ADD_TRACKED_SYMBOL = 'partnerAddTrackedSymbol',
+  /** SA "add to tracked" endpoint — as-built contract confirmed in
+   *  av-proxy-api/docs/partner/add-tracked-symbol-endpoint.md (#1839;
+   *  shipped as V2, not the requested partnerAddTrackedSymbol). */
+  ADD_TRACKED_SYMBOL = 'partnerAddTrackedSymbolV2',
 }
 
-/** Request body for partnerAddTrackedSymbol (#1778). */
+/** Request body for partnerAddTrackedSymbolV2 (#1778). */
 export interface PartnerAddTrackedSymbolRequest {
   symbol: string;
   source: string;
 }
 
-/** Raw response from partnerAddTrackedSymbol — fields optional because the
- *  upstream contract is still being confirmed; the proxy normalizes into
- *  PartnerAddTrackedSymbolResult. */
+/** Raw response from partnerAddTrackedSymbolV2 — status is ACCEPTED /
+ *  ALREADY_TRACKED / REACTIVATED on 2xx (all ok:true; the proxy folds
+ *  them into its thin union), error+code on non-2xx. */
 export interface PartnerAddTrackedSymbolResponse {
   ok?: boolean;
   status?: string;
+  error?: string;
+  code?: string;
   reason?: string;
 }
 

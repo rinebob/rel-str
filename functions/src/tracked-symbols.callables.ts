@@ -2,8 +2,8 @@
  * promoteToTracked — the FE-facing HTTPS callable for ST-initiated "add to
  * tracked" (#465 Thread #1345, task #1778). Flow: auth → validate → dedupe
  * against st-symbols/{SYM} (already-tracked / fresh-pending short-circuit
- * with no SA call) → write the durable pending record → call the proposed
- * SA partnerAddTrackedSymbol endpoint → return a synchronous status. A
+ * with no SA call) → write the durable pending record → call the SA
+ * partnerAddTrackedSymbolV2 endpoint → return a synchronous status. A
  * synchronous SA reject flips the doc to `rejected`; a transport failure
  * propagates as a mapped callable code and leaves the doc `pending` — the
  * pending lease (PENDING_TTL_MS) lets a subsequent promote re-fire SA once

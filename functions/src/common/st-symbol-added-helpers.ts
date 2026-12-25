@@ -11,8 +11,15 @@ export interface SymbolAddedPayloadV1 {
   version: 'v1';
   symbols: string[];
   addedAtUTC: string;
-  status: 'ready';
+  /** 'ready' = onboarding complete; 'failed' = async semantic reject
+   *  (#1839 — SA widened the union in the as-built contract: a well-formed
+   *  but nonexistent/unsupported/ambiguous ticker gets endpoint 202 then
+   *  fails here). */
+  status: 'ready' | 'failed';
   availableIntervals: string[];
+  /** SA's failure enum verbatim (SYMBOL_NOT_FOUND | UNSUPPORTED_TYPE |
+   *  AMBIGUOUS_MATCH | BACKFILL_FAILED) — present on 'failed' only. */
+  failureReason?: string;
   /** Optional source hint from the partner; normalized to a canonical enum value. */
   source?: string;
 }
@@ -59,7 +66,7 @@ export function validateSymbolAddedPayload(
   if (body?.version !== 'v1') {
     return { body: null, reason: `unsupported version: ${body?.version}` };
   }
-  if (body.status !== 'ready') {
+  if (body.status !== 'ready' && body.status !== 'failed') {
     return { body: null, reason: `unsupported status: ${body.status}` };
   }
   if (!Array.isArray(body.symbols) || body.symbols.some((s) => typeof s !== 'string' || s.length === 0)) {
@@ -68,7 +75,10 @@ export function validateSymbolAddedPayload(
   if (typeof body.addedAtUTC !== 'string' || body.addedAtUTC.length === 0) {
     return { body: null, reason: 'missing or malformed addedAtUTC' };
   }
-  if (!Array.isArray(body.availableIntervals)) {
+  // availableIntervals is contractually non-empty on 'ready' and empty on
+  // 'failed' — tolerate an absent field on failure (the consumer never
+  // reads it there) but require the array on ready.
+  if (body.status === 'ready' && !Array.isArray(body.availableIntervals)) {
     return { body: null, reason: 'malformed availableIntervals' };
   }
   return {
@@ -76,8 +86,9 @@ export function validateSymbolAddedPayload(
       version: 'v1',
       symbols: body.symbols,
       addedAtUTC: body.addedAtUTC,
-      status: 'ready',
-      availableIntervals: body.availableIntervals,
+      status: body.status,
+      availableIntervals: Array.isArray(body.availableIntervals) ? body.availableIntervals : [],
+      failureReason: typeof body.failureReason === 'string' ? body.failureReason : undefined,
       source: typeof body.source === 'string' ? body.source : undefined,
     },
   };
