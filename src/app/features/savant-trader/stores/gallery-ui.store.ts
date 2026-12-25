@@ -18,6 +18,10 @@ import {
 
 import { CardChartTimeframe, DEFAULT_CARD_CHART_TIMEFRAME, DERIVED_ANY, GroupDimension, SignalDirection, SignalTimeframe, SymbolListFilter, type DerivedListFilter } from '../common/constants';
 
+/** Which card pool the gallery renders (#2093): every filtered card, or
+ *  only the user's checked subset (subtract-only — never adds cards). */
+export type SelectionMode = 'all' | 'selected';
+
 export interface GalleryUiState {
   timeframe: SignalTimeframe;
   direction: SignalDirection;
@@ -45,6 +49,15 @@ export interface GalleryUiState {
    *  the working view; multi-day is a cleanup/retrospection aid (#2054
    *  UAT). */
   lookbackDays: number;
+  /** 'Select and compare' picks (#2093) — card keys (symbols) the user
+   *  checked. Sparse record like `expandedGroups`: present+true =
+   *  selected, unchecking deletes the key. Session-scoped — exempt from
+   *  `resetForPage`; dead keys (filtered-out or absent symbols) persist
+   *  invisibly until `clearSelection`. */
+  selectedCards: Partial<Record<string, boolean>>;
+  /** Selection view mode — see `SelectionMode`. Session-scoped with the
+   *  record. */
+  selectionMode: SelectionMode;
 }
 
 const initialState: GalleryUiState = {
@@ -57,6 +70,8 @@ const initialState: GalleryUiState = {
   chartTimeframeSeq: 0,
   expandedGroups: {},
   lookbackDays: 1,
+  selectedCards: {},
+  selectionMode: 'all',
 };
 
 export const GalleryUiStore = signalStore(
@@ -100,9 +115,35 @@ export const GalleryUiStore = signalStore(
     setLookbackDays(days: number): void {
       patchState(state, { lookbackDays: days });
     },
-    /** Re-apply page-entry defaults (called on every gallery enter). */
+    /** Flip a card's compare membership — unchecking deletes the key so
+     *  the record stays sparse (#2093). */
+    toggleCardSelected(key: string): void {
+      const selectedCards = { ...state.selectedCards() };
+      if (selectedCards[key]) {
+        delete selectedCards[key];
+      } else {
+        selectedCards[key] = true;
+      }
+      patchState(state, { selectedCards });
+    },
+    setSelectionMode(selectionMode: SelectionMode): void {
+      patchState(state, { selectionMode });
+    },
+    /** Empty the compare set and snap back to view-all — clear never
+     *  strands the user on an empty selected view (#2093 PRD). */
+    clearSelection(): void {
+      patchState(state, { selectedCards: {}, selectionMode: 'all' });
+    },
+    /** Re-apply page-entry defaults (called on every gallery enter).
+     *  Selection is session-scoped (#2093) — `selectedCards` and
+     *  `selectionMode` carry through; only a full reload or
+     *  `clearSelection` purges them. */
     resetForPage(): void {
-      patchState(state, initialState);
+      patchState(state, {
+        ...initialState,
+        selectedCards: state.selectedCards(),
+        selectionMode: state.selectionMode(),
+      });
     },
   })),
 );

@@ -137,4 +137,48 @@ describe('GalleryUiStore', () => {
     store.resetForPage();
     expect(store.derivedFilter()).toBe(DERIVED_ANY);
   });
+
+  // #2093 — session-scoped card selection ('select and compare')
+
+  it('defaults to an empty selection in all mode', () => {
+    expect(store.selectedCards()).toEqual({});
+    expect(store.selectionMode()).toBe('all');
+  });
+
+  it('toggleCardSelected adds then deletes the key — sparse record, no false values', () => {
+    store.toggleCardSelected('AAPL');
+    store.toggleCardSelected('TSLA');
+    expect(store.selectedCards()).toEqual({ AAPL: true, TSLA: true });
+    store.toggleCardSelected('AAPL');
+    expect(store.selectedCards()).toEqual({ TSLA: true });
+  });
+
+  it('setSelectionMode round-trips', () => {
+    store.setSelectionMode('selected');
+    expect(store.selectionMode()).toBe('selected');
+    store.setSelectionMode('all');
+    expect(store.selectionMode()).toBe('all');
+  });
+
+  it('clearSelection empties the record AND snaps mode back to all — no stranded empty view', () => {
+    store.toggleCardSelected('AAPL');
+    store.setSelectionMode('selected');
+    store.clearSelection();
+    expect(store.selectedCards()).toEqual({});
+    expect(store.selectionMode()).toBe('all');
+  });
+
+  it('resetForPage preserves the selection — session-scoped, exempt from the page reset', () => {
+    store.toggleCardSelected('AAPL');
+    store.setSelectionMode('selected');
+    store.setTimeframe(SignalTimeframe.ALL);
+    store.setListFilter('ALL');
+    store.resetForPage();
+    expect(store.selectedCards()).toEqual({ AAPL: true });
+    expect(store.selectionMode()).toBe('selected');
+    // The exemption carves out exactly the two selection fields — every
+    // other field still reverts to page-entry defaults.
+    expect(store.timeframe()).toBe(SignalTimeframe.DAILY);
+    expect(store.listFilter()).toBe('PRIMARY');
+  });
 });

@@ -31,7 +31,7 @@ import { GalleryCardActionsService } from './gallery-card-actions.service';
 import { SymbolListStore } from './symbol-list.store';
 import { OrderTicketStore } from './order-ticket.store';
 import { GalleryCardChartStore } from './gallery-card-chart.store';
-import { GalleryUiStore } from './gallery-ui.store';
+import { GalleryUiStore, type SelectionMode } from './gallery-ui.store';
 import { SymbolHistoryStore } from './symbol-history.store';
 import { SignalService } from '../services/signal.service';
 import { LocalBarReadService } from '../../../core/services/local-bar-read.service';
@@ -249,18 +249,57 @@ export class GalleryFacade {
    *  (#838, #819 r2). A custom `equal` couldn't retain per-element
    *  identity — it would keep/drop the whole array. */
   private readonly _visibleCards = linkedSignal({
-    source: (): GalleryCard[] =>
-      enrichGalleryCards(
-        filterGalleryCards(this.cards(), this.activeFilter(), this.listContext(), this.actionContext().rejectedCards),
-        this.actionContext(),
-      ),
+    source: (): GalleryCard[] => {
+      const filtered = filterGalleryCards(this.cards(), this.activeFilter(), this.listContext(), this.actionContext().rejectedCards);
+      // Selection subtract (#2093) — mode 'selected' keeps only checked
+      // cards, applied after the regular filters so a pick can never
+      // resurrect a filtered card. One predicate inside the derivation:
+      // groups, flatCards, actionedCards, and cardCount all inherit it.
+      const narrowed = this.uiStore.selectionMode() === 'selected'
+        ? filtered.filter((c) => this.uiStore.selectedCards()[c.key])
+        : filtered;
+      return enrichGalleryCards(narrowed, this.actionContext());
+    },
     computation: (next: GalleryCard[], prev?: { value: GalleryCard[] }) =>
       retainGalleryCards(prev?.value ?? [], next),
   });
   readonly visibleCards = this._visibleCards.asReadonly();
 
-  /** Cards exist for the run but every one is filtered out. */
+  /** Cards exist for the run but every one is filtered out. Also true
+   *  when the selection subtract leaves nothing visible — the page's
+   *  empty-state chain must read `selectionEmpty`/`selectedAllHidden`
+   *  first so a selection-driven empty never reads as a filter miss. */
   readonly allFilteredOut = computed(() => this.cards().length > 0 && this.visibleCards().length === 0);
+
+  // -- Selection ('select and compare', #2093) --------------------------------
+
+  /** Which pool renders — 'all' shows the filtered cards, 'selected'
+   *  subtracts unchecked cards in place. Session-scoped in the UI store. */
+  readonly selectionMode = computed(() => this.uiStore.selectionMode());
+  /** Sparse pick record — bound on the page/group/cards for check state. */
+  readonly selectedCards = computed(() => this.uiStore.selectedCards());
+  /** Checked keys as a Set — mirrors busyKeys/mintedKeys input convention. */
+  readonly selectedKeys = computed(() => {
+    const rec = this.uiStore.selectedCards();
+    return new Set(Object.keys(rec).filter((k) => rec[k]));
+  });
+  /** Count of checked cards — drives the header's `Selected (n)` label. */
+  readonly selectedCount = computed(() => this.selectedKeys().size);
+  /** Dedicated empty state: selected mode engaged with nothing checked. */
+  readonly selectionEmpty = computed(
+    () => this.uiStore.selectionMode() === 'selected' && this.selectedCount() === 0,
+  );
+  /** Dedicated empty state: cards are checked but none render — the
+   *  regular filters hide them, OR the checked keys are dead (symbol has
+   *  no card in this run). "No selected card is visible" is the exact
+   *  semantics; the page copy should not blame filters alone. */
+  readonly selectedAllHidden = computed(
+    () =>
+      this.uiStore.selectionMode() === 'selected' &&
+      this.selectedCount() > 0 &&
+      this.visibleCards().length === 0 &&
+      this.cards().length > 0,
+  );
 
   /**
    * Visible cards bucketed by the active grouping dimension (#783) —
@@ -552,6 +591,23 @@ export class GalleryFacade {
     const keys = this.groups().map((g) => g.key);
     if (!keys.length) return; // flat mode — no dimension groups to toggle
     this.uiStore.setAllGroupsExpanded(keys, !this.allGroupsExpanded());
+  }
+
+  // -- Selection events (#2093) -------------------------------------------------
+
+  /** Card checkbox → union `select` action → here (the page's read/write
+   *  seam — selection is UI state, not a card *action*). */
+  toggleCardSelected(key: string): void {
+    this.uiStore.toggleCardSelected(key);
+  }
+
+  setSelectionMode(mode: SelectionMode): void {
+    this.uiStore.setSelectionMode(mode);
+  }
+
+  /** Header Clear — empties the set and returns to view-all. */
+  clearSelection(): void {
+    this.uiStore.clearSelection();
   }
 
 }

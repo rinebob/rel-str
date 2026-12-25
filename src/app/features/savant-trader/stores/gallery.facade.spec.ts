@@ -934,4 +934,154 @@ describe('GalleryFacade', () => {
       expect(facade.loadError()).toBeNull();
     });
   });
+
+  describe('selection — select and compare (#2093)', () => {
+    beforeEach(async () => {
+      groupStoreMock.activeRunId.set(RUN_ID);
+      primeWindow(
+        ['AAPL', 'TSLA'],
+        [makeProfile('AAPL', { marketCap: 100 }), makeProfile('TSLA', { marketCap: 50 })],
+      );
+      facade.enterGallery();
+      await flush();
+      uiStore.setTimeframe(SignalTimeframe.ALL);
+      uiStore.setDirection(SignalDirection.ALL);
+      uiStore.setListFilter('ALL');
+      primeHistory('AAPL', [stItem('AAPL', '2026-08-25')]);
+      primeHistory('TSLA', [stItem('TSLA', '2026-08-25')]);
+    });
+
+    it('mode all ignores the selection record entirely — checking a card narrows nothing', () => {
+      facade.toggleCardSelected('AAPL');
+      expect(facade.visibleCards().map((c) => c.key).sort()).toEqual(['AAPL', 'TSLA']);
+      expect(facade.cardCount()).toBe(2);
+    });
+
+    it('mode selected subtracts every unchecked card from every surface', () => {
+      facade.toggleCardSelected('AAPL');
+      facade.setSelectionMode('selected');
+      expect(facade.visibleCards().map((c) => c.key)).toEqual(['AAPL']);
+      expect(facade.flatCards().map((c) => c.key)).toEqual(['AAPL']);
+      expect(facade.cardCount()).toBe(1);
+      // cards() is the un-narrowed pool — selection is subtract-only, not
+      // a card-list mutation.
+      expect(facade.cards().length).toBe(2);
+    });
+
+    it('the Actioned section subtracts too — a checked actioned card stays, the rest hide', () => {
+      ticketStoreMock.ticketsBySymbol.set({
+        AAPL: [makeTicket('AAPL', 'buy', OrderTicketStatus.FILLED)],
+      });
+      expect(facade.actionedCards().map((c) => c.key)).toEqual(['AAPL']);
+
+      facade.setSelectionMode('selected');
+      facade.toggleCardSelected('AAPL');
+      expect(facade.actionedCards().map((c) => `${c.key}:${c.status}`)).toEqual(['AAPL:settled']);
+      expect(facade.flatCards()).toEqual([]); // TSLA unchecked → hidden
+
+      facade.toggleCardSelected('AAPL'); // uncheck the only selected card
+      expect(facade.actionedCards()).toEqual([]);
+    });
+
+    it('subtract-only — a selected card filtered out by the list pick stays hidden', () => {
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['TSLA'] });
+      facade.toggleCardSelected('AAPL');
+      facade.setSelectionMode('selected');
+      uiStore.setListFilter('PRIMARY'); // AAPL is not a member → filters drop it
+      expect(facade.visibleCards()).toEqual([]);
+      expect(facade.selectedAllHidden()).toBe(true);
+      // The check survives invisibly — loosen the filter and it reappears.
+      uiStore.setListFilter('ALL');
+      expect(facade.visibleCards().map((c) => c.key)).toEqual(['AAPL']);
+    });
+
+    it('a dead key (no card in the run) is harmless and counts toward the selection', () => {
+      facade.toggleCardSelected('GHOST');
+      expect(facade.selectedCount()).toBe(1);
+      facade.setSelectionMode('selected');
+      expect(facade.visibleCards()).toEqual([]);
+      expect(facade.selectedAllHidden()).toBe(true);
+    });
+
+    it('unchecking a card in selected mode removes it instantly', () => {
+      facade.toggleCardSelected('AAPL');
+      facade.toggleCardSelected('TSLA');
+      facade.setSelectionMode('selected');
+      expect(facade.visibleCards().length).toBe(2);
+      facade.toggleCardSelected('AAPL');
+      expect(facade.visibleCards().map((c) => c.key)).toEqual(['TSLA']);
+    });
+
+    it('clearSelection empties the set AND returns to all mode — the full list repopulates', () => {
+      facade.toggleCardSelected('AAPL');
+      facade.setSelectionMode('selected');
+      facade.clearSelection();
+      expect(uiStore.selectedCards()).toEqual({});
+      expect(uiStore.selectionMode()).toBe('all');
+      expect(facade.visibleCards().length).toBe(2);
+    });
+
+    it('selectedKeys exposes the record as a Set for group/card binding', () => {
+      facade.toggleCardSelected('AAPL');
+      facade.toggleCardSelected('TSLA');
+      expect(facade.selectedKeys()).toEqual(new Set(['AAPL', 'TSLA']));
+      facade.toggleCardSelected('TSLA');
+      expect(facade.selectedKeys()).toEqual(new Set(['AAPL']));
+    });
+
+    it('selectionEmpty / selectedAllHidden truth table', () => {
+      // mode all → both false regardless of the record
+      facade.toggleCardSelected('AAPL');
+      expect(facade.selectionEmpty()).toBe(false);
+      expect(facade.selectedAllHidden()).toBe(false);
+
+      // selected mode + 0 selected → selectionEmpty
+      facade.clearSelection();
+      facade.setSelectionMode('selected');
+      expect(facade.selectionEmpty()).toBe(true);
+      expect(facade.selectedAllHidden()).toBe(false);
+      // allFilteredOut is also true — cards exist, none visible — but the
+      // page checks the selection states first, so it never reads as a
+      // filter miss.
+      expect(facade.allFilteredOut()).toBe(true);
+
+      // selected mode + selected>0 + all filtered out → selectedAllHidden
+      facade.toggleCardSelected('AAPL');
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['TSLA'] });
+      uiStore.setListFilter('PRIMARY');
+      expect(facade.selectionEmpty()).toBe(false);
+      expect(facade.selectedAllHidden()).toBe(true);
+
+      // selected mode + a visible selected card → both false
+      uiStore.setListFilter('ALL');
+      expect(facade.selectionEmpty()).toBe(false);
+      expect(facade.selectedAllHidden()).toBe(false);
+    });
+
+    it('card identity survives a mode round-trip — retainGalleryCards still guards the linkedSignal', () => {
+      const before = facade.visibleCards().find((c) => c.key === 'AAPL');
+      facade.toggleCardSelected('TSLA');
+      facade.setSelectionMode('selected');
+      facade.setSelectionMode('all');
+      const after = facade.visibleCards().find((c) => c.key === 'AAPL');
+      expect(before).toBe(after);
+    });
+
+    it('enterGallery preserves the selection — session-scoped across page entry', async () => {
+      // Re-entry resets listFilter to PRIMARY — AAPL must be a member for
+      // the check to stay visible after the reset.
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['AAPL'] });
+      facade.toggleCardSelected('AAPL');
+      facade.setSelectionMode('selected');
+      uiStore.setTimeframe(SignalTimeframe.WEEKLY);
+      facade.enterGallery();
+      expect(uiStore.selectedCards()).toEqual({ AAPL: true });
+      expect(uiStore.selectionMode()).toBe('selected');
+      expect(uiStore.timeframe()).toBe(SignalTimeframe.DAILY); // other fields reset
+      await flush();
+      // AAPL re-fires in the re-enumerated window → still narrowed to it.
+      primeHistory('AAPL', [stItem('AAPL', '2026-08-25')]);
+      expect(facade.visibleCards().map((c) => c.key)).toEqual(['AAPL']);
+    });
+  });
 });
