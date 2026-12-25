@@ -5,7 +5,7 @@ import { computed, provideZonelessChangeDetection, signal } from '@angular/core'
 import { SymbolListStore } from '../stores/symbol-list.store';
 import { LatestRunStore } from '../stores/latest-run.store';
 import { ChartViewViewportService } from './chart-view-viewport.service';
-import { DERIVED_ANY, NO_MEMBERSHIP, isScanSource, scanSourceRecipeId, type DerivedListFilter } from '../common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP, OPTIONS_ENABLED, isScanSource, scanSourceRecipeId, type DerivedListFilter } from '../common/constants';
 import type { RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import type { SymbolListDef } from '../common/symbol-list-defs';
 import type { ScanLatestRun } from '@st/scanner';
@@ -36,6 +36,7 @@ describe('ChartViewViewportService', () => {
     tracked: string[] = [],
     latestRuns: Map<string, ScanLatestRun> = new Map(),
     zwLists: Record<string, string[]> = {},
+    enabled: string[] = [],
   ) {
     const listCatalog = signal(catalog);
     const symbolListStore = {
@@ -47,6 +48,7 @@ describe('ChartViewViewportService', () => {
       })),
       untriagedSymbols: signal(untriaged),
       trackedSymbols: signal(tracked),
+      optionsEnabledSymbols: signal(enabled),
       derivedFilterOptionGroups: signal<RhSelectOptionGroup<DerivedListFilter>[]>([]),
       loadTrackedSymbols: jest.fn(),
     };
@@ -116,6 +118,29 @@ describe('ChartViewViewportService', () => {
     service.setActiveSource(NO_MEMBERSHIP);
     expect(service.viewportSymbols()).toEqual(['NEW1', 'NEW2']);
     expect(symbolListStore.loadTrackedSymbols).toHaveBeenCalled();
+  });
+
+  it('OPTIONS_ENABLED resolves enabled ∩ tracked and lazily loads the tracked universe (#1869)', () => {
+    const { service, symbolListStore } = setup(
+      [],
+      [],
+      ['AAPL', 'MSFT', 'TSLA'],
+      new Map(),
+      {},
+      ['AAPL', 'MSFT', 'QQQ'],
+    );
+    service.setActiveSource(OPTIONS_ENABLED);
+    // QQQ is enabled but untracked; TSLA tracked but not enabled.
+    expect(service.activeList()).toBe(OPTIONS_ENABLED);
+    expect(service.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+    expect(symbolListStore.loadTrackedSymbols).toHaveBeenCalled();
+  });
+
+  it('OPTIONS_ENABLED with an empty mirror yields an empty pane — no ALL fallback, no error (#1869)', () => {
+    const { service } = setup([listDef('primary', ['AAPL'])], [], ['AAPL']);
+    service.setActiveSource(OPTIONS_ENABLED);
+    expect(service.activeList()).toBe(OPTIONS_ENABLED);
+    expect(service.viewportSymbols()).toEqual([]);
   });
 
   it('a deleted list key masks back to ALL', () => {

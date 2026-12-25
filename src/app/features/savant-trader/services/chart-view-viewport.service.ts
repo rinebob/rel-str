@@ -13,6 +13,7 @@ import {
   isScanSource,
   scanSourceRecipeId,
   NO_MEMBERSHIP,
+  OPTIONS_ENABLED,
   type DerivedListFilter,
   type SymbolListFilter,
 } from '../common/constants';
@@ -91,6 +92,15 @@ export class ChartViewViewportService {
         return this.symbolListStore.untriagedSymbols();
       }
 
+      if (source === OPTIONS_ENABLED) {
+        const enabled = new Set(
+          this.symbolListStore.optionsEnabledSymbols().map((s) => s.toUpperCase()),
+        );
+        return this.symbolListStore
+          .trackedSymbols()
+          .filter((s) => enabled.has(s.toUpperCase()));
+      }
+
       return this.symbolListStore.symbolLists()[source] ?? [];
     };
     const resolved = resolveSourceSymbols();
@@ -102,11 +112,16 @@ export class ChartViewViewportService {
     return derived ? resolved.filter((s) => derived.has(s.toUpperCase())) : resolved;
   });
 
-  /** Set the active source. NO_MEMBERSHIP and scan sources (with New-only
-   *  on) both need the tracked-symbols universe — load it lazily so the
-   *  filter never runs against an unloaded empty set. */
+  /** Set the active source. NO_MEMBERSHIP, OPTIONS_ENABLED and scan
+   *  sources (with New-only on) all need the tracked-symbols universe —
+   *  load it lazily so the filter never runs against an unloaded empty
+   *  set. */
   setActiveSource(source: SymbolListFilter): void {
-    if (source === NO_MEMBERSHIP || (isScanSource(source) && this.newOnly())) {
+    if (
+      source === NO_MEMBERSHIP ||
+      source === OPTIONS_ENABLED ||
+      (isScanSource(source) && this.newOnly())
+    ) {
       this.symbolListStore.loadTrackedSymbols();
     }
     this.activeSource.set(source);

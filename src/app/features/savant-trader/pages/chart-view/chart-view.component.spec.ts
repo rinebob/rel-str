@@ -46,7 +46,7 @@ import { ST_IV30_OVERLAY_INDICATOR } from '../../../shared/components/flex-chart
 import { BarsInterval } from '../../../../core/models/partner.types';
 import { AppRoutes } from '../../../../core/common/interfaces';
 import { ST_SYMBOLS_ROOT } from '@st/collections';
-import { NO_MEMBERSHIP } from '../../common/constants';
+import { NO_MEMBERSHIP, OPTIONS_ENABLED } from '../../common/constants';
 import {
   InstrumentType,
   OrderSource,
@@ -127,6 +127,7 @@ describe('ChartViewComponent', () => {
     { key: 'SECONDARY', label: 'Secondary', order: 1, role: 'exclusive', hidden: false, symbols: [] },
   ]);
   const trackedSymbols = signal<string[]>(['AAPL', 'MSFT']);
+  const optionsEnabledSymbols = signal<string[]>([]);
   const profilesBySymbol = signal(new Map<string, { name?: string }>());
   const tickets = signal<Record<string, EquityOrderTicket>>({});
 
@@ -136,6 +137,7 @@ describe('ChartViewComponent', () => {
     symbolLists: () => Object.fromEntries(listCatalog().map((d) => [d.key, d.symbols])),
     untriagedSymbols: signal<string[]>([]),
     trackedSymbols,
+    optionsEnabledSymbols,
     profilesBySymbol,
     filterOptionGroups: signal<RhSelectOptionGroup<SymbolListFilter>[]>([]),
     loadSymbolLists: jest.fn(),
@@ -174,6 +176,7 @@ describe('ChartViewComponent', () => {
       { key: 'SECONDARY', label: 'Secondary', order: 1, role: 'exclusive', hidden: false, symbols: [] },
     ]);
     trackedSymbols.set(['AAPL', 'MSFT']);
+    optionsEnabledSymbols.set([]);
     tickets.set({});
     profilesBySymbol.set(new Map());
     latestRuns.set(new Map());
@@ -430,6 +433,22 @@ describe('ChartViewComponent', () => {
     // Selection cleared → auto-select legitimately picks the pane head.
     expect(component.selectedSymbol()).toBe('MSFT');
     expect([...component.viewedSymbols()]).not.toContain(undefined);
+  });
+
+  it('OPTIONS_ENABLED: viewport = enabled ∩ tracked; list toggles never drop the selection (#1869)', () => {
+    optionsEnabledSymbols.set(['AAPL', 'MSFT', 'QQQ']);
+    toolbar.listChange.emit(OPTIONS_ENABLED);
+    fixture.detectChanges();
+    // QQQ is enabled but untracked → out; AAPL/MSFT form the pane.
+    expect(component.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+    expect(component.selectedSymbol()).toBe('AAPL');
+    // Mirror membership is toggle-invariant — filing AAPL out of a list
+    // can't drop it from the enabled∩tracked viewport, so no advance.
+    toolbar.toggleList.emit({ symbol: 'AAPL', listKey: 'SECONDARY' });
+    fixture.detectChanges();
+    expect(symbolListStore.toggleSymbolInList).toHaveBeenCalledWith('AAPL', 'SECONDARY');
+    expect(component.viewportSymbols()).toEqual(['AAPL', 'MSFT']);
+    expect(component.selectedSymbol()).toBe('AAPL');
   });
 
   it('list change clears selection and manual symbol', () => {

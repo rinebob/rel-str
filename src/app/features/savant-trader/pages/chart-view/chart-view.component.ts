@@ -42,7 +42,7 @@ import { ST_SYMBOLS_ROOT } from '@st/collections';
 import { SymbolListStore } from '../../stores/symbol-list.store';
 import { LatestRunStore } from '../../stores/latest-run.store';
 import { OrderTicketStore } from '../../stores/order-ticket.store';
-import { NO_MEMBERSHIP, scanSourceRecipeId, type SymbolListFilter } from '../../common/constants';
+import { NO_MEMBERSHIP, OPTIONS_ENABLED, scanSourceRecipeId, type SymbolListFilter } from '../../common/constants';
 import { scannerRecipeById } from '../../scanner/scanner-recipes';
 import { scanPaneMeta, type ScanRowMeta } from '../../utils/scanner-rows.util';
 import { TERMINAL_TICKET_STATUSES } from '../../services/order-ticket.types';
@@ -368,6 +368,9 @@ export class ChartViewComponent implements OnInit, OnDestroy {
   private willLeaveActiveList(symbol: string, listKey: string): boolean {
     const filter = this.activeList();
     if (filter === 'ALL') return false;
+    // Mirror membership is toggle-invariant — no list write can drop a
+    // symbol from the enabled ∩ tracked viewport.
+    if (filter === OPTIONS_ENABLED) return false;
     const def = this.symbolListStore.byKey().get(listKey);
     if (!def) return false;
     if (filter === NO_MEMBERSHIP) {
