@@ -2,7 +2,7 @@
 
 **Audience:** SavantApi (SA) backend — feature request + contract spec.
 **Origin:** Savant Trader (ST) — rinebob/rel-str, Thread #1345 (Add to Tracked), Topic #465 (Watchlist management)
-**Status:** Feature blocker — ST-side design is complete (PRD `465-1345-1346-PRD-WATCHLIST-watchlist-mgmt-add-to-tracked`); nothing ships until this endpoint exists.
+**Status:** SUPERSEDED as of 2026-11-30 — SA shipped the endpoint as `partnerAddTrackedSymbolV2`; the as-built contract lives at `av-proxy-api/docs/partner/add-tracked-symbol-endpoint.md` and this request spec is historical. ST-side reconciliation tracked in BUG #1839 (V2 path, `status:'failed'` event handling, response normalization).
 
 ## What we're asking SA to build
 
