@@ -95,12 +95,17 @@
       {{ rejected() ? 'Restore' : 'Reject' }}
     </button>
     @if (manualPaperEnabled) {
-      <button class="action-btn action-paper"
-              [disabled]="paperDisabled()"
-              [title]="papered() ? 'Already papered — cohort minted this session' : null"
-              (click)="action.emit({ type: 'paper', card: card() })">
-        Paper
-      </button>
+      <!-- Title on the wrapper — a disabled <button> doesn't fire its
+           own title tooltip (no pointer hit-testing), so the reason
+           text has to live one level up to reach hover (#2082 QA). -->
+      <span class="paper-wrap"
+            [attr.title]="papered() ? 'Already papered — a paper trade exists for this signal' : (!hasMintable() ? 'No mintable signal on this card' : null)">
+        <button class="action-btn action-paper"
+                [disabled]="paperDisabled()"
+                (click)="action.emit({ type: 'paper', card: card() })">
+          Paper
+        </button>
+      </span>
     }
     <!-- Actioned-exit buttons (#755): each exposes the inverse of the
          action that actioned the card — failed → Requeue (rejected uses

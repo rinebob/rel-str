@@ -20,6 +20,7 @@ import {
   canRejectCard,
   canRequeueCard,
   canTradeCard,
+  cardMintKey,
   GALLERY_MANUAL_PAPER_ENABLED,
   isActionedCard,
 } from '../../utils/gallery-card-actions.util';
@@ -110,8 +111,12 @@ export class GalleryCardComponent {
    *  an alias would silently couple the buttons if paper's rule ever
    *  diverges (#819 r2). Reached only when manualPaperEnabled renders
    *  the button. */
+  /** A mintable occurrence is visible on the card — expressed through
+   *  `cardMintKey` (null when no mintable pick exists) so the disable
+   *  and the `paperCard` pick can never drift apart (#2082). */
+  readonly hasMintable = computed(() => cardMintKey(this.card()) !== null);
   readonly paperDisabled = computed(
-    () => this.actionsDisabled() || this.actionBusy() || this.papered() || !GALLERY_MANUAL_PAPER_ENABLED || !canTradeCard(this.card()),
+    () => this.actionsDisabled() || this.actionBusy() || this.papered() || !GALLERY_MANUAL_PAPER_ENABLED || !this.hasMintable() || !canTradeCard(this.card()),
   );
   readonly rejectDisabled = computed(
     () => this.actionsDisabled() || this.actionBusy() || !canRejectCard(this.card()),

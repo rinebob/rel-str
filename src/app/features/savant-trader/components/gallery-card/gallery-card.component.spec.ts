@@ -266,9 +266,29 @@ describe('GalleryCardComponent', () => {
 
     const paper = el.querySelector('.action-paper') as HTMLButtonElement;
     expect(paper.disabled).toBe(true);
-    expect(paper.title).toContain('papered');
+    // The tooltip lives on the wrapper — a disabled button can't fire
+    // its own title (#2082 QA).
+    expect(el.querySelector('.paper-wrap')?.getAttribute('title')).toContain('papered');
     expect((el.querySelector('.action-trade') as HTMLButtonElement).disabled).toBe(false);
     expect((el.querySelector('.action-reject') as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('disables Paper when no visible occurrence is mintable — the pick would have nothing to send (#2082)', () => {
+    fixture.componentRef.setInput('card', {
+      ...card(),
+      occurrences: [{ ...card().occurrences[0], mintable: false, signalType: 'W_ST_ZONE_LONG' }],
+    });
+    fixture.detectChanges();
+
+    const paper = fixture.nativeElement.querySelector('.action-paper') as HTMLButtonElement;
+    expect(paper.disabled).toBe(true);
+    expect(fixture.nativeElement.querySelector('.paper-wrap')?.getAttribute('title')).toContain('No mintable signal');
+  });
+
+  it('carries no title attribute when Paper is actionable — the null arm must not stringify to "null" (#2082)', () => {
+    const paper = fixture.nativeElement.querySelector('.action-paper') as HTMLButtonElement;
+    expect(paper.disabled).toBe(false);
+    expect(fixture.nativeElement.querySelector('.paper-wrap')?.hasAttribute('title')).toBe(false);
   });
 
   it('shows Restore on a rejected actioned card', () => {
