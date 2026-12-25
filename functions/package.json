@@ -34,6 +34,7 @@
     "test:run-jobs-ttl": "tsx --test ../tests/functions/run-jobs-ttl-1010.test.ts",
     "test:spread": "tsx --test ../tests/functions/spread-proxy.test.ts ../tests/functions/spread-callables-1887.test.ts",
     "test:new-list-sweep": "tsx --test ../tests/functions/new-list-sweep-1011.test.ts",
+    "test:etf-list": "tsx --test ../tests/functions/etf-list-seed.test.ts",
     "test:st-rules-indexes": "tsx --test ../tests/functions/firestore-rules-indexes-1012.test.ts",
     "test:st-position-groups": "tsx --test ../tests/functions/position-groups/st-position-group-writer.test.ts ../tests/functions/position-groups/live-position-join.test.ts",
     "test:st-run-completion": "tsx --test ../tests/functions/st-run-completion.test.ts",
