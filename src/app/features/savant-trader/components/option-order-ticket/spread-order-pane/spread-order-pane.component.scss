@@ -81,7 +81,10 @@
   min-width: 36px;
 }
 
-.exp-select, .strike-select { width: 110px; }
+// Expiration label is `YYYY-MM-DD · NNd` (~18 chars) — 110px truncated
+// it mid-date (QA #2098). Strikes stay compact.
+.exp-select { width: 160px; }
+.strike-select { width: 110px; }
 
 // .pill-group/.pill — the DS pill-toggle segmented control (global
 // styles.scss) owns the chrome: rounded container, transparent pills,
@@ -90,6 +93,11 @@
 .pill-group {
   flex-wrap: wrap;
 }
+
+// Hug the two pills — a column-flex child otherwise stretches to the
+// pane's full width (the ticket's .mode-switch gets this free via
+// justify-content). QA #2098.
+.submode-switch { align-self: flex-start; }
 
 .step-btn {
   width: 20px;
