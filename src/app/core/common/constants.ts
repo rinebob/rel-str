@@ -13,6 +13,7 @@ export const NAV_SECTIONS: NavSection[] = [
         items: [
             { name: 'portfolio-dashboard', text: 'Portfolio Dashboard', href: 'portfolio' },
             { name: 'portfolio-allocation', text: 'Portfolio Allocation', href: 'portfolio/allocation' },
+            { name: 'portfolio-gallery', text: 'Portfolio Gallery', href: 'portfolio-v2' },
         ],
     },
     {

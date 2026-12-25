@@ -37,7 +37,7 @@ describe('NAV_SECTIONS — grouped nav model (#700)', () => {
   });
 
   it.each<[string, string[]]>([
-    ['Portfolio', ['Portfolio Dashboard', 'Portfolio Allocation']],
+    ['Portfolio', ['Portfolio Dashboard', 'Portfolio Allocation', 'Portfolio Gallery']],
     ['Signals', ['Runs', 'Signal Review', 'Symbol Review', 'Chart View']],
     ['Trading', ['Gallery', 'Live', 'Paper', 'Analysis', 'Scanner']],
     [
@@ -70,6 +70,7 @@ describe('NAV_SECTIONS — grouped nav model (#700)', () => {
   it.each([
     'portfolio',
     'portfolio/allocation',
+    'portfolio-v2',
     'signals/runs',
     'signals/review',
     'trading/chart-view',
