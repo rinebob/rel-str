@@ -1,6 +1,9 @@
 <div class="spread-pane" data-testid="spread-pane">
   <!-- Sub-mode switch (F2) — legs = manual row picks; params = the
-       DTE/Δ resolver writing into the same leg list. F3 adds templates. -->
+       DTE/Δ resolver writing into the same leg list. The Templates
+       sub-mode (F3) is dark-launched: the pill is hidden pending a
+       variant-model rethink (QA #2098 — too many permutations to scan);
+       `onSubMode('templates')` still mounts the list below. -->
   <div class="pill-group submode-switch">
     <button type="button" class="pill" data-testid="submode-legs"
       [class.active]="subMode() === 'legs'" (click)="onSubMode('legs')">Legs</button>
@@ -91,6 +94,12 @@
   <!-- Params sub-mode (F2) — form + resolved readout under the leg list -->
   @if (subMode() === 'params') {
     <app-spread-params-form [symbol]="symbol()"></app-spread-params-form>
+  }
+
+  <!-- Templates sub-mode (F3) — cds/pds variant picker resolving through
+       the same live path -->
+  @if (subMode() === 'templates') {
+    <app-spread-template-list [symbol]="symbol()"></app-spread-template-list>
   }
 
   <!-- Structure + readout -->

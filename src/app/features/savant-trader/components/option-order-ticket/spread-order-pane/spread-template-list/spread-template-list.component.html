@@ -1,0 +1,25 @@
+<!-- Templates sub-mode (F3 / #2034) — one grouped dropdown of the
+     cds/pds variant family (call group then put group, catalog then
+     session within each). Pick → resolveFromTemplate lands the same
+     leg list the param builder produces. -->
+<div class="template-list" data-testid="template-list">
+  @if (resolution.resolution().loading) {
+    <div class="form-row"><span class="inline-loading">Resolving…</span></div>
+  }
+  @for (e of resolutionErrors(); track e) {
+    <div class="form-row"><span class="inline-error" data-testid="template-resolve-error">{{ e }}</span></div>
+  }
+
+  @if (templates().length) {
+    <div class="form-row">
+      <app-rh-select-menu label="Template" data-testid="template-picker"
+        [options]="sentinel"
+        [optionGroups]="templateGroups()"
+        [value]="store.templateId() ?? ''"
+        (valueChange)="onPick($event)">
+      </app-rh-select-menu>
+    </div>
+  } @else {
+    <div class="form-row"><span class="empty-hint">No spread templates yet — compose one in Strategy Manager.</span></div>
+  }
+</div>

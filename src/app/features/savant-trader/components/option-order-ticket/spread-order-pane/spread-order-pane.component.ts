@@ -14,7 +14,8 @@
  * The legs|params sub-mode switch (F2, #2033): params mode shows the
  * param form (type + DTE + Δ pair) whose edits debounce into
  * SpreadResolutionService — resolved legs land in the same list and
- * stay editable. Templates land in F3.
+ * stay editable. Templates (F3, #2034) pick a cds/pds variant which
+ * resolves through the same orchestrator into the same list.
  */
 import {
   ChangeDetectionStrategy,
@@ -38,6 +39,7 @@ import { SpreadOrderStore } from '../../../stores/spread-order.store';
 import type { SpreadParamInputs } from '../../../stores/spread-order.store';
 import { SpreadResolutionService } from '../../../services/spread-resolution.service';
 import { SpreadParamsFormComponent } from './spread-params-form/spread-params-form.component';
+import { SpreadTemplateListComponent } from './spread-template-list/spread-template-list.component';
 import { OrderTicketStore } from '../../../stores/order-ticket.store';
 import { TradingConfig } from '../../../services/order-ticket.types';
 import type { SignalOccurrenceLike } from '../../../utils/computed-occurrences';
@@ -58,8 +60,9 @@ import {
 } from '../../../utils/spread-leg.util';
 import { formatLocalDate } from '../../../utils/utils';
 
-/** Sub-modes the pane switches between — 'templates' lands with F3. */
-type SubMode = 'legs' | 'params';
+/** Sub-modes the pane switches between — legs (manual rows), params
+ *  (F2 builder), templates (F3 variant list). */
+type SubMode = 'legs' | 'params' | 'templates';
 
 /** Per-row resolution status — one entry per leg index. `delta` is the
  *  resolved contract's observed Black-Scholes delta (fetched with the
@@ -74,7 +77,7 @@ interface LegResolveState {
   selector: 'app-spread-order-pane',
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [SpreadOrderStore, SpreadResolutionService],
-  imports: [CommonModule, SpreadParamsFormComponent],
+  imports: [CommonModule, SpreadParamsFormComponent, SpreadTemplateListComponent],
   templateUrl: './spread-order-pane.component.html',
   styleUrl: './spread-order-pane.component.scss',
 })
@@ -109,8 +112,9 @@ export class SpreadOrderPaneComponent implements OnDestroy {
   protected readonly manual = computed(() => !this.runId());
 
   // ------------------------------------------------------------------
-  // Sub-mode (F2) — legs = manual row picks; params = the param form
-  // whose edits debounce into the resolver. Templates arrive in F3.
+  // Sub-mode — legs = manual row picks; params = the param form whose
+  // edits debounce into the resolver; templates = the cds/pds variant
+  // list (F3, #2034).
   // ------------------------------------------------------------------
 
   protected readonly subMode = signal<SubMode>('legs');

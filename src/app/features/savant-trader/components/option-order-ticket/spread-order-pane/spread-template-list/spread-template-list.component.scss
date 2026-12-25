@@ -1,0 +1,33 @@
+// Same scoping note as the params form (#2033 QA) — the pane's sheet
+// can't reach this component; its utility classes live here.
+.template-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+// The trigger lives inside app-rh-select-menu's encapsulated view —
+// host-level styling only; the ds-btn sizes to its label + value.
+.inline-loading {
+  font-size: 11px;
+  color: var(--mat-sys-on-surface-variant);
+  font-style: italic;
+}
+
+.inline-error {
+  font-size: 11px;
+  color: var(--mat-sys-error);
+}
+
+.empty-hint {
+  font-size: 11px;
+  color: var(--mat-sys-on-surface-variant);
+  font-style: italic;
+}

@@ -12,6 +12,8 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { SpreadOrderPaneComponent } from './spread-order-pane.component';
 import { RobinhoodMcpClient } from '../../../../../core/robinhood-mcp/robinhood-mcp-client.service';
 import { OrderTicketStore } from '../../../stores/order-ticket.store';
+import { StrategyManageStore } from '../../../stores/strategy-manage.store';
+import { getManageVariant } from '@manage/variant-catalog';
 import { DsToastService } from '../../../../../shared/ds/ds-toast.service';
 import type {
   OptionChain,
@@ -122,6 +124,7 @@ describe('SpreadOrderPaneComponent', () => {
         { provide: RobinhoodMcpClient, useValue: mcp },
         { provide: OrderTicketStore, useValue: store },
         { provide: DsToastService, useValue: snackBar },
+        { provide: StrategyManageStore, useValue: { variants: signal([getManageVariant('cds-30-50-40')!]) } },
       ],
     }).compileComponents();
 
@@ -386,6 +389,31 @@ describe('SpreadOrderPaneComponent', () => {
     expect(q('param-short-delta')).toBeTruthy();
     expect(q('param-resolve-btn')).toBeTruthy();
     // The leg list stays rendered — resolution lands in it.
+    expect(q('leg-card-0')).toBeTruthy();
+  });
+
+  // ------------------------------------------------------------------
+  // Templates sub-mode (F3, #2034) — dark-launched: the pill is hidden
+  // (QA #2098, variant-model rethink), the wiring stays live.
+  // ------------------------------------------------------------------
+
+  it('hides the templates pill — legs and params only', async () => {
+    await render();
+
+    expect(q('submode-legs')).toBeTruthy();
+    expect(q('submode-params')).toBeTruthy();
+    expect(q('submode-templates')).toBeNull();
+  });
+
+  it('still mounts the variant list when templates mode is entered programmatically', async () => {
+    await render();
+
+    fixture.componentInstance.onSubMode('templates');
+    fixture.detectChanges();
+
+    expect(q('template-list')).toBeTruthy();
+    expect(q('template-picker')).toBeTruthy();
+    // The leg list stays rendered — a pick resolves into it.
     expect(q('leg-card-0')).toBeTruthy();
   });
 
