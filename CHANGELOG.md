@@ -1,5 +1,14 @@
 # Changelog
 
+## [2026-12-25]
+
+### Added
+- [Options Trading Support] 942-2034_FE-IMPL-OPTIONS: templateId provenance lifecycle + shared stageable-variant predicate — applyResolved stamps pick provenance on template rounds / clears on param rounds; setParam/editLeg/setLegContract/swapLegSides clear on user mutation (syncParamInputs preserves); isStageableSpreadVariant + STAGEABLE_TEMPLATE_IDS single family predicate (IMPL-FE §3; review majors)
+- [Options Trading Support] 942-2034_FE-IMPL-OPTIONS: resolveFromTemplate — variant legs feed shared resolveOptionLegsLive (same leg-list outcome as param builder by construction); resolveRound/draftFromCoord extraction dedups the param scaffold; coords normalized [long,short]; malformed variant → named error/no-fetch (IMPL-FE §3)
+- [Options Trading Support] 942-2034_FE-IMPL-OPTIONS: spread-template-list grouped RhSelectMenuComponent dropdown (Call/Put debit-spread groups; catalog order then session variants; Δ/DTE badge; sentinel) + pane Templates pill — dark-launched: pill hidden per QA #2098 F4 (permutation overload), onSubMode('templates') still mounts for one-button re-enable (IMPL-FE §3, F3)
+- [Options Trading Support] 942-2034_FE-BUG-OPTIONS: .exp-select 110→160px (full YYYY-MM-DD · NNd label) + .submode-switch align-self:flex-start (pill hugs content) (QA #2098 F2)
+- [Options Trading Support] 942-2034_DOCS-OPTIONS: Task #2034 docs — CODE-REVIEW (PASS — 3 axes; in-gate majors: resolve-scaffold dedup, templateId provenance lifecycle, leg-order normalization), UAT (Complete — PASS dark-launched; F1 grouped dropdown, F2 exp-select, F3 ephemeral-variant root cause, F4 feature paused) + changelog
+
 ## [2026-12-24]
 
 ### Added
