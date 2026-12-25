@@ -12,7 +12,7 @@ import { computed, signal, Signal } from '@angular/core';
 import { DsToastService } from '../../../shared/ds/ds-toast.service';
 import { TestBed } from '@angular/core/testing';
 
-import { of, Subject } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 
 import { GalleryCardActionsService } from './gallery-card-actions.service';
 import { GroupStore } from './group.store';
@@ -180,6 +180,7 @@ describe('GalleryCardActionsService', () => {
   };
   let signalReviewMock: {
     generatePaperSignalTrades$: jest.Mock;
+    getSignalTradeClaims$: jest.Mock;
   };
 
   /** Write tickets into the store map — ticketsBySymbol derives from
@@ -240,6 +241,7 @@ describe('GalleryCardActionsService', () => {
     };
     signalReviewMock = {
       generatePaperSignalTrades$: jest.fn(),
+      getSignalTradeClaims$: jest.fn().mockReturnValue(of([])),
     };
 
     await TestBed.configureTestingModule({
@@ -402,6 +404,19 @@ describe('GalleryCardActionsService', () => {
 
       expect(snackBarMock.open).toHaveBeenCalledWith('AAPL already papered', 'Dismiss', { duration: 3000 });
       expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+    });
+
+    it('no visible mintable occurrence → explanatory snackbar, no dead click (#2082)', async () => {
+      const card = makeCard('TSLA', 'sell', [
+        makeSignal('TSLA', SignalTimeframe.WEEKLY, SignalDirection.SHORT, { mintable: false }),
+      ]);
+
+      await actions.paperCard(card);
+
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        'TSLA: no mintable signal on this card', 'Dismiss', { duration: 3000 },
+      );
+      expect(signalReviewMock.generatePaperSignalTrades$).not.toHaveBeenCalled();
     });
 
     it("error result → error snackbar, NO set insert — a failed mint isn't papered", async () => {
@@ -781,6 +796,94 @@ describe('GalleryCardActionsService', () => {
 
     it('exposes the live run id for the option-tab seed', () => {
       expect(actions.activeRunId()).toBe(RUN_ID);
+    });
+  });
+
+  describe('warmPaperClaims — cross-session papered state (#2082)', () => {
+    const claim = (signalId: string, tradeId = 'sig_t-1') => ({
+      signalId, tradeId, status: 'OPEN' as const,
+    });
+    const settle = () => new Promise<void>((r) => setTimeout(r, 0));
+
+    it('seeds mintedSignalIds from ledger claims — a card papered on an earlier run reads as claimed', async () => {
+      const key = signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE);
+      signalReviewMock.getSignalTradeClaims$.mockReturnValue(of([claim(key, 'sig_t-9')]));
+
+      actions.warmPaperClaims();
+      await settle();
+
+      expect(actions.paperClaims().get(key)?.tradeId).toBe('sig_t-9');
+      expect(actions.mintedSignalIds().has(key)).toBe(true);
+    });
+
+    it('unions session mints with warmed claims — both keys read as papered', async () => {
+      const warmedKey = signalDedupeKey('MSFT', 'RS_RISE', MARKET_DATE);
+      signalReviewMock.getSignalTradeClaims$.mockReturnValue(of([claim(warmedKey)]));
+      actions.warmPaperClaims();
+      await settle();
+
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(of(mintResp(createdResult())));
+      await actions.paperCard(aaplBuy());
+
+      expect(actions.mintedSignalIds().has(warmedKey)).toBe(true);
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+    });
+
+    it('is session-guarded — repeat calls skip the read, force re-reads', async () => {
+      actions.warmPaperClaims();
+      actions.warmPaperClaims();
+      await settle();
+      expect(signalReviewMock.getSignalTradeClaims$).toHaveBeenCalledTimes(1);
+
+      actions.warmPaperClaims(true);
+      await settle();
+      expect(signalReviewMock.getSignalTradeClaims$).toHaveBeenCalledTimes(2);
+    });
+
+    it('a forced re-read REPLACES the map — a deleted trade\'s claim drops (#2082 review)', async () => {
+      const key = signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE);
+      signalReviewMock.getSignalTradeClaims$.mockReturnValue(of([claim(key, 'sig_t-9')]));
+      actions.warmPaperClaims();
+      await settle();
+      expect(actions.paperClaims().has(key)).toBe(true);
+
+      // The trade was deleted server-side — the re-read returns nothing.
+      signalReviewMock.getSignalTradeClaims$.mockReturnValue(of([]));
+      actions.warmPaperClaims(true);
+      await settle();
+      expect(actions.paperClaims().has(key)).toBe(false);
+      expect(actions.mintedSignalIds().has(key)).toBe(false);
+    });
+
+    it('a created mint seeds the claims map — the row-level join sees the freshest mint (#2082 review)', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(of(mintResp(createdResult())));
+      await actions.paperCard(aaplBuy());
+      const key = signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE);
+      expect(actions.paperClaims().get(key)).toEqual({ signalId: key, tradeId: 'sig_t-1', status: 'OPEN' });
+    });
+
+    it('a deduped mint does NOT seed a fabricated status — the warm owns ledger truth', async () => {
+      signalReviewMock.generatePaperSignalTrades$.mockReturnValue(
+        of(mintResp({ signalId: signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE), tradeId: 'sig_t-1', status: 'deduped' })),
+      );
+      await actions.paperCard(aaplBuy());
+      expect(actions.paperClaims().size).toBe(0);
+      expect(actions.mintedSignalIds().has(signalDedupeKey('AAPL', 'RS_RISE', MARKET_DATE))).toBe(true);
+    });
+
+    it('a failed read re-arms the guard so the next call retries', async () => {
+      signalReviewMock.getSignalTradeClaims$
+        .mockReturnValueOnce(throwError(() => new Error('denied')))
+        .mockReturnValueOnce(of([]));
+      const errSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+
+      actions.warmPaperClaims();
+      await settle();
+      actions.warmPaperClaims();
+      await settle();
+
+      expect(signalReviewMock.getSignalTradeClaims$).toHaveBeenCalledTimes(2);
+      errSpy.mockRestore();
     });
   });
 });

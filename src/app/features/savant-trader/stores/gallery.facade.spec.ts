@@ -109,6 +109,7 @@ describe('GalleryFacade', () => {
   let actionsServiceMock: {
     rejectedCards: ReturnType<typeof signal<ReadonlyMap<string, string>>>;
     actionContext: ReturnType<typeof computed<GalleryActionContext>>;
+    warmPaperClaims: jest.Mock;
   };
   let symbolListStoreMock: {
     symbolLists: ReturnType<typeof signal<Record<string, string[]>>>;
@@ -174,6 +175,7 @@ describe('GalleryFacade', () => {
     actionsServiceMock = {
       rejectedCards: signal<ReadonlyMap<string, string>>(new Map()),
       actionContext: null as unknown as ReturnType<typeof computed<GalleryActionContext>>,
+      warmPaperClaims: jest.fn(),
     };
     actionsServiceMock.actionContext = computed<GalleryActionContext>(() => ({
       runId: groupStoreMock.activeRunId() ?? '',
@@ -250,6 +252,14 @@ describe('GalleryFacade', () => {
       expect(signalServiceMock.getSignalSymbolsInRange).toHaveBeenCalledWith('2026-08-25', '2026-08-25');
       expect(signalServiceMock.getAllSymbols).toHaveBeenCalled();
       expect(ticketStoreMock.loadTickets).toHaveBeenCalled();
+    });
+
+    it('warms paper claims — forced on entry (#2082)', async () => {
+      groupStoreMock.activeRunId.set(RUN_ID);
+      primeWindow(['AAPL']);
+      facade.enterGallery();
+      await flush();
+      expect(actionsServiceMock.warmPaperClaims).toHaveBeenCalledWith(true);
     });
 
     it('joins the enumerated set against enabled profiles — a firing with no profile renders no card', async () => {
@@ -805,6 +815,19 @@ describe('GalleryFacade', () => {
       agentStoreMock.latestCompletedRun.set({ id: RUN_ID, marketDate: MARKET_DATE });
       facade.refresh();
       expect(ticketStoreMock.loadTickets).toHaveBeenCalled();
+    });
+
+    it('forces a paper-claims re-warm on both refresh paths (#2082)', () => {
+      // Same-run path.
+      groupStoreMock.activeRunId.set(RUN_ID);
+      agentStoreMock.latestCompletedRun.set({ id: RUN_ID, marketDate: MARKET_DATE });
+      facade.refresh();
+      expect(actionsServiceMock.warmPaperClaims).toHaveBeenCalledWith(true);
+
+      // Promote path.
+      agentStoreMock.latestCompletedRun.set({ id: 'run-new', marketDate: '2026-08-26' });
+      facade.refresh();
+      expect(actionsServiceMock.warmPaperClaims).toHaveBeenCalledTimes(2);
     });
 
     it('evicts the card-chart bar + history caches on both refresh paths (#838 review M4)', () => {

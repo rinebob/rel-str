@@ -114,6 +114,10 @@ export class GalleryFacade {
    */
   private async loadWindow(): Promise<void> {
     const seq = ++this._loadSeq;
+    // Cross-session paper-claims warm (#2082) — window-independent
+    // (unbounded ledger read) and session-guarded internally, so
+    // lookback re-enumerations are a no-op.
+    this.actionsService.warmPaperClaims();
     const runId = this.groupStore.activeRunId();
     const marketDate = this.groupStore.activeRunMarketDate();
     const lookbackDays = this.uiStore.lookbackDays();
@@ -511,6 +515,9 @@ export class GalleryFacade {
     this._spyBars.set([]);
     this._reloadSeq.update((n) => n + 1);
     this.ticketStore.loadTickets();
+    // Forced claims re-read — a fresh entry/refresh should pick up
+    // mints made on other surfaces since the session warm (#2082).
+    this.actionsService.warmPaperClaims(true);
   }
 
   /** True while the window enumeration is (re)loading — disables the
@@ -537,6 +544,7 @@ export class GalleryFacade {
       // the effect but not the global ticket list (838 review: tickets
       // staged elsewhere would stay stale until next page entry).
       this.ticketStore.loadTickets();
+      this.actionsService.warmPaperClaims(true);
       this.groupStore.setActiveRun(latest.id, latest.marketDate ?? '');
       return;
     }

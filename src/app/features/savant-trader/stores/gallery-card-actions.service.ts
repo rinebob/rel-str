@@ -33,7 +33,7 @@ import { OrderTicketStore } from './order-ticket.store';
 import { TradingConfigService } from '../services/trading-config.service';
 import { EquityPriceService } from '../services/equity-price.service';
 import { SignalReviewService } from '../services/signal-review.service';
-import type { SignalPick } from '@paper-trading/contracts';
+import { PaperTradeStatus, type SignalPick, type SignalTradeClaim } from '@paper-trading/contracts';
 import { todayDate } from '../utils/utils';
 import {
   EquityOrderTicket,
@@ -113,13 +113,31 @@ export class GalleryCardActionsService {
 
   /** Signals papered THIS session — `signalDedupeKey`s fed by `created`/
    *  `deduped` mint results (#1951). NOT run-scoped: a minted cohort is
-   *  durable, so the set survives run switches within the session.
-   *  Seed state only — the Paper-disable wiring lands in #1952; until
-   *  then a re-click re-fires the callable and adopts via dedupe
-   *  (`deduped` → "already papered") rather than double-minting. A
-   *  reload loses the set; cross-session warm-up is Thread #1946. */
+   *  durable, so the set survives run switches within the session. */
   private readonly _mintedSignalIds = signal(new Set<string>());
-  readonly mintedSignalIds = this._mintedSignalIds.asReadonly();
+
+  /** Cross-session claims — `signalDedupeKey` → ledger claim warmed
+   *  from `st-paper-trading/trades/items` (#2082). A map, not a bare
+   *  set, on purpose: #2007's per-occurrence join needs each row's
+   *  tradeId/status. Deliberately a second claims home alongside
+   *  signal-review.store's per-symbol `claims` — that one is scoped to
+   *  the review pane's open symbol and stamps `lastOpenedAt` per read;
+   *  this one is the gallery-wide, side-effect-free warm. */
+  private readonly _paperClaims = signal<ReadonlyMap<string, SignalTradeClaim>>(new Map());
+  readonly paperClaims = this._paperClaims.asReadonly();
+
+  /** All papered dedupe keys — session mints ∪ warmed ledger claims.
+   *  The card's papered badge + Paper-disable read this (#1952/#2082). */
+  readonly mintedSignalIds = computed((): ReadonlySet<string> => {
+    const ids = new Set(this._mintedSignalIds());
+    for (const id of this._paperClaims().keys()) ids.add(id);
+    return ids;
+  });
+
+  /** Session warm guard — claims are window-independent (unbounded
+   *  ledger read) and durable, so repeat enumerations skip the read.
+   *  Resets on failure so the next load retries. */
+  private _claimsWarmed = false;
 
   /** The card pipeline's action context — public so facades feeding the
    *  same enrich/filter utils share one derivation (#1017 r1). */
@@ -138,6 +156,30 @@ export class GalleryCardActionsService {
    *  (#755 review r3). */
   warmConfig(): void {
     this.configService.warmConfig();
+  }
+
+  /** Cross-session warm (#2082): one anchored ledger read seeds the
+   *  claims map so a card papered on an earlier run/session shows the
+   *  disabled state instead of re-firing the mint callable into a
+   *  `deduped`. Session-guarded — repeat calls are free; `force`
+   *  re-reads (page refresh picks up mints made on other surfaces
+   *  mid-session). Fire-and-forget: a failed read logs and re-arms. */
+  warmPaperClaims(force = false): void {
+    if (this._claimsWarmed && !force) return;
+    this._claimsWarmed = true;
+    firstValueFrom(this.signalReview.getSignalTradeClaims$())
+      .then((claims) => {
+        // Replace, never merge — `deletePaperTrades` hard-deletes ledger
+        // docs, so a claim absent from the read must drop. Merging would
+        // pin a papered-then-deleted card as claimed for the session
+        // (#2082 review). Session mints live in `_mintedSignalIds` — a
+        // replace can't un-claim a self-mint.
+        this._paperClaims.set(new Map(claims.map((c) => [c.signalId, c])));
+      })
+      .catch((err) => {
+        this._claimsWarmed = false;
+        console.error('[GalleryCardActions] paper claims warm failed:', err);
+      });
   }
 
   /** Trade result — `created` marks a ticket staged by this click, so the
@@ -232,7 +274,10 @@ export class GalleryCardActionsService {
     // timeframe-trimmed, and a non-mintable head (zone-family/suppressed
     // dot) can't mint; the pick tracks cardMintKey's key.
     const occ = card.occurrences.find((o) => o.mintable);
-    if (!occ) return;
+    if (!occ) {
+      this.snackBar.open(`${card.symbol}: no mintable signal on this card`, 'Dismiss', { duration: 3000 });
+      return;
+    }
     await this.withBusy(card.key, async () => {
       // Same stale-snapshot guard as tradeCard — the card may have been
       // session-rejected after render (#1017 r1).
@@ -263,6 +308,15 @@ export class GalleryCardActionsService {
           const next = new Set(this._mintedSignalIds());
           next.add(r.signalId);
           this._mintedSignalIds.set(next);
+          // Seed the claims map too — #2007's row-level join reads
+          // paperClaims and should see the mint just made (#2082 review).
+          // 'created' is reliably OPEN; a 'deduped' hit's live status is
+          // unknowable here — the next forced warm corrects it.
+          if (r.status === 'created' && r.tradeId) {
+            const claims = new Map(this._paperClaims());
+            claims.set(r.signalId, { signalId: r.signalId, tradeId: r.tradeId, status: PaperTradeStatus.OPEN });
+            this._paperClaims.set(claims);
+          }
         }
         if (r?.status === 'created') {
           this.snackBar.open(

@@ -5,25 +5,31 @@
  */
 
 import { inject, Injectable, EnvironmentInjector, runInInjectionContext } from '@angular/core';
+import { Firestore, collection, getDocs, query, where } from '@angular/fire/firestore';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { from, map, Observable } from 'rxjs';
 import { CallableName } from '../../../core/common/constants';
-import type {
-  DeletePaperTradesRequest,
-  DeletePaperTradesResponse,
-  GeneratePaperSignalTradesRequest,
-  GeneratePaperSignalTradesResponse,
-  GetSignalReviewQueueRequest,
-  GetSignalReviewQueueResponse,
-  OpenSignalReviewRequest,
-  OpenSignalReviewResponse,
-  SetSignalRejectionRequest,
-  SetSignalRejectionResponse,
+import { StPaperTradingKind, stPaperTradingItemsPath } from '@st/collections';
+import {
+  type DeletePaperTradesRequest,
+  type DeletePaperTradesResponse,
+  type GeneratePaperSignalTradesRequest,
+  type GeneratePaperSignalTradesResponse,
+  type GetSignalReviewQueueRequest,
+  type GetSignalReviewQueueResponse,
+  type OpenSignalReviewRequest,
+  type OpenSignalReviewResponse,
+  PaperTradeSource,
+  type PaperTradeStatus,
+  type SetSignalRejectionRequest,
+  type SetSignalRejectionResponse,
+  type SignalTradeClaim,
 } from '@paper-trading/contracts';
 
 @Injectable({ providedIn: 'root' })
 export class SignalReviewService {
   private readonly functions = inject(Functions);
+  private readonly firestore = inject(Firestore);
   private readonly env = inject(EnvironmentInjector);
 
   private inCtx<T>(fn: () => T): T {
@@ -85,5 +91,40 @@ export class SignalReviewService {
    */
   deletePaperTrades$(request: DeletePaperTradesRequest): Observable<DeletePaperTradesResponse> {
     return this.call(CallableName.DELETE_PAPER_TRADES, request);
+  }
+
+  /**
+   * The signal-minted slice of the paper-trade ledger — one read of
+   * `st-paper-trading/trades/items` filtered to `source=signal` (#2082),
+   * authed-readable per firestore.rules (writes stay server-side). Claims
+   * join to occurrences by `signalId` (`signalDedupeKey`) — the key every
+   * signal-sourced mint persists. Unbounded by date on purpose: card rows
+   * read full history, and a claim is durable, so every signal-minted
+   * trade is potentially relevant (the collection is a curated set, not
+   * a high-volume log).
+   */
+  getSignalTradeClaims$(): Observable<SignalTradeClaim[]> {
+    const q = query(
+      collection(this.firestore, stPaperTradingItemsPath(StPaperTradingKind.TRADE)),
+      where('source', '==', PaperTradeSource.SIGNAL),
+    );
+    return from(this.inCtx(() => getDocs(q))).pipe(
+      map((snap) => {
+        const claims: SignalTradeClaim[] = [];
+        for (const docSnap of snap.docs) {
+          const data = docSnap.data();
+          // Both fields required — a signal-sourced trade without them is
+          // malformed; casting status pins the server-written contract.
+          if (
+            typeof data['signalId'] === 'string' &&
+            data['signalId'].length &&
+            typeof data['status'] === 'string'
+          ) {
+            claims.push({ signalId: data['signalId'], tradeId: docSnap.id, status: data['status'] as PaperTradeStatus });
+          }
+        }
+        return claims;
+      }),
+    );
   }
 }
