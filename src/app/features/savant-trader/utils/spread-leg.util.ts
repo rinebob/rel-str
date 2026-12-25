@@ -11,6 +11,7 @@ import {
   PICK_GRID_DELTA_STEP,
   PICK_GRID_DTES,
 } from '@options-replay/contracts';
+import type { ManageVariant } from '@manage/variant-contracts';
 
 /** Param-picker menus — the selects only offer on-grid cells (the
  *  orchestrator's coordinate vocabulary); legs→params sync snaps
@@ -37,6 +38,26 @@ export function snapToOptions(value: number, options: readonly number[]): number
 /** The two vertical-debit structures v1 supports — credit spreads and
  *  non-vertical structures are out of scope (IMPL-FE). */
 export type SpreadKind = 'cds' | 'pds';
+
+/** Variant ids of the stageable families — kept in ONE place so the
+ *  template list filter and any service-side check share it
+ *  (task #2034: SpreadKind naming is the same 'cds'|'pds' vocabulary). */
+export const STAGEABLE_TEMPLATE_IDS: ReadonlySet<string> = new Set<SpreadKind>([
+  'cds',
+  'pds',
+]);
+
+/** A variant the spread pane can land as a resolved pair — stageable
+ *  family + exactly two option legs (mixed-stock combos are out of
+ *  scope, F3). Distinct from `SpreadOrderStore.stageable` (the
+ *  spread-ready-to-stage gate). */
+export function isStageableSpreadVariant(variant: ManageVariant): boolean {
+  return (
+    STAGEABLE_TEMPLATE_IDS.has(variant.templateId) &&
+    variant.legs.length === 2 &&
+    variant.legs.every((l) => l.kind === 'option')
+  );
+}
 
 /** One editable leg-list row. The picks (side/type/expiration/strike)
  *  resolve to `contract` through the same contract-pick plumbing the

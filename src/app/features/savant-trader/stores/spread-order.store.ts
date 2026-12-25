@@ -89,11 +89,14 @@ export const SpreadOrderStore = signalStore(
   })),
   withMethods((store) => ({
     /** Param-builder input edit — marks resolved legs stale (a param
-     *  change invalidates the derived pair until re-resolved). */
+     *  change invalidates the derived pair until re-resolved) and
+     *  clears templateId (the legs no longer describe a template
+     *  pick once the params move off its coordinates). */
     setParam(patch: Partial<SpreadParamInputs>): void {
       patchState(store, {
         paramInputs: { ...store.paramInputs(), ...patch },
         stale: store.legs().some((l) => l.source === 'resolved'),
+        templateId: null,
       });
     },
     /** Legs → params mirror (#2033 QA): a manual leg edit rewrites the
@@ -113,12 +116,19 @@ export const SpreadOrderStore = signalStore(
     },
     /** Resolution lands — overwrite the whole list (manual edits don't
      *  survive a re-resolve; TEST-FE: applyResolved overwrites manual
-     *  edits) and clear the stale flag. */
-    applyResolved(legs: OptionLegDraft[], netDebitEstimate: number | null = null): void {
+     *  edits) and clear the stale flag. `templateId` stamps provenance
+     *  when a template pick produced the round; the param path passes
+     *  nothing so a param re-resolve clears the pick. */
+    applyResolved(
+      legs: OptionLegDraft[],
+      netDebitEstimate: number | null = null,
+      templateId: string | null = null,
+    ): void {
       patchState(store, {
         legs: legs.map((l) => ({ ...l, source: 'resolved' as const })),
         netDebitEstimate,
         stale: false,
+        templateId,
       });
     },
     /** Edit one row — marks the slot manual-sourced. Editing a
@@ -139,23 +149,27 @@ export const SpreadOrderStore = signalStore(
           source: 'manual' as const,
         };
       });
-      patchState(store, { legs });
+      patchState(store, { legs, templateId: null });
     },
     /** Set just the row's resolved contract — post-resolution landing,
-     *  keeps the row's source flag (manual stays manual). */
+     *  keeps the row's source flag (manual stays manual). A row-level
+     *  contract pick moves the pair off the template's coordinates →
+     *  clear provenance. */
     setLegContract(index: number, contract: OptionContractRef | null): void {
       const legs = store.legs().map((leg, i) =>
         i === index ? { ...leg, contract } : leg,
       );
-      patchState(store, { legs });
+      patchState(store, { legs, templateId: null });
     },
     /** Flip both legs' sides — manual mode only (IMPL: swapLegSides is
-     *  a leg-builder affordance). */
+     *  a leg-builder affordance). Flips the pair off any template's
+     *  coordinates → clear provenance. */
     swapLegSides(): void {
       patchState(store, {
         legs: store
           .legs()
           .map((l) => ({ ...l, side: l.side === 'buy' ? ('sell' as const) : ('buy' as const) })),
+        templateId: null,
       });
     },
     setMaxNetDebit(maxNetDebit: number | null): void {

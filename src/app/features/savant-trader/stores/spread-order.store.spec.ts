@@ -145,6 +145,39 @@ describe('SpreadOrderStore', () => {
     expect(store.stale()).toBe(true);
   });
 
+  it('applyResolved stamps template provenance when a template round lands', () => {
+    const store = createStore();
+    store.applyResolved(resolvedPair(), null, 'cds-30-50-40');
+    expect(store.templateId()).toBe('cds-30-50-40');
+    // ...and clears it when a non-template round lands.
+    store.applyResolved(resolvedPair());
+    expect(store.templateId()).toBeNull();
+  });
+
+  it.each(['setParam', 'editLeg', 'setLegContract', 'swapLegSides'] as const)(
+    '%s clears template provenance — a user mutation moves the legs off the pick',
+    (mutator) => {
+      const store = createStore();
+      store.applyResolved(resolvedPair(), null, 'cds-30-50-40');
+
+      if (mutator === 'setParam') store.setParam({ dte: 45 });
+      if (mutator === 'editLeg') store.editLeg(0, { strike: 705 });
+      if (mutator === 'setLegContract') store.setLegContract(1, null);
+      if (mutator === 'swapLegSides') store.swapLegSides();
+
+      expect(store.templateId()).toBeNull();
+    },
+  );
+
+  it('syncParamInputs does NOT clear provenance — the mirror tracks the landed legs', () => {
+    const store = createStore();
+    store.applyResolved(resolvedPair(), null, 'cds-30-50-40');
+
+    store.syncParamInputs({ dte: 45 });
+
+    expect(store.templateId()).toBe('cds-30-50-40');
+  });
+
   it('swapLegSides flips both rows', () => {
     const store = createStore();
     store.applyResolved(resolvedPair());
