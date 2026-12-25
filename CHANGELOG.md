@@ -3,6 +3,9 @@
 ## [2026-12-25]
 
 ### Added
+- [Watchlist Management] 465-2077-2088_BE-IMPL-WATCHLIST: ETF list seed maintainer script — `seed-etf-list.ts`: ETF_SEED 98 plain-ETF entries + validateSeed/buildDocData/resolveUserId seams; merge write with createdAt-once/updatedAt-always; `--dry-run`/`--apply` gate; 15 node:test specs (IMPL-BE §Maintainer script)
+- [Watchlist Management] 465-2077-2088_BE-CHORE-WATCHLIST: ETF seed verify relay — `watchlist-etf-seed-2088.ts` 4 legs (seam self-test, live uid discovery, read-back parity, `--apply` write + idempotent rewrite) + run log + run-all/README registration
+- [Watchlist Management] 465-2077-2088_DOCS-WATCHLIST: CODE-REVIEW (PASS — 2 converging passes; 2 nits + 1 advisory) + UAT (Complete, QA #2101 — S1–S3 live-verified, S4 user-confirmed ~98-row dropdown, S5 spec-level) + changelog
 - [Gallery Order Ticket View] 743-1946-2082_FE-IMPL-GALLERY-VIEW: cross-session papered claims warm — `getSignalTradeClaims$` reads st-paper-trading/trades/items (source=='signal', unbounded by date — ledger is a curated set, claims durable) → `_paperClaims` map (signalDedupeKey → claim for #2007's row join); `warmPaperClaims` session-guarded + replace-on-read + forced on both refresh paths; `mintedSignalIds` = session mints ∪ warmed claims (IMPL via #1946 thread)
 - [Gallery Order Ticket View] 743-1946-2082_FE-IMPL-GALLERY-VIEW: Paper-button affordance — reason text on a `.paper-wrap` title carrier (disabled buttons can't fire `title`); papered/no-mintable/actionable states; `hasMintable` via `cardMintKey !== null`; `!occ` guard → snackbar (QA #2099 F1–F3)
 - [Gallery Order Ticket View] 743-1946-2082_DOCS-GALLERY-VIEW: CODE-REVIEW (PASS — 3 axes; thermo major: _paperClaims merge→replace-on-read; unbounded-query deviation documented) + UAT (Complete, QA #2099 — S1–S5 + refinement user-verified; F3 disabled-tooltip → .paper-wrap) + changelog
