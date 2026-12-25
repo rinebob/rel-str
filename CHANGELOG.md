@@ -3,6 +3,7 @@
 ## [2026-12-24]
 
 ### Added
+- [Gallery Order Ticket View] 743-2093_DOCS-GALLERY-VIEW: Thread #2074 planning docs — PRD (Approved, #2075), FE IMPL + FE TEST (#2080)
 - [Gallery Order Ticket View] 743-2093_FE-IMPL-GALLERY-VIEW: 'select and compare' state engine — `GalleryUiStore` `SelectionMode` + sparse `selectedCards` + `toggleCardSelected`/`setSelectionMode`/`clearSelection`, `resetForPage` exemption (session-scoped); `GalleryFacade` subtract-only predicate inside `_visibleCards` (groups/flat/actioned/cardCount inherit), `selectedKeys`/`selectedCount`/`selectionEmpty`/`selectedAllHidden` computeds + passthroughs; +5 store +11 facade specs (IMPL-FE §1–2; TEST-FE §Store/Facade)
 - [Gallery Order Ticket View] 743-2093_DOCS-GALLERY-VIEW: Task #2093 docs — CODE-REVIEW (PASS — 3 axes; 2 minors remediated in-gate: selectedAllHidden dead-key semantics + allFilteredOut precedence docs), UAT (Complete, QA #2097 — S1 regression smoke user-confirmed on `/trading/gallery`, S2/S3 spec-verified; refinement N/A — invisible plumbing)
 - [Option Contract Time-Series Viewer] 1243-2048_FE-IMPL-OPTIONS: minted-leg lifecycle + derivable render — `ContractListPositionRow` +`positionStatus`/`closeDate`/`netCost`/`capitalRequired` + `MintedPositionStatus` union (shared/, compile-pins enum↔union drift); minted arm renders type/qty/`@{premium}` badges, first-leg status chip + `· {date}` + `net ±$`, `Und. Close` joined from loaded `underlyingBars`, `DTE` derived, last `Capital` column; Δ/IV/mark/bid/ask/vol/OI stay `—` → join = #2089 (IMPL-FE §7; QA #2081 F1/F2/F4)
