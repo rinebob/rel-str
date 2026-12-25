@@ -11,6 +11,8 @@ import { TestBed } from '@angular/core/testing';
 
 import { OptionType } from '@options/common';
 import { TradeSide } from '@common';
+import { getManageVariant } from '@manage/variant-catalog';
+import type { ManageVariant } from '@manage/variant-contracts';
 import { RobinhoodMcpClient } from '../../../core/robinhood-mcp/robinhood-mcp-client.service';
 import type {
   OptionChain,
@@ -328,6 +330,123 @@ describe('SpreadResolutionService', () => {
       loading: false,
       errors: [null, null],
       results: null,
+    });
+  });
+
+  describe('resolveFromTemplate (F3 — #2034)', () => {
+    const cds = () => getManageVariant('cds-30-50-40')!;
+    const pds = () => getManageVariant('pds-30-50-40')!;
+
+    it('a catalog CDS template lands the SAME leg list as the param builder for equal coordinates', async () => {
+      stubCallChain();
+      await service.resolveFromTemplate(cds(), SYMBOL, MARKET_DATE);
+
+      const [long, short] = store.legs();
+      expect(long).toMatchObject({
+        side: 'buy',
+        optionType: 'call',
+        expiration: EXPIRATION,
+        strike: 710,
+        source: 'resolved',
+        contract: { occSymbol: 'QQQ270115C00710000', optionId: 'opt-710' },
+      });
+      expect(short).toMatchObject({
+        side: 'sell',
+        optionType: 'call',
+        expiration: EXPIRATION,
+        strike: 715,
+        contract: { occSymbol: 'QQQ270115C00715000', optionId: 'opt-715' },
+      });
+      expect(store.templateId()).toBe('cds-30-50-40');
+      expect(store.kind()).toBe('cds');
+      expect(store.stageable()).toBe(true);
+    });
+
+    it('a catalog PDS template resolves puts with signed (negative) delta targeting', async () => {
+      mcp.getOptionChains.mockResolvedValue(chain());
+      mcp.getOptionInstruments.mockResolvedValue([
+        instrument('opt-710', 710, 'put'),
+        instrument('opt-715', 715, 'put'),
+      ]);
+      mcp.getOptionQuotes.mockResolvedValue(
+        new Map<string, OptionQuote>([
+          ['opt-710', quote('opt-710', -0.39, 4.0)],
+          ['opt-715', quote('opt-715', -0.47, 5.0)],
+        ]),
+      );
+      await service.resolveFromTemplate(pds(), SYMBOL, MARKET_DATE);
+      expect(store.legs()[0]).toMatchObject({ side: 'buy', optionType: 'put', strike: 715 });
+      expect(store.legs()[1]).toMatchObject({ side: 'sell', optionType: 'put', strike: 710 });
+      expect(store.kind()).toBe('pds');
+      expect(store.templateId()).toBe('pds-30-50-40');
+    });
+
+    it('a session (non-catalog) variant resolves identically — no registry lookup', async () => {
+      const session: ManageVariant = {
+        id: 'session-cds-45-55-45',
+        name: 'call debit spread 45 55-45',
+        templateId: 'cds',
+        dte: 45,
+        legs: [
+          { kind: 'option', type: OptionType.CALL, side: TradeSide.LONG, targetDelta: 0.55, dte: 45 },
+          { kind: 'option', type: OptionType.CALL, side: TradeSide.SHORT, targetDelta: 0.45, dte: 45 },
+        ],
+      };
+      stubCallChain();
+      await service.resolveFromTemplate(session, SYMBOL, MARKET_DATE);
+      // 0.55Δ → 700, 0.45Δ → 710 (nearest observed Δ in the stubbed chain).
+      expect(store.legs()[0].strike).toBe(700);
+      expect(store.legs()[1].strike).toBe(710);
+      expect(store.templateId()).toBe('session-cds-45-55-45');
+    });
+
+    it('a malformed variant (non-option leg) reports a named error and leaves the leg list untouched', async () => {
+      store.editLeg(0, { optionType: 'call', strike: 700 });
+      const bad: ManageVariant = {
+        id: 'hybrid-1',
+        name: 'covered hybrid',
+        templateId: 'custom',
+        dte: 30,
+        legs: [
+          { kind: 'option', type: OptionType.CALL, side: TradeSide.LONG, targetDelta: 0.5, dte: 30 },
+          { kind: 'stock', side: TradeSide.LONG },
+        ],
+      };
+      await service.resolveFromTemplate(bad, SYMBOL, MARKET_DATE);
+      expect(service.resolution().errors.every((e) => typeof e === 'string')).toBe(true);
+      expect(store.legs()[0].strike).toBe(700);
+      expect(store.templateId()).toBeNull();
+      expect(mcp.getOptionChains).not.toHaveBeenCalled();
+    });
+
+    it('a variant authored short-first still lands the [buy, sell] store invariant', async () => {
+      // Session variants carry no catalog ordering guarantee — the
+      // shared round normalizes coordinates long-first before
+      // resolving so drafts always land [long, short].
+      const reversed: ManageVariant = {
+        id: 'session-cds-30-rev',
+        name: 'reversed pick',
+        templateId: 'cds',
+        dte: 30,
+        legs: [
+          { kind: 'option', type: OptionType.CALL, side: TradeSide.SHORT, targetDelta: 0.4, dte: 30 },
+          { kind: 'option', type: OptionType.CALL, side: TradeSide.LONG, targetDelta: 0.5, dte: 30 },
+        ],
+      };
+      stubCallChain();
+      await service.resolveFromTemplate(reversed, SYMBOL, MARKET_DATE);
+      expect(store.legs().map((l) => l.side)).toEqual(['buy', 'sell']);
+      expect(store.legs()[0].strike).toBe(710); // long 0.50Δ lands first
+      expect(store.legs()[1].strike).toBe(715); // short 0.40Δ second
+    });
+
+    it('a param round after a template pick clears the provenance stamp', async () => {
+      stubCallChain();
+      await service.resolveFromTemplate(cds(), SYMBOL, MARKET_DATE);
+      expect(store.templateId()).toBe('cds-30-50-40');
+
+      await service.resolveFromParams(SYMBOL, MARKET_DATE);
+      expect(store.templateId()).toBeNull();
     });
   });
 });

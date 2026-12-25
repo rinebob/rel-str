@@ -22,6 +22,7 @@ import {
   type LiveQuoteRow,
 } from '@options/live-resolution';
 import type { OptionLeg } from '@options-replay/contracts';
+import type { ManageVariant } from '@manage/variant-contracts';
 import { RobinhoodMcpClient } from '../../../core/robinhood-mcp/robinhood-mcp-client.service';
 import { chainsToExpirations } from '../utils/option-contract.util';
 import { emptyLegDraft, type OptionLegDraft } from '../utils/spread-leg.util';
@@ -39,6 +40,26 @@ export function paramLegs(inputs: SpreadParamInputs): OptionLeg[] {
     { kind: 'option', type, targetDelta: sign * inputs.longDelta, dte: inputs.dte, side: TradeSide.LONG },
     { kind: 'option', type, targetDelta: sign * inputs.shortDelta, dte: inputs.dte, side: TradeSide.SHORT },
   ];
+}
+
+/** One resolution result + its coordinate → the landed draft. The
+ *  coordinate is the single source of side/type (param legs fix
+ *  [LONG, SHORT] + one type; variant legs carry them natively). An
+ *  unresolved leg lands as an empty draft — user resolves the slot
+ *  manually from the leg row. */
+function draftFromCoord(coord: OptionLeg, r: LiveLegResolution): OptionLegDraft {
+  const side = coord.side === TradeSide.LONG ? ('buy' as const) : ('sell' as const);
+  const optionType = coord.type === OptionType.CALL ? ('call' as const) : ('put' as const);
+  if (r.kind !== 'resolved') return { ...emptyLegDraft(side), optionType };
+  return {
+    side,
+    optionType,
+    expiration: r.expiration,
+    strike: r.strike,
+    positionEffect: 'open',
+    contract: { occSymbol: r.contractId, optionId: r.optionId },
+    source: 'resolved',
+  };
 }
 
 /** The three client methods the adapter consumes — the factory takes
@@ -127,38 +148,75 @@ export class SpreadResolutionService {
    *  the leg list untouched; a per-leg `no_contract` lands that leg
    *  with a null contract + a named reason. A direct call also cancels
    *  any armed debounce — the "resolve now" button must not leave a
-   *  redundant second round queued behind it. */
+   *  redundant second round queued behind it. Landing a param round
+   *  clears `templateId` — the legs no longer came from a template
+   *  pick (provenance follows the round that produced them). */
   async resolveFromParams(
     symbol: string,
     marketDate: string = formatLocalDate(new Date()),
   ): Promise<LiveLegResolution[]> {
+    return this.resolveRound(paramLegs(this.store.paramInputs()), symbol, marketDate);
+  }
+
+  /** Resolve a picked template/variant into concrete legs — the SAME
+   *  orchestrator + landing path as `resolveFromParams` (IMPL-FE §2:
+   *  both write `applyResolved`). The variant's option legs ARE the
+   *  coordinates (signed targetDelta, side, dte — no param-translation),
+   *  so equal coordinates produce an identical leg list. Records the
+   *  pick on `store.templateId` — both as pick intent (up front, so
+   *  the row highlights + stale marks immediately) and as landed
+   *  provenance (applyResolved re-stamps it). A variant without
+   *  exactly 2 option legs reports a named error and leaves the leg
+   *  list untouched. */
+  async resolveFromTemplate(
+    variant: ManageVariant,
+    symbol: string,
+    marketDate: string = formatLocalDate(new Date()),
+  ): Promise<LiveLegResolution[]> {
+    const optionLegs = variant.legs.filter(
+      (l): l is OptionLeg => l.kind === 'option',
+    );
+    if (optionLegs.length !== 2) {
+      ++this.seq; // void any in-flight round, same as a real pick
+      const msg = `template '${variant.id}' is not a two-leg option spread`;
+      this.resolution.set({ loading: false, errors: [msg, msg], results: null });
+      return [];
+    }
+    this.store.selectTemplate(variant.id);
+    return this.resolveRound(optionLegs, symbol, marketDate, variant.id);
+  }
+
+  /** Shared resolution round for both entry paths (IMPL-FE §2 —
+   *  "both land via the same applyResolved path"): cancel pending
+   *  debounce → seq guard → orchestrator → drafts → applyResolved.
+   *  Coordinates are normalized [long, short] before resolving so the
+   *  landed draft order always honors the store's documented leg
+   *  invariant regardless of caller authoring order. `templateId`
+   *  stamps provenance when the round came from a template pick;
+   *  absent → applyResolved clears it. */
+  private async resolveRound(
+    coords: OptionLeg[],
+    symbol: string,
+    marketDate: string,
+    templateId: string | null = null,
+  ): Promise<LiveLegResolution[]> {
     this.cancelPending();
     const seq = ++this.seq;
-    const inputs = this.store.paramInputs();
+    const ordered = [...coords].sort((a, b) =>
+      Number(a.side === TradeSide.SHORT) - Number(b.side === TradeSide.SHORT),
+    );
     this.resolution.set({ loading: true, errors: [null, null], results: null });
     try {
       const results = await resolveOptionLegsLive(
         feLiveOptionFetchers(this.mcp),
         marketDate,
         symbol.toUpperCase(),
-        paramLegs(inputs),
+        ordered,
       );
       if (seq !== this.seq) return results;
 
-      const drafts = results.map((r, i): OptionLegDraft => {
-        const side = i === 0 ? ('buy' as const) : ('sell' as const);
-        if (r.kind !== 'resolved') return { ...emptyLegDraft(side), optionType: inputs.type };
-        return {
-          side,
-          optionType: inputs.type,
-          expiration: r.expiration,
-          strike: r.strike,
-          positionEffect: 'open',
-          contract: { occSymbol: r.contractId, optionId: r.optionId },
-          source: 'resolved',
-        };
-      });
-      this.store.applyResolved(drafts);
+      const drafts = results.map((r, i) => draftFromCoord(ordered[i], r));
+      this.store.applyResolved(drafts, null, templateId);
       this.resolution.set({
         loading: false,
         errors: results.map((r) => (r.kind === 'resolved' ? null : r.reason)),
