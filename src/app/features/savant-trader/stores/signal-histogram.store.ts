@@ -21,6 +21,7 @@ import {
 import { firstValueFrom } from 'rxjs';
 
 import {
+  ETF_INDUSTRY,
   SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
   UNCLASSIFIED,
   type SignalHistogramArtifact,
@@ -30,6 +31,7 @@ import {
 import {
   aggregateSignalRows,
   aggregateSignalRowsByMember,
+  ETF_UNIVERSE_TAG,
   type SignalHistogramBucket,
   type SignalHistogramFilter,
   type SignalHistogramMemberBucket,
@@ -42,6 +44,9 @@ import {
 
 const ASSET_URL = 'assets/data/signal-histogram.json';
 const NO_OVERLAY = 'none';
+/** The axis's trading-day calendar source — SPY daily bars over the
+ *  signal range (#2058). Doubles as the default overlay symbol. */
+const AXIS_CALENDAR_SYMBOL = 'SPY';
 const GENERATOR_HINT =
   'run the generator: functions/scripts/analysis/signal-histogram-generate.ts';
 
@@ -62,8 +67,8 @@ export interface SignalHistogramSelectedDetail {
   shortSymbols: string[];
 }
 
-/** The stack grouping follows whichever filter dimension is active —
- *  this fixed priority picks one when several are set. */
+/** Tie-break order when several dimensions select the same number of
+ *  members — the actual pick is richest-breakdown-first (see `stacking`). */
 const STACK_DIM_PRIORITY: SignalHistogramStackDim[] = [
   'sectors',
   'industries',
@@ -86,6 +91,10 @@ interface SignalHistogramState {
   overlaySymbol: string;
   overlayBars: OhlcBar[];
   overlayLoading: boolean;
+  /** SPY daily bars over the signal range — the axis's trading-day
+   *  calendar (#2058). Fetched once at load; the default SPY overlay
+   *  reuses the same set instead of re-reading the range. */
+  calendarBars: OhlcBar[];
   selectedDate: string | null;
 }
 
@@ -94,9 +103,10 @@ const initialState: SignalHistogramState = {
   loading: false,
   loadError: null,
   filters: {},
-  overlaySymbol: 'SPY',
+  overlaySymbol: AXIS_CALENDAR_SYMBOL,
   overlayBars: [],
   overlayLoading: false,
+  calendarBars: [],
   selectedDate: null,
 };
 
@@ -107,6 +117,65 @@ function distinctSorted(
   const values = new Set<string>();
   for (const attrs of Object.values(symbols)) values.add(pick(attrs));
   return [...values].sort();
+}
+
+/** UNCLASSIFIED is always a selectable bucket (attr-missing symbols
+ *  land there) — but the attr table can ALSO carry it as a stored
+ *  value, so dedupe or the dropdown renders the option twice (#2073 QA). */
+function withUnclassified(values: string[]): string[] {
+  return values.includes(UNCLASSIFIED) ? values : [...values, UNCLASSIFIED];
+}
+
+/** Sector → its Select Sector SPDR overlay (#2073 QA). Only baselines
+ *  with tracked daily bars map; 'ETF'/'unclassified'/'REAL ESTATE'
+ *  (no XLRE baseline) fall through to the SPY default. */
+const SECTOR_OVERLAY: Readonly<Record<string, string>> = {
+  'BASIC MATERIALS': 'XLB',
+  'COMMUNICATION SERVICES': 'XLC',
+  'CONSUMER CYCLICAL': 'XLY',
+  'CONSUMER DEFENSIVE': 'XLP',
+  ENERGY: 'XLE',
+  'FINANCIAL SERVICES': 'XLF',
+  HEALTHCARE: 'XLV',
+  INDUSTRIALS: 'XLI',
+  TECHNOLOGY: 'XLK',
+  UTILITIES: 'XLU',
+};
+
+/** Industries reachable under a sector selection — the union of attr
+ *  industries over the picked sectors (#2073 QA cascade). UNCLASSIFIED
+ *  is offered only when the sector pick includes it: an attr-missing
+ *  symbol is UNCLASSIFIED on every dimension, so under a concrete
+ *  sector pick an UNCLASSIFIED industry option could only produce
+ *  zero rows. Empty/absent sector selection → the full list. */
+/** Industry option derivation excludes 'Exchange Traded Fund' — the
+ *  pseudo-industry st-symbols writes for funds; ETF members are
+ *  reachable through the virtual 'ETF' Universe tag (#2073 QA). Sectors
+ *  no longer need exclusion: ETF_SECTOR_OVERRIDES remaps funds to real
+ *  sectors (Universe=ETF still filters on the industry tag). */
+function nonEtf(
+  symbols: Readonly<Record<string, SignalHistogramSymbolAttrs>>,
+): Record<string, SignalHistogramSymbolAttrs> {
+  const out: Record<string, SignalHistogramSymbolAttrs> = {};
+  for (const [s, a] of Object.entries(symbols)) {
+    if (a.industry !== ETF_INDUSTRY) out[s] = a;
+  }
+  return out;
+}
+
+function industriesForSectors(
+  symbols: Readonly<Record<string, SignalHistogramSymbolAttrs>>,
+  sectors: ReadonlySet<string> | undefined,
+): string[] {
+  if (!sectors?.size) {
+    return withUnclassified(distinctSorted(symbols, (a) => a.industry));
+  }
+  const out = new Set<string>();
+  for (const attrs of Object.values(symbols)) {
+    if (sectors.has(attrs.sector)) out.add(attrs.industry);
+  }
+  if (sectors.has(UNCLASSIFIED)) out.add(UNCLASSIFIED);
+  return [...out].sort();
 }
 
 export const SignalHistogramStore = signalStore(
@@ -131,6 +200,9 @@ export const SignalHistogramStore = signalStore(
       const lists = new Set<string>();
       for (const attrs of Object.values(symbols)) {
         for (const l of attrs.lists) lists.add(l);
+        // ETF is a universe, not a sector (#2073 QA): the virtual tag
+        // is offered under Universe whenever ETF-industry symbols exist.
+        if (attrs.industry === ETF_INDUSTRY) lists.add(ETF_UNIVERSE_TAG);
       }
       const types = art?.signalTypes ?? [];
       const registered = new Set(types.map((t) => t.id));
@@ -140,13 +212,18 @@ export const SignalHistogramStore = signalStore(
           if (!registered.has(id)) unregistered.add(id);
         }
       }
+      // 'Exchange Traded Fund' is excluded from industry options — a
+      // pseudo-industry, not a real one (#2073 QA F9).
+      const listed = nonEtf(symbols);
       return {
-        sectors: [...distinctSorted(symbols, (a) => a.sector), UNCLASSIFIED],
-        industries: [...distinctSorted(symbols, (a) => a.industry), UNCLASSIFIED],
-        marketCapTiers: [
-          ...distinctSorted(symbols, (a) => a.marketCapTier),
-          UNCLASSIFIED,
-        ],
+        sectors: withUnclassified(distinctSorted(symbols, (a) => a.sector)),
+        // Cascades off the sector selection (#2073 QA) — a picked sector
+        // shows only its own industries so cross-sector picks can't be
+        // fat-fingered into a guaranteed-empty combination.
+        industries: industriesForSectors(listed, filters().sectors),
+        marketCapTiers: withUnclassified(
+          distinctSorted(symbols, (a) => a.marketCapTier),
+        ),
         lists: [...lists].sort(),
         signalTypes: [
           ...types,
@@ -161,18 +238,30 @@ export const SignalHistogramStore = signalStore(
       return aggregateSignalRows(a.signals, a.symbols, filters());
     }),
 
-    /** Stacked-column grouping — the first active filter dimension by
-     *  STACK_DIM_PRIORITY; null → the component renders flat longs/shorts
-     *  columns. */
+    /** Stacked-column grouping — the active dimension with the most
+     *  selected members wins (#2073 QA): a one-member stack renders the
+     *  whole chart a single color, so the richest breakdown is always
+     *  the useful one (e.g. Sector={TECH} + Industry={SW,SE} stacks by
+     *  industry, not the singleton sector). Ties keep
+     *  STACK_DIM_PRIORITY order; null → flat longs/shorts columns. */
     stacking: computed<SignalHistogramStacking | null>(() => {
       const f = filters();
-      const dim = STACK_DIM_PRIORITY.find((d) => (f[d]?.size ?? 0) > 0);
+      let dim: SignalHistogramStackDim | null = null;
+      let best = 0;
+      for (const d of STACK_DIM_PRIORITY) {
+        const size = f[d]?.size ?? 0;
+        if (size > best) {
+          best = size;
+          dim = d;
+        }
+      }
       if (!dim) return null;
       return { dim, members: [...f[dim]!].sort() };
     }),
 
     /** Overlay close per date — the component maps it onto categories;
-     *  non-signal days simply gap (IMPL-FE domain-mismatch decision). */
+     *  every calendar day has a close so the line joins continuously
+     *  (pre-#2058 it gapped on non-signal days). */
     overlayByDate: computed<Record<string, number>>(() => {
       const map: Record<string, number> = {};
       for (const b of overlayBars()) map[b.d] = b.c;
@@ -180,10 +269,22 @@ export const SignalHistogramStore = signalStore(
     }),
   })),
 
-  withComputed(({ artifact, filters, buckets, stacking, selectedDate }) => ({
-    /** x-axis domain — bucket dates are already sorted (d,s) from
-     *  aggregateSignalRows; independent of the overlay's trading calendar. */
-    categories: computed<string[]>(() => buckets().map((b) => b.date)),
+  withComputed(({ artifact, filters, buckets, stacking, selectedDate, calendarBars }) => ({
+    /** x-axis domain — trading-day calendar (SPY bars over the signal
+     *  range) ∪ every ARTIFACT signal date, sorted (#2058): zero-signal
+     *  days keep their slots, and the domain is filter-independent —
+     *  unioning filtered buckets would let a selection knock a
+     *  non-calendar signal day off the axis, which the AC forbids.
+     *  Falls back to signal dates until the calendar lands. */
+    categories: computed<string[]>(() => {
+      const cal = calendarBars();
+      const signalDates = new Set<string>();
+      for (const r of artifact()?.signals ?? []) signalDates.add(r.d);
+      if (!cal.length) return [...signalDates].sort();
+      const dates = new Set(cal.map((b) => b.d));
+      for (const d of signalDates) dates.add(d);
+      return [...dates].sort();
+    }),
 
     /** Per-(date, member) segment rows feeding the stacked series —
      *  only computed while a stack dimension is active. */
@@ -216,6 +317,18 @@ export const SignalHistogramStore = signalStore(
       return { from: signals[0].d, to: signals[signals.length - 1].d };
     }
 
+    /** Bar read degraded to [] on rejection — the service contract is
+     *  already [], so a throwing Observable lands the same. */
+    async function readBarsOrEmpty(symbol: string, range: { from: string; to: string }): Promise<OhlcBar[]> {
+      try {
+        return await firstValueFrom(
+          barRead.getDailyBarsForRange$(symbol, range.from, range.to),
+        );
+      } catch {
+        return [];
+      }
+    }
+
     async function refreshOverlayBars(): Promise<void> {
       const symbol = state.overlaySymbol();
       const range = overlayRange();
@@ -225,13 +338,22 @@ export const SignalHistogramStore = signalStore(
       }
       patchState(state, { overlayLoading: true });
       let bars: OhlcBar[] = [];
-      try {
-        bars = await firstValueFrom(
-          barRead.getDailyBarsForRange$(symbol, range.from, range.to),
-        );
-      } catch {
-        // Overlay absence is silent by design — a rejecting Observable
-        // lands the same as empty bars (service contract is already []).
+      // The axis's trading-day calendar (#2058) piggybacks the overlay's
+      // SPY read — same symbol, same range, one fetch — and reuses it
+      // when already populated. Coupling: if the default overlay ever
+      // becomes 'none', the calendar needs its own fetch path.
+      if (symbol === AXIS_CALENDAR_SYMBOL && state.calendarBars().length) {
+        bars = state.calendarBars();
+      } else {
+        bars = await readBarsOrEmpty(symbol, range);
+        if (symbol === AXIS_CALENDAR_SYMBOL) {
+          if (!bars.length) {
+            // Empty calendar → axis degrades to signal dates only —
+            // the pre-#2058 bug resurfaces, so it must be loud.
+            console.warn('[SignalHistogramStore] SPY calendar empty — axis falls back to signal dates');
+          }
+          patchState(state, { calendarBars: bars });
+        }
       }
       // A newer pick wins — don't clobber it with a stale response.
       if (state.overlaySymbol() !== symbol) return;
@@ -259,8 +381,13 @@ export const SignalHistogramStore = signalStore(
             });
             return;
           }
-          patchState(state, { artifact, loading: false });
+          patchState(state, { artifact });
+          // `loading` stays true through the SPY calendar read so the
+          // chart mounts once on the full trading-day axis — patching
+          // artifact first would mount the signal-date axis and then
+          // re-expand it, resetting the initial zoom window (#2058).
           await refreshOverlayBars();
+          patchState(state, { loading: false });
         } catch (err) {
           console.error('[SignalHistogramStore] artifact load failed', err);
           patchState(state, {
@@ -273,7 +400,33 @@ export const SignalHistogramStore = signalStore(
       /** Replaces the given filter dimensions; empty/absent sets are
        *  unconstrained (aggregateSignalRows semantics). */
       setFilters(patch: Partial<SignalHistogramFilter>): void {
-        patchState(state, { filters: { ...state.filters(), ...patch } });
+        const next = { ...state.filters(), ...patch };
+        // Sector→industry cascade (#2073 QA): a sector change prunes
+        // industry picks the narrowed list no longer offers — a hidden
+        // selection still filtering would be an invisible constraint.
+        if (patch.sectors !== undefined) {
+          const allowed = new Set(
+            industriesForSectors(state.artifact()?.symbols ?? {}, next.sectors),
+          );
+          next.industries = new Set(
+            [...(next.industries ?? [])].filter((i) => allowed.has(i)),
+          );
+        }
+        patchState(state, { filters: next });
+        // Sector pick → the sector's SPDR overlay (#2073 QA feature):
+        // exactly one mapped sector drives the overlay; any other sector
+        // state (multi-pick, cleared, unmapped) falls back to SPY.
+        if (patch.sectors !== undefined) {
+          const picked = [...(next.sectors ?? [])];
+          const target =
+            picked.length === 1
+              ? (SECTOR_OVERLAY[picked[0]!] ?? AXIS_CALENDAR_SYMBOL)
+              : AXIS_CALENDAR_SYMBOL;
+          if (target !== state.overlaySymbol()) {
+            patchState(state, { overlaySymbol: target });
+            void refreshOverlayBars();
+          }
+        }
       },
 
       /** 'none' (or blank) clears; otherwise refetches over the artifact
