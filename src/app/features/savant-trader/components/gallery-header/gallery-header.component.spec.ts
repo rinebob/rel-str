@@ -9,7 +9,8 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { By } from '@angular/platform-browser';
 
 import { GalleryHeaderComponent } from './gallery-header.component';
-import { GroupDimension, SignalTimeframe } from '../../common/constants';
+import { DERIVED_ANY, GroupDimension, SignalTimeframe, type DerivedListFilter } from '../../common/constants';
+import type { RhSelectOptionGroup } from '../rh-select-menu/rh-select-menu.component';
 import { SignalFilterPillsComponent } from '../signal-filter-pills/signal-filter-pills.component';
 import { RhSelectMenuComponent } from '../rh-select-menu/rh-select-menu.component';
 
@@ -30,8 +31,24 @@ class RhSelectMenuStub {
   valueChange = output<unknown>();
 }
 
+const DERIVED_GROUPS: RhSelectOptionGroup<DerivedListFilter>[] = [
+  {
+    label: 'Zone window (W)',
+    options: [
+      { value: 'zw:w-long', label: 'Long window open' },
+      { value: 'zw:w-short', label: 'Short window open' },
+    ],
+  },
+];
+
 describe('GalleryHeaderComponent', () => {
   let fixture: ComponentFixture<GalleryHeaderComponent>;
+
+  const menuByLabel = (label: string): RhSelectMenuStub =>
+    fixture.debugElement
+      .queryAll(By.directive(RhSelectMenuStub))
+      .map((d) => d.componentInstance as RhSelectMenuStub)
+      .find((s) => s.label() === label)!;
 
   const chartButtons = (): NodeListOf<HTMLButtonElement> =>
     fixture.nativeElement.querySelectorAll('.gh-chart-pills button');
@@ -124,6 +141,27 @@ describe('GalleryHeaderComponent', () => {
     (select.valueChange as { emit: (v: number) => void }).emit(2);
 
     expect(emitted).toEqual([2]);
+  });
+
+  // #1992 — the second dropdown: derived (zone-window) groups beside the
+  // list picker; the 'Any window' sentinel means no narrowing.
+  it('renders the derived-filter menu with the Any window sentinel + groups, bound to derivedFilter (#1992)', () => {
+    fixture.componentRef.setInput('derivedGroups', DERIVED_GROUPS);
+    fixture.componentRef.setInput('derivedFilter', 'zw:w-long');
+    fixture.detectChanges();
+    const menu = menuByLabel('Window');
+    expect(menu.options()).toEqual([{ value: DERIVED_ANY, label: 'Any window' }]);
+    expect(menu.optionGroups()).toEqual(DERIVED_GROUPS);
+    expect(menu.value()).toBe('zw:w-long');
+  });
+
+  it('emits derivedChange on a derived pick — key or the DERIVED_ANY sentinel (#1992)', () => {
+    const picked: DerivedListFilter[] = [];
+    fixture.componentInstance.derivedChange.subscribe((v) => picked.push(v));
+    const menu = menuByLabel('Window');
+    (menu.valueChange as { emit: (v: DerivedListFilter) => void }).emit('zw:w-short');
+    (menu.valueChange as { emit: (v: DerivedListFilter) => void }).emit(DERIVED_ANY);
+    expect(picked).toEqual(['zw:w-short', DERIVED_ANY]);
   });
 
   it('emits refresh and disables the button while refreshing', () => {

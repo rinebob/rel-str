@@ -8,7 +8,7 @@
  */
 import { Component, ChangeDetectionStrategy, input, output } from '@angular/core';
 
-import { SymbolListFilter, SignalTimeframe, SignalDirection, GroupDimension, CardChartTimeframe, DEFAULT_CARD_CHART_TIMEFRAME } from '../../common/constants';
+import { SymbolListFilter, SignalTimeframe, SignalDirection, GroupDimension, CardChartTimeframe, DEFAULT_CARD_CHART_TIMEFRAME, DERIVED_ANY, type DerivedListFilter } from '../../common/constants';
 import { formatTimestampPT } from '../../utils/utils';
 import { SignalFilterPillsComponent } from '../signal-filter-pills/signal-filter-pills.component';
 import {
@@ -16,7 +16,7 @@ import {
   RhSelectOption,
   RhSelectOptionGroup,
 } from '../rh-select-menu/rh-select-menu.component';
-import { SYMBOL_LIST_SENTINEL_OPTIONS } from '../../common/symbol-list-filter-options';
+import { DERIVED_FILTER_SENTINEL_OPTIONS, SYMBOL_LIST_SENTINEL_OPTIONS } from '../../common/symbol-list-filter-options';
 
 /** Same grouping dimensions as signal-review (#783), plus a flat-grid
  *  "None" mode (#820). */
@@ -44,6 +44,7 @@ const LOOKBACK_OPTIONS: RhSelectOption<number>[] = [
 })
 export class GalleryHeaderComponent {
   readonly sentinelOptions = SYMBOL_LIST_SENTINEL_OPTIONS;
+  readonly derivedSentinelOptions = DERIVED_FILTER_SENTINEL_OPTIONS;
   readonly dimensionOptions = DIMENSION_OPTIONS;
   readonly lookbackOptions = LOOKBACK_OPTIONS;
 
@@ -63,6 +64,10 @@ export class GalleryHeaderComponent {
   direction = input<SignalDirection>(SignalDirection.ALL);
   listFilter = input<SymbolListFilter>('ALL');
   listGroups = input<RhSelectOptionGroup<SymbolListFilter>[]>([]);
+  /** Grouped derived-filter options — Zone window today (#1992). */
+  derivedGroups = input<RhSelectOptionGroup<DerivedListFilter>[]>([]);
+  /** The active derived pick — DERIVED_ANY = no narrowing. */
+  derivedFilter = input<DerivedListFilter>(DERIVED_ANY);
   /** Lookback in trading days (#2006) — the window the cards were
    *  enumerated over. */
   lookbackDays = input(5);
@@ -80,6 +85,8 @@ export class GalleryHeaderComponent {
   chartTimeframeChange = output<CardChartTimeframe>();
   directionChange = output<SignalDirection>();
   listFilterChange = output<SymbolListFilter>();
+  /** Emits the picked derived filter — DERIVED_ANY clears narrowing. */
+  derivedChange = output<DerivedListFilter>();
   dimensionChange = output<GroupDimension>();
   lookbackChange = output<number>();
   expandAllToggle = output<void>();

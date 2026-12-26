@@ -15,7 +15,7 @@ import { GalleryFacade } from '../../stores/gallery.facade';
 import { GalleryCardActionsService } from '../../stores/gallery-card-actions.service';
 import { GalleryCardChartStore } from '../../stores/gallery-card-chart.store';
 import { GalleryCard, GalleryCardStatus, GalleryGroup, GalleryOccurrence } from '../../utils/gallery-cards.util';
-import { GroupDimension, SignalDirection, SignalTimeframe } from '../../common/constants';
+import { DERIVED_ANY, GroupDimension, SignalDirection, SignalTimeframe } from '../../common/constants';
 import { StSymbolProfile } from '../../services/types';
 
 function card(symbol: string, side: 'buy' | 'sell'): GalleryCard {
@@ -86,6 +86,9 @@ describe('GalleryViewComponent', () => {
     refreshing: ReturnType<typeof signal<boolean>>;
     refresh: jest.Mock;
     filterOptionGroups: ReturnType<typeof signal<never[]>>;
+    derivedFilterOptionGroups: ReturnType<typeof signal<never[]>>;
+    activeDerivedFilter: ReturnType<typeof signal<string>>;
+    setActiveDerivedFilter: jest.Mock;
   };
   let actionsMock: {
     isActionableRun: ReturnType<typeof signal<boolean>>;
@@ -146,6 +149,9 @@ describe('GalleryViewComponent', () => {
       refreshing: signal(false),
       refresh: jest.fn(),
       filterOptionGroups: signal<never[]>([]),
+      derivedFilterOptionGroups: signal<never[]>([]),
+      activeDerivedFilter: signal(DERIVED_ANY),
+      setActiveDerivedFilter: jest.fn(),
     };
     actionsMock = {
       isActionableRun: signal(true),
