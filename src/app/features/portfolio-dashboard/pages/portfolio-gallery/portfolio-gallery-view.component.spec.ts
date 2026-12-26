@@ -15,7 +15,7 @@ import { PortfolioGalleryViewComponent } from './portfolio-gallery-view.componen
 import { PortfolioGalleryFacade } from './portfolio-gallery.facade';
 import { GalleryCardChartStore } from '../../../savant-trader/stores/gallery-card-chart.store';
 import { PositionGroupDimension, PositionCard, PositionCardGroup } from './utils/position-cards.util';
-import { SignalTimeframe } from '../../../savant-trader/common/constants';
+import { DERIVED_ANY, SignalTimeframe } from '../../../savant-trader/common/constants';
 import { RhSelectMenuComponent } from '../../../savant-trader/components/rh-select-menu/rh-select-menu.component';
 import type { PortfolioGallerySummary } from './portfolio-gallery.facade';
 import { DsDialogService } from '../../../../shared/ds/ds-dialog';
@@ -77,6 +77,9 @@ function facadeStub() {
     chartTimeframe: signal(SignalTimeframe.DAILY),
     listFilter: signal('ALL'),
     filterOptionGroups: signal([]),
+    derivedFilterOptionGroups: signal([]),
+    activeDerivedFilter: signal(DERIVED_ANY),
+    setActiveDerivedFilter: jest.fn(),
     groupDimension: signal(PositionGroupDimension.NONE),
     refreshing: signal(false),
     flatCards: signal<PositionCard[]>([]),
@@ -174,7 +177,7 @@ describe('PortfolioGalleryViewComponent', () => {
   it('renders the Group dropdown with Allocation Bucket first', () => {
     fixture.detectChanges();
     const selects = fixture.debugElement.queryAll(By.css('app-rh-select-menu'));
-    expect(selects.length).toBe(2);
+    expect(selects.length).toBe(3);
     const group = selects[0].componentInstance as RhSelectMenuComponent<PositionGroupDimension>;
     expect(group.label()).toBe('Group');
     expect(group.options().map((o) => o.label)).toEqual([

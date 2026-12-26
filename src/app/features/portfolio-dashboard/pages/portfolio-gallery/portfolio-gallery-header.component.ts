@@ -13,6 +13,8 @@ import {
   SignalTimeframe,
   CardChartTimeframe,
   DEFAULT_CARD_CHART_TIMEFRAME,
+  DERIVED_ANY,
+  type DerivedListFilter,
 } from '../../../savant-trader/common/constants';
 import {
   RhSelectMenuComponent,
@@ -20,7 +22,7 @@ import {
   RhSelectOptionGroup,
 } from '../../../savant-trader/components/rh-select-menu/rh-select-menu.component';
 import { PositionGroupDimension, PositionSide } from './utils/position-cards.util';
-import { SYMBOL_LIST_SENTINEL_OPTIONS } from '../../../savant-trader/common/symbol-list-filter-options';
+import { DERIVED_FILTER_SENTINEL_OPTIONS, SYMBOL_LIST_SENTINEL_OPTIONS } from '../../../savant-trader/common/symbol-list-filter-options';
 import type { PortfolioGallerySummary } from './portfolio-gallery.facade';
 
 /** Allocation bucket first per PRD; None (flat) is the default. */
@@ -40,6 +42,7 @@ const DIMENSION_OPTIONS: RhSelectOption<PositionGroupDimension>[] = [
 })
 export class PortfolioGalleryHeaderComponent {
   readonly sentinelOptions = SYMBOL_LIST_SENTINEL_OPTIONS;
+  readonly derivedSentinelOptions = DERIVED_FILTER_SENTINEL_OPTIONS;
   readonly dimensionOptions = DIMENSION_OPTIONS;
 
   /** Account summary strip values — nulls render as —. */
@@ -53,6 +56,10 @@ export class PortfolioGalleryHeaderComponent {
   chartTimeframe = input<CardChartTimeframe>(DEFAULT_CARD_CHART_TIMEFRAME);
   listFilter = input<SymbolListFilter>('ALL');
   listGroups = input<RhSelectOptionGroup<SymbolListFilter>[]>([]);
+  /** Grouped derived-filter options — Zone window today (#1992). */
+  derivedGroups = input<RhSelectOptionGroup<DerivedListFilter>[]>([]);
+  /** The active derived pick — DERIVED_ANY = no narrowing. */
+  derivedFilter = input<DerivedListFilter>(DERIVED_ANY);
   groupDimension = input.required<PositionGroupDimension>();
   /** Every rendered group expanded — drives the expand-all icon. */
   allGroupsExpanded = input(false);
@@ -70,6 +77,8 @@ export class PortfolioGalleryHeaderComponent {
   sideChange = output<'all' | PositionSide>();
   chartTimeframeChange = output<CardChartTimeframe>();
   listFilterChange = output<SymbolListFilter>();
+  /** Emits the picked derived filter — DERIVED_ANY clears narrowing. */
+  derivedChange = output<DerivedListFilter>();
   dimensionChange = output<PositionGroupDimension>();
   expandAllToggle = output<void>();
   refresh = output<void>();

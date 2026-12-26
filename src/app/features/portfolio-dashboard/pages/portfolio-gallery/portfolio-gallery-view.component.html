@@ -7,6 +7,8 @@
     [chartTimeframe]="facade.chartTimeframe()"
     [listFilter]="facade.listFilter()"
     [listGroups]="facade.filterOptionGroups()"
+    [derivedGroups]="facade.derivedFilterOptionGroups()"
+    [derivedFilter]="facade.activeDerivedFilter()"
     [groupDimension]="facade.groupDimension()"
     [allGroupsExpanded]="facade.allGroupsExpanded()"
     [expandAllDisabled]="facade.groups().length === 0"
@@ -15,6 +17,7 @@
     (sideChange)="facade.setSide($event)"
     (chartTimeframeChange)="facade.setChartTimeframe($event)"
     (listFilterChange)="facade.setListFilter($event)"
+    (derivedChange)="facade.setActiveDerivedFilter($event)"
     (dimensionChange)="facade.setGroupDimension($event)"
     (expandAllToggle)="facade.toggleAllGroups()"
     (refresh)="facade.refresh()">
