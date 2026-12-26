@@ -207,6 +207,27 @@ describe('SignalHistogramComponent', () => {
     }
   });
 
+  // #2058 — flat series dense-map over the full trading-day axis: a
+  // category with no bucket emits an explicit 0 point so the day stays
+  // visible on the axis.
+  it('zero-fills flat series across the trading-day axis — non-signal categories emit 0', async () => {
+    store.categories.set(['2026-08-14', '2026-08-15', '2026-08-17', '2026-08-20']);
+    await create();
+    await flushAxisWrite();
+    expect(seriesByName('longs')!.dataSource).toEqual([
+      { d: '2026-08-14', n: 2 },
+      { d: '2026-08-15', n: 0 },
+      { d: '2026-08-17', n: 1 },
+      { d: '2026-08-20', n: 3 },
+    ]);
+    expect(seriesByName('shorts')!.dataSource).toEqual([
+      { d: '2026-08-14', n: -1 },
+      { d: '2026-08-15', n: 0 },
+      { d: '2026-08-17', n: -2 },
+      { d: '2026-08-20', n: 0 },
+    ]);
+  });
+
   it('renders a Category x-axis in bucket order with scrolling enabled', async () => {
     await create();
     const x = chart().primaryXAxis!;
@@ -214,14 +235,14 @@ describe('SignalHistogramComponent', () => {
     expect(chart().zoomSettings?.['enableScrollbar']).toBe(true);
   });
 
-  it('enables the zoom/pan toolbar (Zoom/ZoomIn/ZoomOut/Pan/Reset)', async () => {
+  it('hides the zoom toolbar — the scrollbar carries navigation (#2073 QA: EJ2 Zoom toggle disarms on toolbar interaction, #2083)', async () => {
     await create();
     const z = chart().zoomSettings!;
-    expect(z['showToolbar']).toBe(true);
+    expect(z['showToolbar']).toBe(false);
+    // Selection zoom + pan + scrollbar remain.
     expect(z['enableSelectionZooming']).toBe(true);
-    for (const item of ['Zoom', 'ZoomIn', 'ZoomOut', 'Pan', 'Reset']) {
-      expect(z['toolbarItems'] as string[]).toContain(item);
-    }
+    expect(z['enablePan']).toBe(true);
+    expect(z['enableScrollbar']).toBe(true);
   });
 
   it('positions the DOM crosshair + edge labels on chartMouseMove, hides on leave', async () => {
@@ -262,10 +283,9 @@ describe('SignalHistogramComponent', () => {
     expect(countEl.style.display).toBe('none');
   });
 
-  it('pins the shared tooltip upper-left with the zoom toolbar offset right of it', async () => {
+  it('pins the shared tooltip upper-left, clear of the axis-label gutter', async () => {
     await create();
     expect(chart().tooltip).toMatchObject({ shared: true, location: { x: 70, y: 8 } });
-    expect((chart().zoomSettings?.['toolbarPosition'] as { x?: number }).x).toBe(290);
   });
 
   it('overlays long/short columns at the same category x (side-by-side placement off)', async () => {
@@ -287,10 +307,18 @@ describe('SignalHistogramComponent', () => {
     await create();
     const c = chart();
     // #1799 refit at load: window covers all 3 categories → closes
-    // {100,300,50} → min 50 max 300, 3% pad of the 250 spread (±7.5).
+    // {100,300,50} → log-space min log10(50) max log10(300), 3% pad of
+    // the log spread. Manual log transform (#2073 QA): the axis is a
+    // plain Double over log units — native `Logarithmic` ignores the
+    // imperative window min/max (flex-chart precedent).
     await flushAxisWrite();
-    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(42.5);
-    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(307.5);
+    const lo = Math.log10(50);
+    const hi = Math.log10(300);
+    const pad = (hi - lo) * 0.03;
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(lo - pad);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(hi + pad);
+    expect((c.axes![0] as { valueType?: string }).valueType).not.toBe('Logarithmic');
+    expect(c.primaryYAxis!['valueType']).not.toBe('Logarithmic');
     // Signals axis refits at load (zoom-props window): max|count| = 3 →
     // symmetric ±3 integer, interval 1 → all ticks whole numbers.
     expect(c.primaryYAxis!['minimum']).toBe(-3);
@@ -300,8 +328,11 @@ describe('SignalHistogramComponent', () => {
     c.zoomComplete.emit({ currentVisibleRange: { min: 0, max: 1 } });
     fixture.detectChanges();
     await flushAxisWrite();
-    expect((c.axes![0] as { minimum?: number }).minimum).toBe(94);
-    expect((c.axes![0] as { maximum?: number }).maximum).toBe(306);
+    const lo01 = Math.log10(100);
+    const hi01 = Math.log10(300);
+    const pad01 = (hi01 - lo01) * 0.03;
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(lo01 - pad01);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(hi01 + pad01);
     // Days 0-1 → max|count| 2 → ±2 integer.
     expect(c.primaryYAxis!['minimum']).toBe(-2);
     expect(c.primaryYAxis!['maximum']).toBe(2);
@@ -319,14 +350,15 @@ describe('SignalHistogramComponent', () => {
     c.scrollEnd.emit();
     fixture.detectChanges();
     await flushAxisWrite();
-    // Window = only 2026-08-14 (close 100) → 3% pad → 97..103.
-    expect((c.axes![0] as { minimum?: number }).minimum).toBe(97);
-    expect((c.axes![0] as { maximum?: number }).maximum).toBe(103);
+    // Window = only 2026-08-14 (close 100) → flat log range pads by
+    // lo*0.03: log10(100) ± 0.06.
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(2 - 0.06);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(2 + 0.06);
     // Internal axisCollections entry gets the same bounds + visibleRange.
-    expect(c.axisCollections[1].minimum).toBe(97);
-    expect(c.axisCollections[1].maximum).toBe(103);
-    expect(c.axisCollections[1].visibleRange!.min).toBe(97);
-    expect(c.axisCollections[1].visibleRange!.max).toBe(103);
+    expect(c.axisCollections[1].minimum).toBeCloseTo(2 - 0.06);
+    expect(c.axisCollections[1].maximum).toBeCloseTo(2 + 0.06);
+    expect(c.axisCollections[1].visibleRange!.min).toBeCloseTo(2 - 0.06);
+    expect(c.axisCollections[1].visibleRange!.max).toBeCloseTo(2 + 0.06);
     // Day 0: max(|2|,|1|) = 2 → ±2 integer.
     expect(c.primaryYAxis!['minimum']).toBe(-2);
     expect(c.primaryYAxis!['maximum']).toBe(2);
@@ -339,16 +371,19 @@ describe('SignalHistogramComponent', () => {
     c.zoomComplete.emit({ currentVisibleRange: { min: 0, max: 0 } });
     fixture.detectChanges();
     await flushAxisWrite();
-    expect((c.axes![0] as { minimum?: number }).minimum).toBe(97);
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(2 - 0.06);
 
     store.categories.set(['2026-08-17', '2026-08-20']);
     store.buckets.set(BUCKETS.slice(1));
     fixture.detectChanges();
     await flushAxisWrite();
     // Category-domain change → #1799 refit recomputes over the new
-    // domain's zoom-props window: closes {300,50} → pad ±7.5.
-    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(42.5);
-    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(307.5);
+    // domain's zoom-props window: closes {300,50} → log-space pad.
+    const loR = Math.log10(50);
+    const hiR = Math.log10(300);
+    const padR = (hiR - loR) * 0.03;
+    expect((c.axes![0] as { minimum?: number }).minimum).toBeCloseTo(loR - padR);
+    expect((c.axes![0] as { maximum?: number }).maximum).toBeCloseTo(hiR + padR);
     // Signals axis refits over the new domain: max 3 → ±3 integer.
     expect(c.primaryYAxis!['minimum']).toBe(-3);
     expect(c.primaryYAxis!['maximum']).toBe(3);
@@ -393,6 +428,31 @@ describe('SignalHistogramComponent', () => {
     expect(techLong.map((p) => p.n)).toEqual([2, 1, 3]);
   });
 
+  it('a member keeps its hue across selection changes — hash-assigned, not position-assigned (#2073 QA)', async () => {
+    // Solo render: TECHNOLOGY claims its hash slot.
+    store.stacking.set({ dim: 'sectors', members: ['TECHNOLOGY'] });
+    store.segments.set([
+      { date: '2026-08-14', member: 'TECHNOLOGY', longs: 2, shorts: 0 },
+    ]);
+    await create();
+    await flushAxisWrite();
+    const soloFill = seriesByName('TECHNOLOGY')!.fill;
+    expect(soloFill).toBeTruthy();
+    expect(soloFill).not.toBe('#2e7d32'); // member hues ≠ flat LONG_FILL
+
+    // Add a co-member + render again — TECHNOLOGY's hue must not move
+    // (these names hash to different slots, so no collision-bump noise).
+    store.stacking.set({ dim: 'sectors', members: ['FINANCIAL', 'TECHNOLOGY'] });
+    store.segments.set([
+      { date: '2026-08-14', member: 'TECHNOLOGY', longs: 2, shorts: 0 },
+      { date: '2026-08-14', member: 'FINANCIAL', longs: 0, shorts: 1 },
+    ]);
+    fixture.detectChanges();
+    await flushAxisWrite();
+    expect(seriesByName('TECHNOLOGY')!.fill).toBe(soloFill);
+    expect(seriesByName('FINANCIAL')!.fill).not.toBe(soloFill);
+  });
+
   it('preserves bucket order on the axis — the store emits (d,s)-sorted buckets', async () => {
     // The sorting guarantee is the store's aggregation contract; the view
     // must not re-order or re-derive it.
@@ -418,10 +478,12 @@ describe('SignalHistogramComponent', () => {
     const overlay = seriesByName('SPY')!;
     expect(overlay.type).toBe('Line');
     expect(overlay.yAxisName).toBe('overlayYAxis');
+    // c is log10-space (manual log axis, #2073 QA); r carries the raw
+    // close for the shared tooltip.
     expect(overlay.dataSource).toEqual([
-      { d: '2026-08-14', c: 640.5 },
-      { d: '2026-08-17', c: 641.25 },
-      { d: '2026-08-20', c: 643.0 },
+      { d: '2026-08-14', c: Math.log10(640.5), r: 640.5 },
+      { d: '2026-08-17', c: Math.log10(641.25), r: 641.25 },
+      { d: '2026-08-20', c: Math.log10(643.0), r: 643.0 },
     ]);
   });
 
@@ -458,6 +520,22 @@ describe('SignalHistogramComponent', () => {
     // controls stay live — filters and overlay picker still render
     expect(el('filter-sectors')).not.toBeNull();
     expect(el('overlay-input')).not.toBeNull();
+  });
+
+  // #2058 — an empty filter result keeps the trading-day axis mounted:
+  // the chart renders zeroed series with the empty message overlaid,
+  // rather than unmounting the chart (and the axis) entirely.
+  it('keeps the axis mounted on an empty filter result — zeroed series + empty overlay', async () => {
+    store.buckets.set([]);
+    await create();
+    await flushAxisWrite();
+    expect(el('signal-histogram-chart')).not.toBeNull();
+    expect(el('histogram-empty-overlay')).not.toBeNull();
+    expect(seriesByName('longs')!.dataSource).toEqual([
+      { d: '2026-08-14', n: 0 },
+      { d: '2026-08-17', n: 0 },
+      { d: '2026-08-20', n: 0 },
+    ]);
   });
 
   it('wires the filter multi-selects to setFilters with a Set', async () => {

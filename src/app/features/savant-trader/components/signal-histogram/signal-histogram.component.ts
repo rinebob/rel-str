@@ -24,7 +24,9 @@ import {
   ChartComponent as SfChartComponent,
   ChartModule,
   ColumnSeriesService,
+  IAxisLabelRenderEventArgs,
   IMouseEventArgs,
+  ISharedTooltipRenderEventArgs,
   IZoomCompleteEventArgs,
   LegendService,
   LineSeriesService,
@@ -40,6 +42,7 @@ import {
   computeIvAxisViewport,
   type IvOverlayPoint,
 } from '../../../shared/components/flex-chart/indicators/iv30-overlay.indicator';
+import { toLogAxis, fromLogAxis, formatPrice } from '@flex-chart/scale-math';
 
 import { SignalHistogramStore } from '../../stores/signal-histogram.store';
 
@@ -50,19 +53,62 @@ const SHORT_FILL = '#c62828';
 const OVERLAY_FILL = '#1976d2';
 const OVERLAY_AXIS = 'overlayYAxis';
 /** Member palette for stacked bars — a member's long and short stacks
- *  share a hue; direction is read from above/below zero. */
+ *  share a hue; direction is read from above/below zero. Sized for
+ *  hash-assignment (members claim a slot by name hash, so adjacent
+ *  entries needn't contrast — pairwise distinctness is what counts). */
 const MEMBER_PALETTE = [
   '#42a5f5',
-  '#ab47bc',
-  '#ffa726',
-  '#66bb6a',
   '#ef5350',
-  '#d4e157',
+  '#66bb6a',
+  '#ffa726',
+  '#ab47bc',
   '#26c6da',
+  '#d4e157',
   '#ec407a',
   '#8d6e63',
   '#78909c',
+  '#5c6bc0',
+  '#ffca28',
+  '#9ccc65',
+  '#ff7043',
+  '#26a69a',
+  '#7e57c2',
+  '#c0ca33',
+  '#f06292',
+  '#a1887f',
+  '#4db6ac',
+  '#7986cb',
+  '#ffb74d',
+  '#827717',
+  '#37474f',
 ];
+
+/** djb2 — a deterministic member-name hash so a sector/industry keeps
+ *  the SAME hue across selections and sessions (#2073 QA: index-based
+ *  assignment recolored members whenever the pick changed). */
+function hashMember(name: string): number {
+  let h = 5381;
+  for (let i = 0; i < name.length; i++) {
+    h = ((h << 5) + h + name.charCodeAt(i)) >>> 0;
+  }
+  return h;
+}
+
+/** Stable member→hue map for one stacked render — each member claims
+ *  its hash slot; a collision bumps forward within the current set
+ *  (members processed in sorted order, so the outcome is deterministic
+ *  for a given selection). */
+function memberFills(members: readonly string[]): Map<string, string> {
+  const fills = new Map<string, string>();
+  const taken = new Set<number>();
+  for (const m of members) {
+    let i = hashMember(m) % MEMBER_PALETTE.length;
+    while (taken.has(i)) i = (i + 1) % MEMBER_PALETTE.length;
+    taken.add(i);
+    fills.set(m, MEMBER_PALETTE[i]);
+  }
+  return fills;
+}
 
 interface CountPoint {
   d: string;
@@ -71,7 +117,10 @@ interface CountPoint {
 
 interface ClosePoint {
   d: string;
+  /** log10(close) — the axis is Double over log units (#2073 QA) */
   c: number;
+  /** raw close — tooltip display */
+  r: number;
 }
 
 type FilterDim = keyof SignalHistogramFilter;
@@ -129,13 +178,25 @@ export class SignalHistogramComponent {
     void this.store.ensureLoaded();
   }
 
+  /** Bucket lookup shared by the flat series — one index, two maps. */
+  private readonly bucketsByDate = computed(
+    () => new Map(this.store.buckets().map((b) => [b.date, b])),
+  );
+
+  // #2058 — flat series dense-map over the full trading-day axis (the
+  // member-series pattern): every category emits a point so zero-signal
+  // days keep their slots instead of collapsing out of the axis.
   protected readonly longsData = computed<CountPoint[]>(() =>
-    this.store.buckets().map((b) => ({ d: b.date, n: b.longs })),
+    this.store
+      .categories()
+      .map((d) => ({ d, n: this.bucketsByDate().get(d)?.longs ?? 0 })),
   );
 
   protected readonly shortsData = computed<CountPoint[]>(() =>
     // `-x || 0` — a zero-shorts bucket must emit +0, not -0.
-    this.store.buckets().map((b) => ({ d: b.date, n: -b.shorts || 0 })),
+    this.store
+      .categories()
+      .map((d) => ({ d, n: -(this.bucketsByDate().get(d)?.shorts ?? 0) || 0 })),
   );
 
   /** The signal columns — ALWAYS StackingColumn in one 'signals' group:
@@ -166,8 +227,9 @@ export class SignalHistogramComponent {
     }
     const segments = this.store.segments();
     const categories = this.store.categories();
-    return stacking.members.flatMap((member, i) => {
-      const fill = MEMBER_PALETTE[i % MEMBER_PALETTE.length];
+    const fills = memberFills(stacking.members);
+    return stacking.members.flatMap((member) => {
+      const fill = fills.get(member)!;
       // Dense emission — every member covers every category (zeros for
       // absent dates). EJ2 stacking aligns points across series by
       // category; sparse per-member sources leave the point indexing
@@ -230,27 +292,37 @@ export class SignalHistogramComponent {
       : []),
   ]);
 
-  /** Overlay joins to categories by date — non-signal days simply gap
-   *  (IMPL-FE domain-mismatch decision). Emitting only matching dates
-   *  keeps the line on real categories. */
+  /** Overlay joins to categories by date — with the trading-day axis
+   *  (#2058) every calendar day carries a close so the line is
+   *  continuous; emitting only matching dates keeps it on real
+   *  categories. Values are log10-space (#2073 QA): the opposed axis is
+   *  a plain Double axis over log units — Syncfusion's native
+   *  `Logarithmic` valueType snaps to powers of 10 and ignores the
+   *  imperative window min/max, so the transform is manual (the
+   *  flex-chart log strategy's precedent). `r` keeps the raw close for
+   *  the shared tooltip. */
   protected readonly overlayData = computed<ClosePoint[]>(() => {
     const byDate = this.store.overlayByDate();
     return this.store
       .categories()
       .filter((d) => byDate[d] != null)
-      .map((d) => ({ d, c: byDate[d] }));
+      .map((d) => ({ d, c: toLogAxis(byDate[d]!), r: byDate[d]! }));
   });
 
-  protected readonly hasChartData = computed(() => this.longsData().length > 0);
+  /** Any signal buckets under the current filters — zero drives the
+   *  empty-filter overlay while the (zeroed) axis stays mounted (#2058). */
+  protected readonly hasSignalBuckets = computed(() => this.store.buckets().length > 0);
 
   /** Overlay closes in category-index space — the IvOverlayPoint shape
-   *  computeIvAxisViewport scans (flex-chart #1799 named-axis mechanism). */
+   *  computeIvAxisViewport scans (flex-chart #1799 named-axis mechanism).
+   *  y is log10-space so the viewport it returns is already in axis
+   *  units. */
   private readonly overlayPoints = computed<IvOverlayPoint[]>(() => {
     const byDate = this.store.overlayByDate();
     const points: IvOverlayPoint[] = [];
     this.store.categories().forEach((d, i) => {
       const y = byDate[d];
-      if (y != null) points.push({ index: i, y, date: new Date(d) });
+      if (y != null) points.push({ index: i, y: toLogAxis(y), date: new Date(d) });
     });
     return points;
   });
@@ -461,6 +533,12 @@ export class SignalHistogramComponent {
         name: OVERLAY_AXIS,
         opposedPosition: true,
         title: `${this.store.overlaySymbol()} close`,
+        // Plain Double axis over log10-space values (#2073 QA) — the
+        // series data is pre-transformed; axisLabelRender inverts for
+        // display. Syncfusion's native `Logarithmic` valueType can't be
+        // used: it snaps extents to powers of 10 and ignores the
+        // imperative window min/max (flex-chart's manual-transform
+        // precedent). Left signals axis stays linear.
         labelFormat: '${value}',
         rangePadding: 'None' as const,
         majorTickLines: { width: 0 },
@@ -487,14 +565,13 @@ export class SignalHistogramComponent {
   /** EJ2's built-in crosshair stays off — the DOM overlay below draws
    *  full H/V lines + edge labels the flex-chart way. */
   protected readonly crosshair = { enable: false };
-  // Canonical zoom-on config (constants-rs): selection zoom + wheel +
-  // pinch + pan + draggable toolbar (Zoom/ZoomIn/ZoomOut/Pan/Reset) +
-  // scrollbar — the scrollbar/pan surface exists once the axis is zoomed.
-  // toolbarPosition.x slides the Near/Top toolbar right of the pinned
-  // tooltip (x 70 + ~200px wide) so neither floats over the columns.
+  // Canonical zoom-on config minus the toolbar (#2073 QA — EJ2's Zoom
+  // toggle disarms on toolbar interaction, #2083; the horizontal
+  // scrollbar carries navigation). Selection zoom + wheel + pinch +
+  // pan + scrollbar unchanged.
   protected readonly zoomSettings = {
     ...ZOOM_ENABLED_CONFIG,
-    toolbarPosition: { ...ZOOM_ENABLED_CONFIG.toolbarPosition, x: 290 },
+    showToolbar: false,
   };
 
   /** Overlay picks — 'none' clears the line + opposed axis. Sector ETFs
@@ -549,6 +626,28 @@ export class SignalHistogramComponent {
       | undefined)?.axisCollections?.[0]?.visibleRange;
     if (r?.min == null || r?.max == null) return;
     this.snapViewportsToRange(r.min, r.max);
+  }
+
+  /** Opposed-axis labels arrive in log10 units — invert to real prices
+   *  (#2073 QA manual-log convention; primaryYAxis labels pass through). */
+  protected onAxisLabelRender(args: IAxisLabelRenderEventArgs): void {
+    if (args.axis?.name !== OVERLAY_AXIS) return;
+    const v = Number(args.value);
+    if (!Number.isNaN(v)) args.text = formatPrice(fromLogAxis(v));
+  }
+
+  /** Shared tooltip fires once per date with a text[] parallel to the
+   *  series[] — the overlay entry carries a log-space y; invert it to
+   *  the raw close. Signal count lines pass through untouched. */
+  protected onSharedTooltipRender(args: ISharedTooltipRenderEventArgs): void {
+    const sym = this.store.overlaySymbol();
+    args.series?.forEach((s, i) => {
+      if ((s as { name?: string })?.name !== sym || !args.text) return;
+      const y = Number(
+        args.data?.[i]?.pointY ?? (args.point?.[i] as unknown as { y?: number })?.y,
+      );
+      if (!Number.isNaN(y)) args.text[i] = `${sym}: ${formatPrice(fromLogAxis(y))}`;
+    });
   }
 
   /** Recompute both Y viewports for a category-index window — overlay

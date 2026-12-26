@@ -74,7 +74,7 @@
   <div class="histogram-state error" data-testid="histogram-error">{{ loadError }}</div>
 } @else if (store.loading() || !store.artifact()) {
   <div class="histogram-state" data-testid="histogram-loading">Loading signal histogram…</div>
-} @else if (!hasChartData()) {
+} @else if (!store.categories().length) {
   <div class="histogram-state" data-testid="histogram-empty">
     No signals match the current filters.
   </div>
@@ -89,6 +89,8 @@
              [tooltip]="tooltip"
              [legendSettings]="legendSettings"
              [zoomSettings]="zoomSettings"
+             (axisLabelRender)="onAxisLabelRender($event)"
+             (sharedTooltipRender)="onSharedTooltipRender($event)"
              (pointClick)="onPointClick($event)"
              (chartMouseMove)="onChartMouseMove($event)"
              (chartMouseLeave)="onChartMouseLeave()"
@@ -104,6 +106,11 @@
   <div class="crosshair-count-label" data-testid="crosshair-count-label"></div>
   <div class="crosshair-line-v" data-testid="crosshair-line-v"></div>
   <div class="crosshair-line-h" data-testid="crosshair-line-h"></div>
+  @if (!hasSignalBuckets()) {
+    <div class="histogram-state empty-overlay" data-testid="histogram-empty-overlay">
+      No signals match the current filters.
+    </div>
+  }
   </div>
 }
 

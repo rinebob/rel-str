@@ -102,6 +102,18 @@ mat-select.field-input {
   &.error {
     color: #c62828;
   }
+
+  // #2058 — empty-filter message floats over the still-mounted (zeroed)
+  // axis; clicks fall through to the chart.
+  &.empty-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    pointer-events: none;
+  }
 }
 
 .drilldown {
