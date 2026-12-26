@@ -23,6 +23,11 @@
 - [Watchlist] 465-2077-2087_FE-IMPL-WATCHLIST: rh-select-menu panel `max-height: 320px → 80vh` — list/derived dropdowns grow with content up to ~80% of viewport before scrolling (shared menu — chart-view, gallery, portfolio-v2) (QA #2100)
 - [Watchlist] 465-2077-2087_DOCS-WATCHLIST: CODE-REVIEW (PASS) + UAT (Complete, QA #2100) + changelog
 
+### Changed
+- [Data Pipeline Maintenance] 1937-2071_BE-CHORE-DATA-PIPELINE: normalizeBarsWithReport — single normalize/classify/warn implementation across the three SA ingest surfaces (sds-worker / symbol-data-backfill OhlcBar mode, symbol-fetch raw mode incl. ip rescue); barRepairEntries shared :h/:l + wick-flag entry computation; backfillRepairsExtra replaces prod-dead barsRepairedPayload; warn payload shapes unchanged (QA #2104)
+- [Data Pipeline Maintenance] 1937-2071_BE-CHORE-DATA-PIPELINE: corruption-attribution verify extended — leg 5 pins normalizeBarsWithReport both modes, leg 4 re-anchored to backfillRepairsExtra through the real normalize() path; README row updated
+- [Data Pipeline Maintenance] 1937-2071_DOCS-DATA-PIPELINE: CODE-REVIEW (PASS — 3 axes; 1 major + 2 minors fixed in-gate) + UAT (Complete, QA #2104 — S1–S4 automated green incl. delegation audit, S5 live-log check deferred post-deploy) + changelog
+
 ## [2026-12-25]
 
 ### Added
