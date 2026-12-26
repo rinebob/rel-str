@@ -6,6 +6,7 @@
 - [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: histogram x-axis holds every trading day — category axis derives from the exchange calendar (filter-independent), zero-signal days render as gaps instead of collapsing the axis; empty-filter result keeps the zeroed axis mounted under a non-interactive "No signals match" overlay (QA #2073)
 - [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: zoom toolbar removed (EJ2 Zoom-toggle disarm quirk — BUG #2083 moot); selection-drag zoom + wheel zoom + pan + scrollbar retained
 - [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: filter UX — sector→industry cascade narrows industry options + prunes dead picks; member hues name-hash-stable (24-hue palette + collision bump) so a member keeps its color across picks; stack dim = richest picked dimension (ties → priority order); duplicate unclassified option deduped; single-sector pick swaps overlay to the sector SPDR (multi/cleared → SPY); overlay y-axis log-scaled via manual log10 transform (native Logarithmic ignores imperative min/max)
+- [Watchlist] 465-1787_BE-BUG-WATCHLIST: promoteToTracked pending write preserves a mid-flight enable — `enabled:false` now writes on doc create only; the merge omission keeps a `partner-symbol-added` enable that lands inside the read→write window (BUG #1787; QA #2115)
 
 ### Added
 - [Signal Analytics] 1900-1979-2058_SHARED-IMPL-BACKTEST: ETF as Universe, not sector — ETF_INDUSTRY + virtual ETF_UNIVERSE_TAG (effectiveLists keys on industry 'Exchange Traded Fund'); ETF_SECTOR_OVERRIDES maps 20 sector-tracking funds to real sectors (XLK→TECHNOLOGY, XLF→FINANCIAL SERVICES, …); broad/index/commodity/crypto funds → unclassified (QA #2073 F9)
@@ -19,6 +20,8 @@
 - [Derived List Filters] 1957-1958-1992_FE-IMPL-SYMBOL-FILTERS: portfolio-gallery header Window dropdown + view bindings; new spec twin; menu-count 2→3 (IMPL-FE §Sequence 4)
 - [Derived List Filters] 1957-1958-1992_FE-IMPL-SYMBOL-FILTERS: swing-analysis page spec mock +derivedFilterOptionGroups stub (nav select descoped — #1991 seam dormant)
 - [Derived List Filters] 1957-1958-1992_DOCS-SYMBOL-FILTERS: CODE-REVIEW (PASS) + UAT (Complete, QA #2102 — S1–S6 + refinement user-verified; nav select descoped mid-QA) + changelog
+- [Watchlist] 465-1787_BE-CHORE-WATCHLIST: promote-clobber verify relay — `watchlist-promote-clobber-1787.ts` 3 dry legs + `--live` prod race (seed+flip+readback+teardown on ZZZTVER1787); run-all/README registration
+- [Watchlist] 465-1787_DOCS-WATCHLIST: CODE-REVIEW (PASS — 2 converging passes; 2 nits fixed in-gate, 2 advisories) + UAT (Complete, QA #2115 — S1 3/3 dry, S2 7/7 live prod race, S3 24/24 spec + 27/27 siblings) + changelog
 
 
 ### Changed
