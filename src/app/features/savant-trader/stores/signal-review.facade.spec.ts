@@ -24,7 +24,7 @@ import { TradingConfigService } from '../services/trading-config.service';
 import { UiStateService } from '../../../core/services/ui-state.service';
 import { ScrollTargetService } from '../services/scroll-target.service';
 import { GalleryTicketDialogComponent } from '../components/gallery-ticket-dialog/gallery-ticket-dialog.component';
-import { SignalDirection, SignalTimeframe, DERIVED_ANY, type DerivedListFilter } from '../common/constants';
+import { SignalDirection, SignalTimeframe, DERIVED_ANY, OPTIONS_ENABLED, type DerivedListFilter, type SymbolListFilter } from '../common/constants';
 import { OrderTicketStatus, OrderSource, InstrumentType } from '../services/order-ticket.types';
 import type { StSignalItem } from '../services/types';
 
@@ -206,6 +206,12 @@ describe('SignalReviewFacade', () => {
 
     symbolListStoreMock = {
       symbolListsLoading: signal(false),
+      symbolLists: signal<Record<string, string[]>>({}),
+      activeListFilter: signal<SymbolListFilter>('ALL'),
+      unlistedSymbols: signal<string[]>([]),
+      optionsEnabledSymbols: signal<string[]>([]),
+      loadTrackedSymbols: jest.fn().mockResolvedValue([]),
+      loadOptionsEnabledSymbols: jest.fn(),
       derivedFilterOptionGroups: signal([
         {
           label: 'Zone window (W)',
@@ -260,6 +266,53 @@ describe('SignalReviewFacade', () => {
     });
 
     facade = TestBed.inject(SignalReviewFacade);
+  });
+
+  describe('exportSelectedList (#1870 — OPTIONS_ENABLED)', () => {
+    beforeEach(() => {
+      // jsdom has no createObjectURL — stub both ends of the blob URL.
+      (URL as unknown as Record<string, jest.Mock>).createObjectURL = jest.fn(() => 'blob:mock');
+      (URL as unknown as Record<string, jest.Mock>).revokeObjectURL = jest.fn();
+      signalServiceMock.getAllSymbols = jest.fn().mockReturnValue(of([
+        { symbol: 'AAPL', exchange: 'NASDAQ' },
+        { symbol: 'MSFT', exchange: 'NASDAQ' },
+        { symbol: 'QQQ', exchange: 'NASDAQ' },
+      ]));
+    });
+
+    it('OPTIONS_ENABLED resolves the mirror set — the named-list lookup does not shadow it', async () => {
+      symbolListStoreMock.activeListFilter.set(OPTIONS_ENABLED);
+      symbolListStoreMock.symbolLists.set({ PRIMARY: ['AAPL'] });
+      symbolListStoreMock.optionsEnabledSymbols.set(['AAPL', 'MSFT']);
+      const anchor = document.createElement('a');
+      anchor.click = jest.fn(); // jsdom would attempt a real navigation
+      const createSpy = jest.spyOn(document, 'createElement').mockReturnValue(anchor);
+      // jsdom's Blob lacks .text() — capture the constructor args instead.
+      const blobSpy = jest.spyOn(globalThis, 'Blob').mockImplementation((() => ({})) as never);
+
+      await facade.exportSelectedList();
+
+      // 'OPTIONS_ENABLED' is never a st-symbol-lists doc key — without the
+      // branch the named lookup's `?? []` short-circuits to "is empty".
+      const parts = blobSpy.mock.calls[0][0] as string[];
+      expect(parts[0]).toBe('NASDAQ:AAPL,NASDAQ:MSFT');
+      expect(anchor.download).toBe('ST-OPTIONS_ENABLED.txt');
+      expect(symbolListStoreMock.loadOptionsEnabledSymbols).toHaveBeenCalled();
+      createSpy.mockRestore();
+      blobSpy.mockRestore();
+    });
+
+    it('OPTIONS_ENABLED with an empty mirror reports empty — no ALL fallback, no export', async () => {
+      symbolListStoreMock.activeListFilter.set(OPTIONS_ENABLED);
+      const createSpy = jest.spyOn(document, 'createElement');
+
+      await facade.exportSelectedList();
+
+      expect(snackBarMock.open).toHaveBeenCalledWith(
+        expect.stringContaining('is empty'), 'Dismiss', expect.anything());
+      expect(URL.createObjectURL).not.toHaveBeenCalled();
+      createSpy.mockRestore();
+    });
   });
 
   describe('tradeSymbol (#1017 — replaced the ACR Accept path)', () => {

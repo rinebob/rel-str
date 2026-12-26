@@ -15,7 +15,7 @@
 import { computed, effect } from '@angular/core';
 import { patchState, WritableStateSource } from '@ngrx/signals';
 
-import { isLiveListFilter, NO_MEMBERSHIP, SymbolListFilter, type DerivedListFilter } from '../common/constants';
+import { isLiveListFilter, NO_MEMBERSHIP, OPTIONS_ENABLED, SymbolListFilter, type DerivedListFilter } from '../common/constants';
 import type { SymbolListDef } from '../common/symbol-list-defs';
 import type { RhSelectOptionGroup } from '../components/rh-select-menu/rh-select-menu.component';
 import type { SwingAnalysisState } from './swing-analysis.store';
@@ -37,6 +37,7 @@ export interface SymbolNavListsInput {
   symbolLists(): Record<string, string[]>;
   trackedSymbols(): string[];
   unlistedSymbols(): string[];
+  optionsEnabledSymbols(): string[];
   derivedFilterOptionGroups(): RhSelectOptionGroup<DerivedListFilter>[];
 }
 
@@ -61,20 +62,28 @@ export function symbolNavComputedBlock(
   /**
    * Ordered nav sequence — alphabetical tracked symbols for ALL, the
    * watchlist's stored order filtered to tracked symbols (drops stale
-   * list entries that are no longer tracked), or the canonical unlisted
-   * set for NO_MEMBERSHIP. The derived pick (#1991) post-filters the
-   * resolved sequence — `list ∩ derived`, empty set empties the pane.
+   * list entries that are no longer tracked), the canonical unlisted
+   * set for NO_MEMBERSHIP, or enabled ∩ tracked for OPTIONS_ENABLED
+   * (#1870 — the mirror is a universe, not a tracked list). The
+   * derived pick (#1991) post-filters the resolved sequence —
+   * `list ∩ derived`, empty set empties the pane.
    */
   const navSequence = computed((): string[] => {
     const tracked = lists.trackedSymbols();
     const filter = state.navFilter();
     const trackedSet = new Set(tracked);
+    const enabled =
+      filter === OPTIONS_ENABLED
+        ? new Set(lists.optionsEnabledSymbols().map((s) => s.toUpperCase()))
+        : null;
     const base =
       filter === 'ALL'
         ? tracked
         : filter === NO_MEMBERSHIP
           ? lists.unlistedSymbols()
-          : (lists.symbolLists()[filter] ?? []).filter((s) => trackedSet.has(s));
+          : enabled
+            ? tracked.filter((s) => enabled.has(s.toUpperCase()))
+            : (lists.symbolLists()[filter] ?? []).filter((s) => trackedSet.has(s));
     const derived = resolveDerivedSymbols(lists.symbolLists(), state.navDerivedFilter());
     return derived ? base.filter((s) => derived.has(s.toUpperCase())) : base;
   });

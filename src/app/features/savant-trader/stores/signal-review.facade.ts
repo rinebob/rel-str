@@ -46,6 +46,7 @@ import {
   GroupDimension,
   SymbolListFilter,
   NO_MEMBERSHIP,
+  OPTIONS_ENABLED,
   SignalTimeframe,
   SignalDirection,
   type DerivedListFilter,
@@ -168,12 +169,23 @@ export class SignalReviewFacade {
   async exportSelectedList(): Promise<void> {
     const listName = this.activeListFilter();
     if (listName === 'ALL') return;
-    const label = listName === NO_MEMBERSHIP ? 'Not triaged' : listName;
+    const label =
+      listName === NO_MEMBERSHIP
+        ? 'Not triaged'
+        : listName === OPTIONS_ENABLED
+          ? 'Options enabled'
+          : listName;
 
-    // Named lists short-circuit before the profiles fetch; NO_MEMBERSHIP
-    // uses the canonical unlisted universe (tracked symbols in zero lists)
-    // — the same set the nav and chart-view browse mode show.
-    const named = listName === NO_MEMBERSHIP ? null : (this.symbolLists()[listName] ?? []);
+    // Named lists short-circuit before the profiles fetch; the pseudo-
+    // filters resolve elsewhere — NO_MEMBERSHIP uses the canonical
+    // unlisted universe (tracked symbols in zero lists) and
+    // OPTIONS_ENABLED the SA mirror slice (#1870) — neither is a
+    // st-symbol-lists doc key, so a `?? []` lookup would falsely
+    // short-circuit to "is empty".
+    const named =
+      listName === NO_MEMBERSHIP || listName === OPTIONS_ENABLED
+        ? null
+        : (this.symbolLists()[listName] ?? []);
     if (named && named.length === 0) {
       this.snackBar.open(`${label} is empty`, 'Dismiss', { duration: 3000 });
       return;
@@ -182,9 +194,15 @@ export class SignalReviewFacade {
     try {
       if (listName === NO_MEMBERSHIP) {
         await this.symbolListStore.loadTrackedSymbols();
+      } else if (listName === OPTIONS_ENABLED) {
+        this.symbolListStore.loadOptionsEnabledSymbols();
       }
       const profiles = await firstValueFrom(this.signalService.getAllSymbols());
-      const symbols = named ?? this.symbolListStore.unlistedSymbols();
+      const symbols =
+        named ??
+        (listName === OPTIONS_ENABLED
+          ? this.symbolListStore.optionsEnabledSymbols()
+          : this.symbolListStore.unlistedSymbols());
       if (symbols.length === 0) {
         this.snackBar.open(`${label} is empty`, 'Dismiss', { duration: 3000 });
         return;

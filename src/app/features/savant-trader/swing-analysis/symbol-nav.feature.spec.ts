@@ -39,7 +39,7 @@ import { RelStrDbV2Service } from '../../services/rel-str-db-v2.service';
 import { SymbolListService } from '../services/symbol-list.service';
 import { SignalService } from '../services/signal.service';
 import { SymbolListStore } from '../stores/symbol-list.store';
-import { DERIVED_ANY, NO_MEMBERSHIP } from '../common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP, OPTIONS_ENABLED } from '../common/constants';
 import type { StSymbolProfile } from '../services/types';
 import { SYSTEM_LIST_KEYS } from '../common/symbol-list-defs';
 import { SYSTEM_LIST_DEFS, systemListDef, type SymbolListDef } from '../common/symbol-list-defs';
@@ -96,6 +96,7 @@ function setupNav(
   companies: Company[] = [],
   lists: { name: string; symbols: string[] }[] = [],
   profiles: StSymbolProfile[] = [],
+  optionsEnabled: string[] = [],
 ): NavSetup {
   const watchSubject = new Subject<SymbolListDef[]>();
   const db = { getTrackedSymbols$: jest.fn(() => of(companies)) };
@@ -111,7 +112,7 @@ function setupNav(
   };
   const listService = {
     watchLists$: jest.fn(() => watchSubject.asObservable()),
-    watchOptionsEnabledSymbols$: jest.fn(() => of([])),
+    watchOptionsEnabledSymbols$: jest.fn(() => of(optionsEnabled)),
     moveToList: jest.fn(() => of(undefined)),
     addToList: jest.fn(() => of(undefined)),
     removeFromList: jest.fn(() => of(undefined)),
@@ -215,6 +216,25 @@ describe('SwingAnalysisStore nav sequence', () => {
     store.loadTrackedSymbols();
     store.setNavFilter(NO_MEMBERSHIP);
     expect(store.navSequence()).toEqual(['AAA', 'BBB']);
+  });
+
+  it('OPTIONS_ENABLED returns enabled ∩ tracked — untracked enabled symbols are dropped (#1870)', () => {
+    const { store, listStore, emitLists } = setupNav(companies, [], [], ['MSFT', 'NVDA', 'QQQ']);
+    listStore.loadSymbolLists();
+    emitLists();
+    store.loadTrackedSymbols();
+    store.setNavFilter(OPTIONS_ENABLED);
+    // QQQ is enabled but untracked — dropped; nav order stays tracked order.
+    expect(store.navSequence()).toEqual(['MSFT', 'NVDA']);
+  });
+
+  it('OPTIONS_ENABLED with an empty mirror yields an empty sequence — no error, no ALL fallback (#1870)', () => {
+    const { store, listStore, emitLists } = setupNav(companies);
+    listStore.loadSymbolLists();
+    emitLists();
+    store.loadTrackedSymbols();
+    store.setNavFilter(OPTIONS_ENABLED);
+    expect(store.navSequence()).toEqual([]);
   });
 
   it('setNavFilter jumps to the new sequence\'s first symbol', () => {
@@ -375,8 +395,12 @@ describe('SwingAnalysisStore nav derived filter (#1991)', () => {
       weeklyZoneWindow: 'long',
     }));
 
-  async function setupDerived(lists: { name: string; symbols: string[] }[], zwLong: string[]) {
-    const { store, listStore, emitLists } = setupNav(companies, lists, longProfiles(zwLong));
+  async function setupDerived(
+    lists: { name: string; symbols: string[] }[],
+    zwLong: string[],
+    enabled: string[] = [],
+  ) {
+    const { store, listStore, emitLists } = setupNav(companies, lists, longProfiles(zwLong), enabled);
     listStore.loadSymbolLists();
     emitLists();
     await listStore.loadProfiles();
@@ -420,6 +444,19 @@ describe('SwingAnalysisStore nav derived filter (#1991)', () => {
     store.setNavDerivedFilter('zw:w-long');
     // Untriaged = AAA/BBB/MSFT; only AAA is in the window.
     expect(store.navSequence()).toEqual(['AAA']);
+  });
+
+  it('narrows the options-enabled pool — OPTIONS_ENABLED ∩ tracked ∩ derived (#1870)', async () => {
+    const { store } = await setupDerived(
+      [],
+      ['MSFT'],
+      ['AAA', 'MSFT', 'NVDA', 'QQQ'],
+    );
+    store.setNavFilter(OPTIONS_ENABLED);
+    // QQQ drops (not a company) before the derived pass.
+    expect(store.navSequence()).toEqual(['AAA', 'MSFT', 'NVDA']);
+    store.setNavDerivedFilter('zw:w-long');
+    expect(store.navSequence()).toEqual(['MSFT']);
   });
 
   it('empty intersection → empty sequence, nav disabled, no fallback', async () => {
