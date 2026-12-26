@@ -75,6 +75,15 @@
     (valueChange)="listFilterChange.emit($event)">
   </app-rh-select-menu>
 
+  <!-- #1992 — derived filter (zone-window) intersects the list pick. -->
+  <app-rh-select-menu
+    label="Window"
+    [options]="derivedSentinelOptions"
+    [optionGroups]="derivedGroups()"
+    [value]="derivedFilter()"
+    (valueChange)="derivedChange.emit($event)">
+  </app-rh-select-menu>
+
   <button class="icon-btn" 
  [disabled]="activeListFilter() === 'ALL'"
  (click)="exportList.emit()" title="Export selected list">

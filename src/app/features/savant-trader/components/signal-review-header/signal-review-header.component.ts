@@ -8,7 +8,8 @@ import { Component, ChangeDetectionStrategy, input, output } from '@angular/core
 
 import { RouterLink } from '@angular/router';
 import { AppRoutes } from '../../../../core/common/interfaces';
-import { SymbolListFilter, GroupDimension, SignalTimeframe, SignalDirection } from '../../common/constants';
+import { SymbolListFilter, GroupDimension, SignalTimeframe, SignalDirection, DERIVED_ANY, type DerivedListFilter } from '../../common/constants';
+import { DERIVED_FILTER_SENTINEL_OPTIONS } from '../../common/symbol-list-filter-options';
 import { SignalFilterPillsComponent } from '../signal-filter-pills/signal-filter-pills.component';
 import { RhSelectMenuComponent, RhSelectOption, RhSelectOptionGroup } from '../rh-select-menu/rh-select-menu.component';
 
@@ -33,6 +34,7 @@ const SENTINEL: RhSelectOption<SymbolListFilter>[] = [
 export class SignalReviewHeaderComponent {
   readonly dimensionOptions = DIMENSION_OPTIONS;
   readonly sentinelOptions = SENTINEL;
+  readonly derivedSentinelOptions = DERIVED_FILTER_SENTINEL_OPTIONS;
   protected readonly appRoutes = AppRoutes;
 
   totalSignalCount = input(0);
@@ -50,6 +52,10 @@ export class SignalReviewHeaderComponent {
   activeListFilter = input<SymbolListFilter>('ALL');
   /** Grouped catalog options — Triage then My lists, from the store. */
   listGroups = input<RhSelectOptionGroup<SymbolListFilter>[]>([]);
+  /** Grouped derived-filter options — Zone window today (#1992). */
+  derivedGroups = input<RhSelectOptionGroup<DerivedListFilter>[]>([]);
+  /** The active derived pick — DERIVED_ANY = no narrowing. */
+  derivedFilter = input<DerivedListFilter>(DERIVED_ANY);
   timeframe = input<SignalTimeframe>(SignalTimeframe.ALL);
   direction = input<SignalDirection>(SignalDirection.ALL);
   showAllSymbols = input(false);
@@ -66,6 +72,8 @@ export class SignalReviewHeaderComponent {
   goToOrder = output<void>();
   dimensionChange = output<string>();
   listFilterChange = output<SymbolListFilter>();
+  /** Emits the picked derived filter — DERIVED_ANY clears narrowing. */
+  derivedChange = output<DerivedListFilter>();
   timeframeFilterChange = output<SignalTimeframe>();
   directionFilterChange = output<SignalDirection>();
   prev = output<void>();

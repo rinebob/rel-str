@@ -3,6 +3,7 @@ import { signal } from '@angular/core';
 
 import { SignalReviewComponent } from './signal-review.component';
 import { SignalReviewFacade } from '../../stores/signal-review.facade';
+import { DERIVED_ANY } from '../../common/constants';
 import type { SymbolGroup, SymbolRow } from '../../stores/group.store';
 
 function makeRow(symbol: string): SymbolRow {
@@ -43,6 +44,9 @@ describe('SignalReviewComponent navigation', () => {
       scrollToSymbol: jest.fn(),
       enterPage: jest.fn(),
       leavePage: jest.fn(),
+      derivedFilterOptionGroups: signal([]),
+      activeDerivedFilter: signal(DERIVED_ANY),
+      setActiveDerivedFilter: jest.fn(),
     };
     await TestBed.configureTestingModule({
       imports: [SignalReviewComponent],
