@@ -223,6 +223,7 @@ async function setupPage(
       { provide: SymbolListStore, useValue: {
         catalog: () => listCatalog,
         filterOptionGroups,
+        derivedFilterOptionGroups: () => [],
         symbolLists: signal<Record<string, string[]>>(navLists),
         activeListFilter: signal('ALL'),
         trackedSymbols: tracked,
