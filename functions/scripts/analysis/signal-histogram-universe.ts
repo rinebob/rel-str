@@ -12,6 +12,7 @@
  * `dedupeSignals` collapses V1+V2 hits on the same (symbol,date,dir).
  */
 import {
+  ETF_SECTOR_OVERRIDES,
   UNCLASSIFIED,
   SIGNAL_HISTOGRAM_ARTIFACT_VERSION,
   SIGNAL_HISTOGRAM_TYPES,
@@ -104,8 +105,12 @@ export async function joinSymbolAttrs(
     const snap = await db.collection('st-symbols').doc(symbol).get();
     const d = snap.exists ? snap.data() ?? {} : {};
     const str = (v: unknown) => (typeof v === 'string' && v ? v : UNCLASSIFIED);
+    // st-symbols writes sector 'ETF' for funds — remap sector-tracking
+    // funds to the sector they track; the rest land in UNCLASSIFIED
+    // (#2073 QA — 'ETF' is a universe, not a sector).
+    const sector = str(d.sector);
     attrs[symbol] = {
-      sector: str(d.sector),
+      sector: sector === 'ETF' ? (ETF_SECTOR_OVERRIDES[symbol] ?? UNCLASSIFIED) : sector,
       industry: str(d.industry),
       marketCapTier: str(d.marketCapTier),
       lists: [...lists],

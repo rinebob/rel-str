@@ -93,6 +93,27 @@ describe('resolveUniverse', () => {
 });
 
 describe('joinSymbolAttrs', () => {
+  it('remaps st-symbols sector "ETF" via ETF_SECTOR_OVERRIDES; unmapped funds → UNCLASSIFIED (#2073)', async () => {
+    const db = stubDb({
+      'st-symbol-lists': { uid1_PRIMARY: { data: { symbols: ['XLK', 'SPY', 'ZZZ'] } } },
+      'st-symbols': {
+        XLK: { data: { sector: 'ETF', industry: 'Exchange Traded Fund' } },
+        SPY: { data: { sector: 'ETF', industry: 'Exchange Traded Fund' } },
+        ZZZ: { data: { sector: 'Technology', industry: 'Software' } },
+      },
+    });
+    const u = await resolveUniverse(db);
+    const attrs = await joinSymbolAttrs(db, u.symbolLists);
+    // Sector-tracking fund → the sector it tracks; broad index fund →
+    // UNCLASSIFIED; non-fund untouched.
+    expect(attrs.XLK!.sector).toBe('TECHNOLOGY');
+    expect(attrs.SPY!.sector).toBe(UNCLASSIFIED);
+    expect(attrs.ZZZ!.sector).toBe('Technology');
+    // Industry is left as-is — 'Exchange Traded Fund' is the ETF marker
+    // the FE Universe dropdown keys on.
+    expect(attrs.XLK!.industry).toBe('Exchange Traded Fund');
+  });
+
   it('joins st-symbols attrs with UNCLASSIFIED per missing field and missing doc', async () => {
     const u = await resolveUniverse(DB);
     const attrs = await joinSymbolAttrs(DB, u.symbolLists);
