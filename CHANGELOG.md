@@ -1,5 +1,18 @@
 # Changelog
 
+## [2026-12-26]
+
+### Fixed
+- [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: histogram x-axis holds every trading day — category axis derives from the exchange calendar (filter-independent), zero-signal days render as gaps instead of collapsing the axis; empty-filter result keeps the zeroed axis mounted under a non-interactive "No signals match" overlay (QA #2073)
+- [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: zoom toolbar removed (EJ2 Zoom-toggle disarm quirk — BUG #2083 moot); selection-drag zoom + wheel zoom + pan + scrollbar retained
+- [Signal Analytics] 1900-1979-2058_FE-BUG-BACKTEST: filter UX — sector→industry cascade narrows industry options + prunes dead picks; member hues name-hash-stable (24-hue palette + collision bump) so a member keeps its color across picks; stack dim = richest picked dimension (ties → priority order); duplicate unclassified option deduped; single-sector pick swaps overlay to the sector SPDR (multi/cleared → SPY); overlay y-axis log-scaled via manual log10 transform (native Logarithmic ignores imperative min/max)
+
+### Added
+- [Signal Analytics] 1900-1979-2058_SHARED-IMPL-BACKTEST: ETF as Universe, not sector — ETF_INDUSTRY + virtual ETF_UNIVERSE_TAG (effectiveLists keys on industry 'Exchange Traded Fund'); ETF_SECTOR_OVERRIDES maps 20 sector-tracking funds to real sectors (XLK→TECHNOLOGY, XLF→FINANCIAL SERVICES, …); broad/index/commodity/crypto funds → unclassified (QA #2073 F9)
+- [Signal Analytics] 1900-1979-2058_BE-IMPL-BACKTEST: generator joinSymbolAttrs applies ETF_SECTOR_OVERRIDES at attr-join time; committed artifact patched in place (20 symbols remapped, 18 → unclassified, ETF sector gone) (QA #2073 F9)
+- [Signal Analytics] 1900-1979-2058_DOCS-BACKTEST: CODE-REVIEW (PASS) + UAT (Complete, QA #2073 — S1–S7 + refinement user-verified; findings F1–F9 resolved in-gate) + changelog
+
+
 ## [2026-12-25]
 
 ### Added
