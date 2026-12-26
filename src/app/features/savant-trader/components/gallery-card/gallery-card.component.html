@@ -7,6 +7,12 @@
     @if (card().profile.name) {
       <span class="name" [title]="card().profile.name">{{ card().profile.name }}</span>
     }
+    <!-- Comparison-set pick (#2074) — 'select' rides the same union the
+         toolbar buttons use. -->
+    <input type="checkbox" class="card-select" data-testid="card-select"
+           [checked]="selected()"
+           [attr.aria-label]="'Select ' + card().symbol + ' for comparison'"
+           (change)="action.emit({ type: 'select', card: card() })">
     <span class="side-badge" [class.buy]="card().side === 'buy'" [class.sell]="card().side === 'sell'">
       {{ card().side === 'buy' ? 'BUY' : 'SELL' }}
     </span>

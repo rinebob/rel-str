@@ -19,6 +19,22 @@
 
   <div class="header-spacer"></div>
 
+  <!-- Selection panel (#2074): Selected engages the narrowed view,
+       View all restores, Clear empties the set (mode snaps back via the
+       store). Selected/Clear disable on an empty set. -->
+  <div class="gh-select-pills" role="group" aria-label="Card selection">
+    <button type="button" data-testid="select-selected-btn"
+            [class.active]="selectionMode() === 'selected'"
+            [disabled]="selectionCount() === 0"
+            (click)="selectionModeChange.emit('selected')">Selected ({{ selectionCount() }})</button>
+    <button type="button" data-testid="select-view-all-btn"
+            [class.active]="selectionMode() === 'all'"
+            (click)="selectionModeChange.emit('all')">View all</button>
+    <button type="button" data-testid="select-clear-btn"
+            [disabled]="selectionCount() === 0"
+            (click)="selectionClear.emit()">Clear</button>
+  </div>
+
   <!-- Global chart interval — independent of the signal-timeframe filter. -->
   <div class="gh-chart-toggle" role="group" aria-label="Chart timeframe" title="Chart interval for all cards">
     <span class="gh-chart-label">Chart</span>

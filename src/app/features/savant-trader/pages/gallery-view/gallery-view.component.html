@@ -22,6 +22,10 @@
     (derivedChange)="facade.setActiveDerivedFilter($event)"
     (lookbackChange)="facade.setLookbackDays($event)"
     (dimensionChange)="facade.setGroupDimension($event)"
+    [selectionCount]="facade.selectedCount()"
+    [selectionMode]="facade.selectionMode()"
+    (selectionModeChange)="facade.setSelectionMode($event)"
+    (selectionClear)="facade.clearSelection()"
     (expandAllToggle)="facade.toggleAllGroups()"
     (refresh)="facade.refresh()">
   </app-gallery-header>
@@ -35,7 +39,13 @@
          pageInitializing flips off at the first card (grid stays mounted
          through reloads), so symbols/history still streaming would
          otherwise flash "No signals" mid-load (#762). -->
-    @if (facade.dataPending()) {
+    <!-- Selection empties lead the chain — a selection-empty view must
+         not read as a filter miss (#2074). -->
+    @if (facade.selectionEmpty()) {
+      <div class="gallery-empty">No cards selected — check cards to compare them.</div>
+    } @else if (facade.selectedAllHidden()) {
+      <div class="gallery-empty">Selected cards are hidden by the current filters or aren't in this run.</div>
+    } @else if (facade.dataPending()) {
       <div class="gallery-empty">Loading signals…</div>
     } @else if (facade.allFilteredOut()) {
       <div class="gallery-empty">No signals match the current filters.</div>
@@ -55,6 +65,7 @@
               [actionsDisabled]="!actions.isActionableRun()"
               [actionBusy]="actions.busyCardKeys().has(card.key)"
               [papered]="actions.mintedSignalIds().has(cardMintKey(card) ?? '')"
+              [selected]="facade.selectedKeys().has(card.key)"
               (action)="onCardAction($event)" />
           }
         </div>
@@ -68,6 +79,7 @@
             [actionsDisabled]="!actions.isActionableRun()"
             [busyKeys]="actions.busyCardKeys()"
             [mintedKeys]="actions.mintedSignalIds()"
+            [selectedKeys]="facade.selectedKeys()"
             (expandedChange)="facade.setGroupExpanded(group.key, $event)"
             (cardAction)="onCardAction($event)">
           </app-gallery-group>
@@ -93,6 +105,7 @@
                   [actionsDisabled]="!actions.isActionableRun()"
                   [actionBusy]="actions.busyCardKeys().has(card.key)"
                   [papered]="actions.mintedSignalIds().has(cardMintKey(card) ?? '')"
+                  [selected]="facade.selectedKeys().has(card.key)"
                   (action)="onCardAction($event)" />
               }
             </div>

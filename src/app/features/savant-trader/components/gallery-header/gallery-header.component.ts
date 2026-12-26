@@ -3,8 +3,8 @@
  *
  * Top bar of the gallery view page: title, viewed-run context, card count,
  * timeframe/direction filter pills, list filter, and the group-dimension
- * selector (#783 — same dimensions as signal-review).
- * Bulk-selection actions land here in #758.
+ * selector (#783 — same dimensions as signal-review), and the
+ * card-selection panel (#2074 — Selected (n) / View all / Clear).
  */
 import { Component, ChangeDetectionStrategy, input, output } from '@angular/core';
 
@@ -17,6 +17,7 @@ import {
   RhSelectOptionGroup,
 } from '../rh-select-menu/rh-select-menu.component';
 import { DERIVED_FILTER_SENTINEL_OPTIONS, SYMBOL_LIST_SENTINEL_OPTIONS } from '../../common/symbol-list-filter-options';
+import type { SelectionMode } from '../../stores/gallery-ui.store';
 
 /** Same grouping dimensions as signal-review (#783), plus a flat-grid
  *  "None" mode (#820). */
@@ -77,6 +78,11 @@ export class GalleryHeaderComponent {
   allGroupsExpanded = input(true);
   /** True while a run refresh is in flight — disables the refresh button. */
   refreshing = input(false);
+  /** Cards in the session comparison set (#2074) — the Selected pill's
+   *  count and the Selected/Clear disabled state. */
+  selectionCount = input(0);
+  /** Engaged selection view — 'all' (no narrowing) or 'selected'. */
+  selectionMode = input<SelectionMode>('all');
 
   readonly formatTimestampPT = formatTimestampPT;
   readonly SignalTimeframe = SignalTimeframe;
@@ -91,4 +97,8 @@ export class GalleryHeaderComponent {
   lookbackChange = output<number>();
   expandAllToggle = output<void>();
   refresh = output<void>();
+  /** Emits the picked selection view (#2074). */
+  selectionModeChange = output<SelectionMode>();
+  /** Emits on Clear — the store empties the set and snaps mode to 'all'. */
+  selectionClear = output<void>();
 }

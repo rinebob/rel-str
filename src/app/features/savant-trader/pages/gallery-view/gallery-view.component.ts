@@ -68,6 +68,9 @@ export class GalleryViewComponent implements OnInit {
 
       case 'requeue': void this.actions.requeueCard(action.card); break;
       case 'trade': void this.openTicketDialog(action.card); break;
+      // Selection is UI state, not a card action — the facade/UI store
+      // owns the comparison set (#2074), not the actions service.
+      case 'select': this.facade.toggleCardSelected(action.card.key); break;
     }
   }
 

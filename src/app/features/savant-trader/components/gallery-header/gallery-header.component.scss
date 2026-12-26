@@ -45,7 +45,10 @@
   }
 }
 
-.gh-chart-pills {
+// The chart toggle and the selection panel (#2074) share the pill recipe
+// — engaged mode carries .active; Selected/Clear disable on an empty set.
+.gh-chart-pills,
+.gh-select-pills {
   display: flex;
   border: 1px solid var(--mat-sys-outline-variant);
   border-radius: 4px;
@@ -60,10 +63,16 @@
     color: var(--mat-sys-on-surface-variant);
     background: transparent;
     cursor: pointer;
+    white-space: nowrap;
 
     &.active {
       color: var(--mat-sys-on-secondary-container);
       background: var(--mat-sys-secondary-container);
+    }
+
+    &:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
     }
   }
 }

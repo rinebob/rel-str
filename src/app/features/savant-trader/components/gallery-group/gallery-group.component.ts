@@ -44,6 +44,9 @@ export class GalleryGroupComponent {
   /** Session-minted signal dedupe keys — a card whose mint key is in the
    *  set renders Paper disabled (#1952). */
   readonly mintedKeys = input<ReadonlySet<string>>(new Set<string>());
+  /** Keys of cards in the session comparison set — drives each card's
+   *  checkbox state (#2074). */
+  readonly selectedKeys = input<ReadonlySet<string>>(new Set<string>());
   /** Card → the dedupe key its mint writes — exposed for the template's
    *  per-card papered binding. */
   protected readonly cardMintKey = cardMintKey;

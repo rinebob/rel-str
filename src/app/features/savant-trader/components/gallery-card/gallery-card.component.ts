@@ -48,9 +48,12 @@ const TICKET_STATUS_LABELS: Record<OrderTicketStatus, string> = {
   [OrderTicketStatus.PAPER]: 'Paper',
 };
 
-/** Single action channel — one output to forward through the group shell. */
+/** Single action channel — one output to forward through the group shell.
+ *  'select' routes to the facade/UI store (session comparison set), not
+ *  the card-actions service (#2074). */
 export type GalleryCardAction =
-  | { type: 'trade' | 'reject' | 'paper' | 'requeue'; card: GalleryCard };
+  | { type: 'trade' | 'reject' | 'paper' | 'requeue'; card: GalleryCard }
+  | { type: 'select'; card: GalleryCard };
 
 @Component({
   selector: 'app-gallery-card',
@@ -70,6 +73,9 @@ export class GalleryCardComponent {
    *  alone disables (Trade/Reject stay live; #1952). Session-scoped:
    *  a reload clears it and a re-click adopts via the callable's dedupe. */
   papered = input(false, { transform: booleanAttribute });
+  /** Checked = the card is in the session comparison set (#2074) — the
+   *  header checkbox emits 'select' through the same action channel. */
+  selected = input(false, { transform: booleanAttribute });
 
   action = output<GalleryCardAction>();
 

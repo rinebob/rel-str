@@ -116,6 +116,15 @@
   flex: 1;
 }
 
+// Comparison checkbox (#2074) — sits in the header row ahead of the side
+// badge; the row is baseline-aligned so the box centers itself.
+.card-select {
+  align-self: center;
+  margin: 0;
+  accent-color: var(--mat-sys-primary);
+  cursor: pointer;
+}
+
 .side-badge {
   font-size: 10px;
   font-weight: 700;
