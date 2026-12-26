@@ -164,6 +164,58 @@ describe('GalleryHeaderComponent', () => {
     expect(picked).toEqual(['zw:w-short', DERIVED_ANY]);
   });
 
+  // #2094 — the selection panel: count on the Selected pill, engaged
+  // mode carries .active, Selected/Clear disable on an empty set.
+  const selBtn = (testid: string): HTMLButtonElement =>
+    fixture.nativeElement.querySelector(`[data-testid="${testid}"]`);
+
+  it('renders the selection panel with the count on the Selected pill (#2094)', () => {
+    fixture.componentRef.setInput('selectionCount', 3);
+    fixture.detectChanges();
+    expect(selBtn('select-selected-btn').textContent).toContain('Selected (3)');
+    expect(selBtn('select-view-all-btn').textContent).toContain('View all');
+    expect(selBtn('select-clear-btn').textContent).toContain('Clear');
+  });
+
+  it('disables Selected and Clear at count 0; View all stays enabled (#2094)', () => {
+    expect(selBtn('select-selected-btn').disabled).toBe(true);
+    expect(selBtn('select-clear-btn').disabled).toBe(true);
+    expect(selBtn('select-view-all-btn').disabled).toBe(false);
+
+    fixture.componentRef.setInput('selectionCount', 2);
+    fixture.detectChanges();
+    expect(selBtn('select-selected-btn').disabled).toBe(false);
+    expect(selBtn('select-clear-btn').disabled).toBe(false);
+  });
+
+  it('marks the engaged mode active — all by default, selected when engaged (#2094)', () => {
+    expect(selBtn('select-view-all-btn').classList.contains('active')).toBe(true);
+    expect(selBtn('select-selected-btn').classList.contains('active')).toBe(false);
+
+    fixture.componentRef.setInput('selectionMode', 'selected');
+    fixture.componentRef.setInput('selectionCount', 1);
+    fixture.detectChanges();
+    expect(selBtn('select-selected-btn').classList.contains('active')).toBe(true);
+    expect(selBtn('select-view-all-btn').classList.contains('active')).toBe(false);
+  });
+
+  it('emits selectionModeChange on Selected/View all and selectionClear on Clear (#2094)', () => {
+    const modes: string[] = [];
+    let clears = 0;
+    fixture.componentInstance.selectionModeChange.subscribe((v) => modes.push(v));
+    fixture.componentInstance.selectionClear.subscribe(() => clears++);
+
+    fixture.componentRef.setInput('selectionCount', 2);
+    fixture.detectChanges();
+
+    selBtn('select-selected-btn').click();
+    selBtn('select-view-all-btn').click();
+    selBtn('select-clear-btn').click();
+
+    expect(modes).toEqual(['selected', 'all']);
+    expect(clears).toBe(1);
+  });
+
   it('emits refresh and disables the button while refreshing', () => {
     let count = 0;
     fixture.componentInstance.refresh.subscribe(() => count++);

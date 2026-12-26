@@ -89,6 +89,14 @@ describe('GalleryViewComponent', () => {
     derivedFilterOptionGroups: ReturnType<typeof signal<never[]>>;
     activeDerivedFilter: ReturnType<typeof signal<string>>;
     setActiveDerivedFilter: jest.Mock;
+    selectionMode: ReturnType<typeof signal<'all' | 'selected'>>;
+    selectedKeys: ReturnType<typeof signal<ReadonlySet<string>>>;
+    selectedCount: ReturnType<typeof signal<number>>;
+    selectionEmpty: ReturnType<typeof signal<boolean>>;
+    selectedAllHidden: ReturnType<typeof signal<boolean>>;
+    toggleCardSelected: jest.Mock;
+    setSelectionMode: jest.Mock;
+    clearSelection: jest.Mock;
   };
   let actionsMock: {
     isActionableRun: ReturnType<typeof signal<boolean>>;
@@ -152,6 +160,14 @@ describe('GalleryViewComponent', () => {
       derivedFilterOptionGroups: signal<never[]>([]),
       activeDerivedFilter: signal(DERIVED_ANY),
       setActiveDerivedFilter: jest.fn(),
+      selectionMode: signal<'all' | 'selected'>('all'),
+      selectedKeys: signal<ReadonlySet<string>>(new Set()),
+      selectedCount: signal(0),
+      selectionEmpty: signal(false),
+      selectedAllHidden: signal(false),
+      toggleCardSelected: jest.fn(),
+      setSelectionMode: jest.fn(),
+      clearSelection: jest.fn(),
     };
     actionsMock = {
       isActionableRun: signal(true),
@@ -534,5 +550,99 @@ describe('GalleryViewComponent', () => {
     const cardElsInGroup = groupEl.querySelectorAll('app-gallery-card');
     expect((cardElsInGroup[0].querySelector('.action-paper') as HTMLButtonElement).disabled).toBe(false);
     expect((cardElsInGroup[1].querySelector('.action-paper') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // #2094 — selection wiring: the header panel + card checkboxes talk to
+  // the facade's selection methods/derived values, never the actions
+  // service.
+  it('wires header selection inputs and events to the facade (#2094)', () => {
+    facadeMock.selectionMode.set('selected');
+    facadeMock.selectedCount.set(2);
+    fixture.detectChanges();
+
+    const header = fixture.debugElement.query(
+      (el) => el.name === 'app-gallery-header',
+    ).componentInstance as {
+      selectionCount: () => number;
+      selectionMode: () => string;
+      selectionModeChange: { emit: (v: 'all' | 'selected') => void };
+      selectionClear: { emit: () => void };
+    };
+    expect(header.selectionCount()).toBe(2);
+    expect(header.selectionMode()).toBe('selected');
+
+    header.selectionModeChange.emit('all');
+    header.selectionClear.emit();
+    expect(facadeMock.setSelectionMode).toHaveBeenCalledWith('all');
+    expect(facadeMock.clearSelection).toHaveBeenCalled();
+  });
+
+  it('routes the card select action to facade.toggleCardSelected and binds [selected] on the flat grid (#2094)', () => {
+    const c = card('AAPL', 'buy');
+    facadeMock.cards.set([c]);
+    facadeMock.visibleCards.set([c]);
+    facadeMock.ungrouped.set(true);
+    facadeMock.flatCards.set([c]);
+    facadeMock.groups.set([]);
+    facadeMock.selectedKeys.set(new Set(['AAPL']));
+    fixture.detectChanges();
+
+    const cb = (fixture.nativeElement as HTMLElement).querySelector<HTMLInputElement>('[data-testid="card-select"]')!;
+    expect(cb.checked).toBe(true);
+    cb.click();
+    expect(facadeMock.toggleCardSelected).toHaveBeenCalledWith('AAPL');
+  });
+
+  it('passes selectedKeys through the group expando to each card (#2094)', () => {
+    const cards = [card('AAPL', 'buy'), card('MSFT', 'buy')];
+    facadeMock.cards.set(cards);
+    facadeMock.visibleCards.set(cards);
+    facadeMock.ungrouped.set(false);
+    facadeMock.groups.set([{ key: 'sector:Tech', label: 'Tech', cards }]);
+    facadeMock.expandedGroups.set({ 'sector:Tech': true });
+    facadeMock.selectedKeys.set(new Set(['MSFT']));
+    fixture.detectChanges();
+
+    const groupEl = (fixture.nativeElement as HTMLElement).querySelector('app-gallery-group')!;
+    const cardElsInGroup = groupEl.querySelectorAll('app-gallery-card');
+    expect(cardElsInGroup[0].querySelector<HTMLInputElement>('[data-testid="card-select"]')!.checked).toBe(false);
+    expect(cardElsInGroup[1].querySelector<HTMLInputElement>('[data-testid="card-select"]')!.checked).toBe(true);
+  });
+
+  it('the checkbox works on actioned cards too — same input, same emit (#2094)', () => {
+    const c = { ...card('AAPL', 'buy'), status: 'settled' as const };
+    facadeMock.cards.set([c]);
+    facadeMock.visibleCards.set([c]);
+    facadeMock.groups.set([]);
+    facadeMock.actionedCards.set([c]);
+    facadeMock.actionedGroups.set([{ status: 'settled', label: 'Settled', cards: [c] }]);
+    facadeMock.selectedKeys.set(new Set(['AAPL']));
+    fixture.detectChanges();
+
+    const section = (fixture.nativeElement as HTMLElement).querySelector('[data-testid="gallery-actioned"]')!;
+    const cb = section.querySelector<HTMLInputElement>('[data-testid="card-select"]')!;
+    expect(cb.checked).toBe(true);
+
+    cb.click();
+    expect(facadeMock.toggleCardSelected).toHaveBeenCalledWith('AAPL');
+  });
+
+  it('shows the selection-empty message instead of the generic empty states (#2094)', () => {
+    facadeMock.selectionEmpty.set(true);
+    facadeMock.dataPending.set(false);
+    fixture.detectChanges();
+
+    expect(text()).toContain('No cards selected — check cards to compare them');
+    expect(text()).not.toContain('No signals for this run');
+    expect(text()).not.toContain('No signals match the current filters');
+  });
+
+  it('shows the hidden-by-filters message when all selected cards are filtered out (#2094)', () => {
+    facadeMock.selectedAllHidden.set(true);
+    facadeMock.allFilteredOut.set(true); // precedence pin — the selection message wins
+    fixture.detectChanges();
+
+    expect(text()).toContain('Selected cards are hidden by the current filters or aren\'t in this run');
+    expect(text()).not.toContain('No signals match the current filters');
   });
 });

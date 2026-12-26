@@ -371,6 +371,32 @@ describe('GalleryCardComponent', () => {
     ).toBeTruthy();
   });
 
+  it('renders the select checkbox left of the side badge (#2094)', () => {
+    const el = fixture.nativeElement as HTMLElement;
+    const cb = el.querySelector<HTMLInputElement>('[data-testid="card-select"]');
+    const badge = el.querySelector('.side-badge');
+    expect(cb).toBeTruthy();
+    expect(cb!.type).toBe('checkbox');
+    expect(badge).toBeTruthy();
+    expect(cb!.compareDocumentPosition(badge!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('binds checked to the selected input and emits one select action on change (#2094)', () => {
+    const emitted: { type: string; card: GalleryCard }[] = [];
+    fixture.componentInstance.action.subscribe((a) => emitted.push(a));
+    const el = fixture.nativeElement as HTMLElement;
+    const cb = el.querySelector<HTMLInputElement>('[data-testid="card-select"]')!;
+    expect(cb.checked).toBe(false);
+
+    fixture.componentRef.setInput('selected', true);
+    fixture.detectChanges();
+    expect(cb.checked).toBe(true);
+
+    cb.click();
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toEqual({ type: 'select', card: fixture.componentInstance.card() });
+  });
+
   it('disables the decision buttons when the run is not actionable', () => {
     fixture.componentRef.setInput('actionsDisabled', true);
     fixture.detectChanges();

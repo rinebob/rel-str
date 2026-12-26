@@ -119,6 +119,17 @@ describe('GalleryGroupComponent', () => {
     expect((cardEls[0].querySelector('.action-trade') as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('drives each card\'s checkbox from selectedKeys membership (#2094)', () => {
+    fixture.componentRef.setInput('selectedKeys', new Set(['AAPL']));
+    fixture.detectChanges();
+
+    const cardEls = (fixture.nativeElement as HTMLElement).querySelectorAll('app-gallery-card');
+    const aaplCb = cardEls[0].querySelector<HTMLInputElement>('[data-testid="card-select"]')!;
+    const msftCb = cardEls[1].querySelector<HTMLInputElement>('[data-testid="card-select"]')!;
+    expect(aaplCb.checked).toBe(true);
+    expect(msftCb.checked).toBe(false);
+  });
+
   it('renders the card grid inside the panel', () => {
     const cardEls = (fixture.nativeElement as HTMLElement).querySelectorAll('app-gallery-card');
     expect(cardEls).toHaveLength(2);
