@@ -116,7 +116,11 @@ export const GalleryUiStore = signalStore(
       patchState(state, { lookbackDays: days });
     },
     /** Flip a card's compare membership — unchecking deletes the key so
-     *  the record stays sparse (#2093). */
+     *  the record stays sparse (#2093). Emptying the set while in
+     *  'selected' mode snaps back to view-all — the same invariant
+     *  `clearSelection` enforces; otherwise the header would show a
+     *  disabled-but-active "Selected (0)" over an empty grid (#2094
+     *  review). */
     toggleCardSelected(key: string): void {
       const selectedCards = { ...state.selectedCards() };
       if (selectedCards[key]) {
@@ -124,7 +128,12 @@ export const GalleryUiStore = signalStore(
       } else {
         selectedCards[key] = true;
       }
-      patchState(state, { selectedCards });
+      const selectionMode: SelectionMode =
+        state.selectionMode() === 'selected' &&
+        !Object.values(selectedCards).some(Boolean)
+          ? 'all'
+          : state.selectionMode();
+      patchState(state, { selectedCards, selectionMode });
     },
     setSelectionMode(selectionMode: SelectionMode): void {
       patchState(state, { selectionMode });

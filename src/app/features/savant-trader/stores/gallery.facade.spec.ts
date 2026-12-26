@@ -1002,8 +1002,10 @@ describe('GalleryFacade', () => {
       expect(facade.actionedCards().map((c) => `${c.key}:${c.status}`)).toEqual(['AAPL:settled']);
       expect(facade.flatCards()).toEqual([]); // TSLA unchecked → hidden
 
-      facade.toggleCardSelected('AAPL'); // uncheck the only selected card
-      expect(facade.actionedCards()).toEqual([]);
+      facade.toggleCardSelected('AAPL'); // uncheck the only selected card —
+      // the set empties → mode snaps to 'all' (#2094 review), so the
+      // actioned card repopulates instead of stranding an empty view.
+      expect(facade.actionedCards().map((c) => c.key)).toEqual(['AAPL']);
     });
 
     it('subtract-only — a selected card filtered out by the list pick stays hidden', () => {

@@ -160,6 +160,21 @@ describe('GalleryUiStore', () => {
     expect(store.selectionMode()).toBe('all');
   });
 
+  it('unchecking the last card while in selected mode snaps back to all — same invariant as clearSelection (#2094 review)', () => {
+    store.toggleCardSelected('AAPL');
+    store.toggleCardSelected('TSLA');
+    store.setSelectionMode('selected');
+    // Unchecking a non-last card keeps the narrowed view.
+    store.toggleCardSelected('TSLA');
+    expect(store.selectedCards()).toEqual({ AAPL: true });
+    expect(store.selectionMode()).toBe('selected');
+    // Emptying the set snaps to all — no disabled "Selected (0)" pill
+    // over a grid with nothing left to check.
+    store.toggleCardSelected('AAPL');
+    expect(store.selectedCards()).toEqual({});
+    expect(store.selectionMode()).toBe('all');
+  });
+
   it('clearSelection empties the record AND snaps mode back to all — no stranded empty view', () => {
     store.toggleCardSelected('AAPL');
     store.setSelectionMode('selected');
