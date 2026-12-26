@@ -59,6 +59,8 @@
   top: calc(100% + 4px);
   left: 0;
   z-index: 100;
-  max-height: 320px;
+  // Grow with content up to 80% of viewport — scroll only engages past
+  // the bound (was a fixed 320px cap; #2087).
+  max-height: 80vh;
   overflow-y: auto;
 }
