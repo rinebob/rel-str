@@ -9,7 +9,7 @@
  * unconstrained. Framework-free so it is jestable without Angular and
  * shared by the FE store (and any future BE consumer).
  */
-import { UNCLASSIFIED } from './signal-histogram-artifact';
+import { ETF_INDUSTRY, UNCLASSIFIED } from './signal-histogram-artifact';
 import type {
   SignalHistogramDirection,
   SignalHistogramRow,
@@ -62,6 +62,19 @@ const MISSING_ATTRS: SignalHistogramSymbolAttrs = {
   lists: [],
 };
 
+/** ETF isn't a sector — it's a universe (#2073 QA). A symbol whose
+ *  industry attr is 'Exchange Traded Fund' carries a virtual 'ETF' list
+ *  tag so the Universe dropdown selects it without polluting the sector
+ *  and industry dimensions. Keyed on industry (not sector) so it still
+ *  fires after ETF_SECTOR_OVERRIDES remaps funds to real sectors. */
+export const ETF_UNIVERSE_TAG = 'ETF';
+
+function effectiveLists(attrs: SignalHistogramSymbolAttrs): readonly string[] {
+  return attrs.industry === ETF_INDUSTRY
+    ? [...attrs.lists, ETF_UNIVERSE_TAG]
+    : attrs.lists;
+}
+
 function withinOrAbsent(set: ReadonlySet<string> | undefined, value: string): boolean {
   return set === undefined || set.size === 0 || set.has(value);
 }
@@ -86,7 +99,7 @@ function passes(attrs: SignalHistogramSymbolAttrs, filter: SignalHistogramFilter
     withinOrAbsent(filter.sectors, attrs.sector) &&
     withinOrAbsent(filter.industries, attrs.industry) &&
     withinOrAbsent(filter.marketCapTiers, attrs.marketCapTier) &&
-    (lists === undefined || lists.size === 0 || attrs.lists.some((l) => lists.has(l)))
+    (lists === undefined || lists.size === 0 || effectiveLists(attrs).some((l) => lists.has(l)))
   );
 }
 
@@ -142,7 +155,7 @@ function membersOf(
       return [attrs.marketCapTier];
     case 'lists': {
       const sel = filter.lists;
-      return attrs.lists.filter(
+      return effectiveLists(attrs).filter(
         (l) => sel === undefined || sel.size === 0 || sel.has(l),
       );
     }

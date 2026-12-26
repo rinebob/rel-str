@@ -24,6 +24,39 @@ export const SIGNAL_HISTOGRAM_ARTIFACT_VERSION = 2;
 /** Sentinel for absent attribute values — also a selectable filter bucket. */
 export const UNCLASSIFIED = 'unclassified';
 
+/** st-symbols marks exchange-traded funds with industry 'Exchange Traded
+ *  Fund' — the FE uses it to offer the ETF universe tag and to keep the
+ *  pseudo-industry out of the industry dropdown (#2073 QA F9). */
+export const ETF_INDUSTRY = 'Exchange Traded Fund';
+
+/** st-symbols writes sector 'ETF' for funds — worthless as a filter
+ *  bucket (#2073 QA). Sector-tracking funds remap to the sector they
+ *  track so Sector=TECHNOLOGY genuinely includes XLK signals; broad /
+ *  leveraged-index / commodity / crypto / multi-asset / country funds
+ *  have no sector → UNCLASSIFIED (still reachable via Universe=ETF). */
+export const ETF_SECTOR_OVERRIDES: Readonly<Record<string, string>> = {
+  XLB: 'BASIC MATERIALS',
+  XLC: 'COMMUNICATION SERVICES',
+  XLE: 'ENERGY',
+  XLF: 'FINANCIAL SERVICES',
+  XLI: 'INDUSTRIALS',
+  XLK: 'TECHNOLOGY',
+  XLP: 'CONSUMER DEFENSIVE',
+  XLU: 'UTILITIES',
+  XLV: 'HEALTHCARE',
+  XLY: 'CONSUMER CYCLICAL',
+  XBI: 'HEALTHCARE',
+  XPH: 'HEALTHCARE',
+  XME: 'BASIC MATERIALS',
+  XSD: 'TECHNOLOGY',
+  SOXX: 'TECHNOLOGY',
+  SOXL: 'TECHNOLOGY',
+  AIQ: 'TECHNOLOGY',
+  CIBR: 'TECHNOLOGY',
+  IYE: 'ENERGY',
+  URA: 'ENERGY',
+};
+
 /** Canonical signal-type id — interval + family + version, direction-free
  *  (`dir` is the row's direction carrier). */
 export type SignalHistogramTypeId = string;

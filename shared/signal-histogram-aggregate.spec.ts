@@ -9,7 +9,7 @@
  * missing fields bucket as UNCLASSIFIED and are never dropped. Output is
  * deterministic (stable date sort, sorted symbol lists).
  */
-import { UNCLASSIFIED } from './signal-histogram-artifact';
+import { ETF_INDUSTRY, UNCLASSIFIED } from './signal-histogram-artifact';
 import type {
   SignalHistogramRow,
   SignalHistogramSymbolAttrs,
@@ -17,14 +17,18 @@ import type {
 import {
   aggregateSignalRows,
   aggregateSignalRowsByMember,
+  ETF_UNIVERSE_TAG,
 } from './signal-histogram-aggregate';
 
 const ATTRS: Record<string, SignalHistogramSymbolAttrs> = {
   AAA: { sector: 'Technology', industry: 'Semiconductors', marketCapTier: 'large', lists: ['PRIMARY'] },
   BBB: { sector: 'Technology', industry: 'Software', marketCapTier: 'mid', lists: ['PRIMARY', 'SECONDARY'] },
   CCC: { sector: 'Financials', industry: 'Banks', marketCapTier: 'large', lists: ['OPTIONS_ENABLED'] },
-  // EEE: an ETF-ish symbol — sector populated, marketCapTier absent → UNCLASSIFIED
-  EEE: { sector: 'ETF', industry: 'Index', marketCapTier: UNCLASSIFIED, lists: [] },
+  // EEE: an ETF-ish symbol — st-symbols' pseudo-industry marks it as a
+  // fund (drives the virtual ETF universe tag, #2073); capTier absent.
+  // Sector stays 'ETF' — pre-override artifacts carry it and the tag
+  // must fire on industry regardless of the sector value.
+  EEE: { sector: 'ETF', industry: ETF_INDUSTRY, marketCapTier: UNCLASSIFIED, lists: [] },
   // DDD deliberately absent — attr-table miss exercises the UNCLASSIFIED fallback
 };
 
@@ -70,7 +74,7 @@ describe('aggregateSignalRows', () => {
   });
 
   it('constrains by industry and marketCapTier', () => {
-    const byIndustry = aggregateSignalRows(SIGNALS, ATTRS, { industries: new Set(['Banks', 'Index']) });
+    const byIndustry = aggregateSignalRows(SIGNALS, ATTRS, { industries: new Set(['Banks', ETF_INDUSTRY]) });
     expect(byIndustry.map((b) => [b.date, b.longs, b.shorts])).toEqual([
       ['2026-08-17', 0, 1],
       ['2026-08-18', 1, 0],
@@ -107,6 +111,14 @@ describe('aggregateSignalRows', () => {
     expect(buckets.map((b) => [b.date, b.longs, b.shorts])).toEqual([
       ['2026-08-17', 1, 0],
       ['2026-08-18', 0, 1],
+    ]);
+  });
+
+  it('ETF-sector symbols carry a virtual ETF universe tag — lists:{ETF} selects them (#2073)', () => {
+    // EEE: sector 'ETF', lists [] — reachable through the tag.
+    const buckets = aggregateSignalRows(SIGNALS, ATTRS, { lists: new Set([ETF_UNIVERSE_TAG]) });
+    expect(buckets).toEqual([
+      { date: '2026-08-18', longs: 1, shorts: 0, longSymbols: ['EEE'], shortSymbols: [] },
     ]);
   });
 
@@ -229,6 +241,13 @@ describe('aggregateSignalRowsByMember', () => {
       ['2026-08-18', 'PRIMARY', 1, 1],
       ['2026-08-19', 'PRIMARY', 1, 0],
     ]);
+  });
+
+  it('stacks an ETF-sector symbol under the virtual ETF member (#2073)', () => {
+    const out = aggregateSignalRowsByMember(SIGNALS, ATTRS, {
+      lists: new Set([ETF_UNIVERSE_TAG]),
+    }, 'lists');
+    expect(slim(out)).toEqual([['2026-08-18', ETF_UNIVERSE_TAG, 1, 0]]);
   });
 
   it('counts a multi-list symbol in every selected member', () => {
