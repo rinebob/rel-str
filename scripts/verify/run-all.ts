@@ -441,6 +441,12 @@ const scripts: VerifyScript[] = [
     needsAccount: false,
   },
   {
+    // Dry leg only — `--live` (real prod st-symbols race leg) runs manually; see the .md.
+    name: 'promoteToTracked pending-write clobber fix (dry handler seam)',
+    file: 'watchlist-promote-clobber-1787.ts',
+    needsAccount: false,
+  },
+  {
     // Dry leg only — `--live` (real Firestore) runs manually; see the .md.
     name: 'symbol-added NEW-landing gate (dry handler seam)',
     file: 'watchlist-new-landing-gate-1779.ts',
