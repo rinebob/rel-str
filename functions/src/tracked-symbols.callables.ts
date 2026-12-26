@@ -119,9 +119,15 @@ export async function handlePromoteToTracked(
   // the symbol-added consumer merges enabled:true + promotion.status:
   // 'enrolled' over it on publish. rejectReason is deleted so a
   // rejected→retry doc doesn't carry a stale reason into its new pending.
+  // `enabled` is written only on CREATE (#1787): for an existing doc the
+  // merge omits it, so a consumer enable landing between the dedupe read
+  // and this write survives instead of regressing to enabled:false (a
+  // clobber the 15-min lease can't repair). A pending marker over an
+  // enabled doc is harmless — the enrolled stamp applies on the next
+  // publish and the marker still dedupes.
   await deps.writeSymbol(symbol, {
     symbol,
-    enabled: false,
+    ...(existing == null ? { enabled: false } : {}),
     createdAt: existing?.createdAt ?? requestedAt,
     source: StSymbolSource.MANUAL_ADD,
     promotion: {

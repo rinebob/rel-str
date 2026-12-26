@@ -201,6 +201,31 @@ describe('handlePromoteToTracked — pending write', () => {
     assert.equal(deps.writes[0].patch.createdAt, '2020-05-01T00:00:00Z');
   });
 
+  it('omits `enabled` from the pending patch for an existing doc — a mid-flight consumer enable survives the merge (#1787)', async () => {
+    // The race this guards: readSymbol returns the pre-enable snapshot, the
+    // partner-symbol-added consumer then merges enabled:true, and our
+    // pending write lands after it. A hard-coded enabled:false clobbers the
+    // enablement — silently excluding the symbol from every enabled scan.
+    const deps = depsFor({
+      RJCT: {
+        symbol: 'RJCT', enabled: false, createdAt: '2026-01-01T00:00:00Z',
+        source: StSymbolSource.MANUAL_ADD,
+        promotion: {
+          requestedAt: '2026-11-27T00:00:00Z', status: 'rejected', rejectReason: 'delisted',
+        },
+      },
+    });
+    const res = await handlePromoteToTracked(req({ symbol: 'RJCT' }), deps);
+    assert.equal(res.status, 'accepted');
+    const patch = deps.writes[0].patch;
+    assert.ok(
+      !('enabled' in patch),
+      'pending patch must not carry `enabled` for an existing doc — merge preserves whatever landed mid-flight',
+    );
+    // An absent doc still gets the explicit not-enabled create (covered by
+    // the ZZZT spec above — patch.enabled === false).
+  });
+
   it('writes the pending doc before the SA call (durable audit seam)', async () => {
     const order: string[] = [];
     const deps: PromoteToTrackedDeps = {
