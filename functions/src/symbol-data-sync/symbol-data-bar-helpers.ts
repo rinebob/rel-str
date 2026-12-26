@@ -44,6 +44,156 @@ export function wickFlagEntries(d: string, o: number, h: number, l: number, c: n
  *  `*_bars_repaired` warn-logs don't each re-sniff the string format. */
 export const isFlagEntry = (e: string): boolean => e.includes('-flag@');
 
+/** Structural-repair + flag-entry math shared by normalizeBar and the raw
+ *  mode of normalizeBarsWithReport (#2071) — returns the body-anchored h/l
+ *  (the structurally possible bar) alongside the entries in sink order
+ *  ('d:h', 'd:l', then any '-flag@' entries). Callers pass field values
+ *  pre-gated the same way — invalid o/h/l already substituted by the
+ *  close — so the bar's basis is consistent in both modes. */
+function barRepairEntries(
+  d: string,
+  o: number,
+  h: number,
+  l: number,
+  c: number,
+): { h: number; l: number; entries: string[] } {
+  const bodyMax = Math.max(o, c);
+  const bodyMin = Math.min(o, c);
+  const rh = Math.max(h, bodyMax);
+  const rl = Math.min(l, bodyMin);
+  const entries: string[] = [];
+  if (h < bodyMax) entries.push(`${d}:h`);
+  if (l > bodyMin) entries.push(`${d}:l`);
+  entries.push(...wickFlagEntries(d, o, rh, rl, c));
+  return { h: rh, l: rl, entries };
+}
+
+/** Structural-vs-flag split of repair/flag entries — single source for every
+ *  *_bars_repaired payload builder (#2057, #2071). */
+export function repairEntryCounts(entries: string[]): { structural: number; flagged: number } {
+  const flagged = entries.filter(isFlagEntry).length;
+  return { structural: entries.length - flagged, flagged };
+}
+
+/** Date a raw partner bar belongs to — `d` string when present (even when
+ *  empty — an empty `d` must not fall through to `t`), epoch-millis `t` as
+ *  fallback. '' when neither is usable. Mirrors the symbol-fetch semantics;
+ *  normalizeBar's inline variant additionally requires a truthy `t`. */
+function rawBarDateIso(raw: any): string {
+  if (typeof raw?.d === 'string') return raw.d.slice(0, 10);
+  if (Number.isFinite(Number(raw?.t))) return new Date(Number(raw.t)).toISOString().slice(0, 10);
+  return '';
+}
+
+/** Warn sink for normalizeBarsWithReport — structurally compatible with
+ *  both firebase-functions logger versions. */
+export interface BarsReportLog {
+  warn: (msg: string, payload: Record<string, unknown>) => void;
+}
+
+export interface NormalizeBarsReportOpts {
+  symbol: string;
+  interval: string;
+  log: BarsReportLog;
+  /** Warn event names — caller-owned so each ingest surface keeps its own
+   *  log identity (`*_bars_dropped` / `*_bars_repaired`). */
+  droppedEvent: string;
+  repairedEvent: string;
+  /** Extra fields merged into BOTH warn payloads (e.g. the {from, to}
+   *  window symbol-fetch reports). */
+  extra?: Record<string, unknown>;
+  /** Extra fields merged into the *_bars_repaired payload only — run
+   *  attribution (runId / sequenceRunId / sequence / triggeredBy, #2057). */
+  repairedExtra?: Record<string, unknown>;
+  /** Emit `total: rawBars.length` on the dropped payload — sds-worker and
+   *  backfill include it; symbol-fetch's dropped payload does not. */
+  includeTotalInDropped?: boolean;
+}
+
+/**
+ * Shared normalize/classify/report contract for every ingest surface (#2071).
+ *
+ * Default mode converts raw SA bars to OhlcBar[] via normalizeBar (dropped
+ * bars = nulls). `raw: true` is the rs-symbol-cache variant — no OhlcBar is
+ * materialized; bars pass through after a usable filter (a real `ac`/`c`
+ * close OR an intraday `ip` rescue), and repair/flag entries are computed on
+ * the same c-preferred basis normalizeBar uses.
+ *
+ * Both modes warn-log `<droppedEvent>` when bars are dropped and
+ * `<repairedEvent>` when repairs/flags exist — one implementation of the
+ * classify → warn contract, per-surface event identity preserved.
+ */
+export function normalizeBarsWithReport(
+  rawBars: readonly unknown[],
+  opts: NormalizeBarsReportOpts & { raw?: false },
+): OhlcBar[];
+export function normalizeBarsWithReport<T>(
+  rawBars: readonly T[],
+  opts: NormalizeBarsReportOpts & { raw: true },
+): T[];
+export function normalizeBarsWithReport(
+  rawBars: readonly unknown[],
+  opts: NormalizeBarsReportOpts & { raw?: boolean },
+): unknown[] {
+  const { symbol, interval, log, droppedEvent, repairedEvent } = opts;
+  const extra = opts.extra ?? {};
+  const repairedExtra = opts.repairedExtra ?? {};
+
+  let kept: unknown[];
+  const entries: string[] = [];
+  if (opts.raw) {
+    // Usable = a real close on either basis OR an intraday price rescue —
+    // isValidPrice(effectiveClose(b)) iff ac or c is valid (#1965, #1955).
+    kept = rawBars.filter(
+      (b: any) => isValidPrice(b?.ac) || isValidPrice(b?.c) || isValidPrice(b?.ip),
+    );
+    for (const b of kept as any[]) {
+      // Field gating mirrors normalizeBar exactly — raw `c` preferred over
+      // `ac` so the flag basis can't diverge from o/h/l's (#1955); invalid
+      // o/h/l substitute the close. Repair/flag math is shared in
+      // barRepairEntries — here as entries, not edits (raw bars stay
+      // verbatim; #1938 m7, #2071).
+      const cN = Number(b?.c);
+      const eff = isValidPrice(cN) ? cN : Number(b?.ac);
+      if (!isValidPrice(eff)) continue; // ip-rescued bar — no close basis
+      const g = (v: any) => {
+        const n = Number(v);
+        return isValidPrice(n) ? n : eff;
+      };
+      const d = rawBarDateIso(b);
+      if (!d) continue;
+      entries.push(...barRepairEntries(d, g(b.o), g(b.h), g(b.l), eff).entries);
+    }
+  } else {
+    const normalized = rawBars.map((b) => normalizeBar(b, entries));
+    kept = normalized.filter((b): b is OhlcBar => b !== null);
+  }
+
+  // Caller extras spread FIRST so they can't shadow the computed payload
+  // keys — extras carry context (window, attribution), never verdicts.
+  const dropped = rawBars.length - kept.length;
+  if (dropped > 0) {
+    log.warn(droppedEvent, {
+      ...extra,
+      symbol,
+      interval,
+      dropped,
+      ...(opts.includeTotalInDropped ? { total: rawBars.length } : {}),
+    });
+  }
+  if (entries.length > 0) {
+    log.warn(repairedEvent, {
+      ...extra,
+      ...repairedExtra,
+      symbol,
+      interval,
+      ...repairEntryCounts(entries),
+      entries: entries.slice(0, 10),
+    });
+  }
+  return kept;
+}
+
 /**
  * Convert a raw SA partner bar to our compact OhlcBar.
  * SA returns: { t: epochMs, o, h, l, c, v, d?: string, barStatus?: string }
@@ -92,11 +242,10 @@ export function normalizeBar(raw: any, repairs?: string[]): OhlcBar | null {
   // Implausible-but-possible wicks are flagged for the caller's log but
   // left intact — see IMPLAUSIBLE_WICK_RATIO (#1938). Entries are
   // date-prefixed so the warn-log attributes them to a bar.
-  const bodyMax = Math.max(bar.o, bar.c);
-  const bodyMin = Math.min(bar.o, bar.c);
-  if (bar.h < bodyMax) { bar.h = bodyMax; repairs?.push(`${d}:h`); }
-  if (bar.l > bodyMin) { bar.l = bodyMin; repairs?.push(`${d}:l`); }
-  if (repairs) repairs.push(...wickFlagEntries(d, bar.o, bar.h, bar.l, bar.c));
+  const repaired = barRepairEntries(d, bar.o, bar.h, bar.l, bar.c);
+  bar.h = repaired.h;
+  bar.l = repaired.l;
+  if (repairs) repairs.push(...repaired.entries);
 
   if (Number.isFinite(v) && v > 0) bar.v = v;
   if (raw?.barStatus != null && ['-1', '0', '1'].includes(String(raw.barStatus))) {

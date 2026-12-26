@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { wickFlagEntries, normalizeBar } from '../../functions/src/symbol-data-sync/symbol-data-bar-helpers';
 import { fetchDailyBarsRange } from '../../functions/src/webhooks/symbol-fetch';
 import { makeFetchBars } from '../../functions/src/symbol-data-sync/sds-worker';
-import { barsRepairedPayload } from '../../functions/src/symbol-data-sync/symbol-data-backfill';
+import { backfillRepairsExtra } from '../../functions/src/symbol-data-sync/symbol-data-backfill';
 
 const requireFns = createRequire(new URL('../../functions/package.json', import.meta.url));
 const { logger: loggerV2 } = requireFns('firebase-functions/v2');
@@ -156,15 +156,14 @@ describe('sds_worker_bars_repaired — run attribution (#2057)', () => {
 
 describe('symbol_data_backfill_bars_repaired — trigger context (#2057)', () => {
   it('carries runId and triggeredBy when provided', () => {
-    const p = barsRepairedPayload('TEST', ['2026-01-05:h'], { runId: 'RUN-7', triggeredBy: 'st_worker' });
-    assert.equal(p.symbol, 'TEST');
-    assert.deepEqual(p.entries, ['2026-01-05:h']);
+    const p = backfillRepairsExtra({ runId: 'RUN-7', triggeredBy: 'st_worker' });
     assert.equal(p.runId, 'RUN-7');
     assert.equal(p.triggeredBy, 'st_worker');
   });
 
   it('labels the path when no ctx is passed', () => {
-    const p = barsRepairedPayload('TEST', ['2026-01-05:l']);
+    const p = backfillRepairsExtra();
+    assert.equal(p.runId, undefined);
     assert.equal(p.triggeredBy, 'backfill');
   });
 });

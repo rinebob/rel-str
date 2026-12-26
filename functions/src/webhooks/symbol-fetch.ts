@@ -5,7 +5,7 @@ import { persistWarning } from '../logging/warn';
 import { ENABLE_CONSOLE_LOGGING, RsCloudFunctionName, RS_SYMBOL_CACHE_COLLECTION, RS_SYMBOL_CACHE_SYMBOLS_SUBCOL } from './webhooks-config';
 import { db } from '../firebase-admin-init';
 import { isValidPrice } from '../common/market-data-types';
-import { wickFlagEntries, isFlagEntry } from '../symbol-data-sync/symbol-data-bar-helpers';
+import { normalizeBarsWithReport } from '../symbol-data-sync/symbol-data-bar-helpers';
 import { effectiveClose, findPrevTradingBar, isWeekendDay } from './rs-bars';
 
 export type PartnerBar = {
@@ -205,69 +205,22 @@ export async function fetchDailyBarsRange(
     if (derivedCount > 0) logger.info('partner_timeseries_derived_cp', { symbol, interval, derivedCount });
   }
 
-  // Drop bars with no usable close AND no usable intraday price — SA's
-  // 0.0001 placeholder rows carry no data (#1965). A real `ac` or `ip`
-  // rescues the bar (same rescue semantics as normalizeBar, #1955);
-  // effectiveClose checks ac and c independently so a placeholder `ac`
-  // can't shadow a real `c`.
-  const usable = (bars as PartnerBar[]).filter(
-    (b) => isValidPrice(effectiveClose(b)) || isValidPrice(b?.ip),
-  );
-  if (usable.length !== bars.length) {
-    logger.warn('symbol_fetch_bars_dropped', {
-      symbol,
-      interval,
-      from: fromIso,
-      to: toIso,
-      dropped: bars.length - usable.length,
-    });
-  }
-
-  // Wick sanity on this ingest surface too — #1938 stored OhlcBar via
-  // normalizeBar, but the rs-symbol-cache path kept raw PartnerBars and
-  // propagated corrupt o/h/l silently (m7). Flag-not-clip: the bars pass
-  // through untouched, the warn-log is what surfaces an upstream incident.
-  // Field gating mirrors normalizeBar exactly — raw `c` preferred over `ac`
-  // so the flag basis can't diverge from o/h/l's (#1955), invalid o/h/l
-  // substitute the close; flag math is shared in wickFlagEntries (#2057).
-  // Structural impossibles (h < body, l > body) get the same :h/:l entry
-  // convention as normalizeBar's repair sink — here as entries, not edits.
-  const entries: string[] = [];
-  for (const b of usable as Array<Record<string, any>>) {
-    const cN = Number(b?.c);
-    const acN = Number(b?.ac);
-    const eff = isValidPrice(cN) ? cN : acN;
-    if (!isValidPrice(eff)) continue;
-    const g = (v: any) => {
-      const n = Number(v);
-      return isValidPrice(n) ? n : eff;
-    };
-    const o = g(b.o), h = g(b.h), l = g(b.l);
-    const bodyMax = Math.max(o, eff);
-    const bodyMin = Math.min(o, eff);
-    const d = typeof b.d === 'string'
-      ? b.d.slice(0, 10)
-      : Number.isFinite(Number(b.t))
-        ? new Date(Number(b.t)).toISOString().slice(0, 10)
-        : '';
-    if (!d) continue;
-    if (h < bodyMax) entries.push(`${d}:h`);
-    if (l > bodyMin) entries.push(`${d}:l`);
-    entries.push(...wickFlagEntries(d, o, h, l, eff));
-  }
-  if (entries.length > 0) {
-    const flagged = entries.filter(isFlagEntry).length;
-    logger.warn('symbol_fetch_bars_repaired', {
-      symbol,
-      interval,
-      from: fromIso,
-      to: toIso,
-      structural: entries.length - flagged,
-      flagged,
-      entries: entries.slice(0, 10),
-      runId: opts.runId,
-    });
-  }
+  // Usable filter + corruption entries shared with the other ingest surfaces
+  // via normalizeBarsWithReport raw mode (#2071): no OhlcBar materialization —
+  // bars pass through untouched, dropped = no real ac/c close and no `ip`
+  // rescue (#1965/#1955); :h/:l and wick-flag entries use normalizeBar's
+  // c-preferred basis (#1938 m7). Flag-not-clip: the warn-log is what
+  // surfaces an upstream incident.
+  const usable = normalizeBarsWithReport(bars as PartnerBar[], {
+    symbol,
+    interval,
+    log: logger,
+    raw: true,
+    droppedEvent: 'symbol_fetch_bars_dropped',
+    repairedEvent: 'symbol_fetch_bars_repaired',
+    extra: { from: fromIso, to: toIso },
+    repairedExtra: { runId: opts.runId },
+  });
 
   return usable;
 }

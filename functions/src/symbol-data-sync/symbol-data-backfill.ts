@@ -11,7 +11,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase-admin-init';
 import { callPartnerTimeSeries } from '../partner-proxy';
 import type { OhlcBar } from '../common/market-data-types';
-import { normalizeBar, mergeBars, isFlagEntry } from './symbol-data-bar-helpers';
+import { mergeBars, normalizeBarsWithReport } from './symbol-data-bar-helpers';
 import { writeWeeklyMonthlyBars } from './symbol-data-writer';
 import { getMarketDatePT } from '../common/pt-date-utils';
 import {
@@ -90,15 +90,12 @@ export interface BackfillCtx {
   triggeredBy?: string;
 }
 
-/** Warn-log payload for symbol_data_backfill_bars_repaired — exported so the
- *  attribution fields are unit-testable without a live Firestore. */
-export function barsRepairedPayload(symbol: string, repairs: string[], ctx?: BackfillCtx) {
-  const flagged = repairs.filter(isFlagEntry).length;
+/** Attribution fields merged into symbol_data_backfill_bars_repaired —
+ *  exported so the trigger-context contract is unit-testable without a
+ *  live Firestore (#2057). Feeds the shared warn path, not a parallel
+ *  payload — the emitted shape can't drift from what's tested (#2071). */
+export function backfillRepairsExtra(ctx?: BackfillCtx): Record<string, unknown> {
   return {
-    symbol,
-    structural: repairs.length - flagged,
-    flagged,
-    entries: repairs.slice(0, 10),
     runId: ctx?.runId,
     triggeredBy: ctx?.triggeredBy ?? 'backfill',
   };
@@ -142,24 +139,16 @@ export async function syncSymbolToSymbolData(symbol: string, forceFullFetch: boo
       callPartnerTimeSeries({ symbol, interval: 'MONTHLY', adjusted: true, ...fetchParams.monthly }).catch(() => null),
     ]);
 
-    const normalize = (raw: any, interval: string): OhlcBar[] => {
-      const rawBars = (raw?.bars ?? []) as unknown[];
-      const repairs: string[] = [];
-      const normalized = rawBars.map((b) => normalizeBar(b, repairs));
-      const dropped = normalized.length - normalized.filter(Boolean).length;
-      if (dropped > 0) {
-        logger.warn('symbol_data_backfill_bars_dropped', {
-          symbol, interval, dropped, total: rawBars.length,
-        });
-      }
-      if (repairs.length > 0) {
-        logger.warn('symbol_data_backfill_bars_repaired', {
-          ...barsRepairedPayload(symbol, repairs, ctx),
-          interval,
-        });
-      }
-      return (normalized.filter(Boolean) as OhlcBar[]).sort((a, b) => a.d.localeCompare(b.d));
-    };
+    const normalize = (raw: any, interval: string): OhlcBar[] =>
+      normalizeBarsWithReport((raw?.bars ?? []) as unknown[], {
+        symbol,
+        interval,
+        log: logger,
+        droppedEvent: 'symbol_data_backfill_bars_dropped',
+        repairedEvent: 'symbol_data_backfill_bars_repaired',
+        includeTotalInDropped: true,
+        repairedExtra: backfillRepairsExtra(ctx),
+      }).sort((a, b) => a.d.localeCompare(b.d));
 
     const incomingDaily   = normalize(rawDaily,   'DAILY');
     const incomingWeekly  = normalize(rawWeekly,  'WEEKLY');

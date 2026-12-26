@@ -12,7 +12,7 @@ import { logger } from 'firebase-functions';
 import { FieldValue } from 'firebase-admin/firestore';
 import { db } from '../firebase-admin-init';
 import { callPartnerTimeSeries } from '../partner-proxy';
-import { normalizeBar, isFlagEntry } from './symbol-data-bar-helpers';
+import { normalizeBarsWithReport } from './symbol-data-bar-helpers';
 import type { OhlcBar } from '../common/market-data-types';
 import { processSymbolInterval, type SdsWorkerPayload, type SdsWorkerDeps, type SdsWorkerResult } from './sds-worker-core';
 import { checkSyncRunCompletion, checkIntradayRunCompletion, type RunContext } from './sds-completion';
@@ -61,26 +61,19 @@ export function makeFetchBars(
       limit: interval === 'DAILY' ? 14 : interval === 'WEEKLY' ? 10 : 6,
     }).catch(() => null);
     const rawBars = (raw as SaTimeSeriesResponse | null)?.bars ?? [];
-    const repairs: string[] = [];
-    const normalized = rawBars.map((b) => normalizeBar(b, repairs));
-    const kept = normalized.filter((b): b is OhlcBar => b !== null);
-    const dropped = normalized.length - kept.length;
-    if (dropped > 0) {
-      log.warn('sds_worker_bars_dropped', {
-        symbol, interval, dropped, total: rawBars.length,
-      });
-    }
-    if (repairs.length > 0) {
-      const flagged = repairs.filter(isFlagEntry).length;
-      log.warn('sds_worker_bars_repaired', {
-        symbol, interval, structural: repairs.length - flagged, flagged,
-        entries: repairs.slice(0, 10),
+    return normalizeBarsWithReport(rawBars, {
+      symbol,
+      interval,
+      log,
+      droppedEvent: 'sds_worker_bars_dropped',
+      repairedEvent: 'sds_worker_bars_repaired',
+      includeTotalInDropped: true,
+      repairedExtra: {
         runId: payload.runId,
         sequenceRunId: payload.sequenceRunId,
         sequence: payload.sequence,
-      });
-    }
-    return kept;
+      },
+    });
   };
 }
 
