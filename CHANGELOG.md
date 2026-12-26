@@ -29,6 +29,11 @@
 - [Data Pipeline Maintenance] 1937-2071_BE-CHORE-DATA-PIPELINE: normalizeBarsWithReport — single normalize/classify/warn implementation across the three SA ingest surfaces (sds-worker / symbol-data-backfill OhlcBar mode, symbol-fetch raw mode incl. ip rescue); barRepairEntries shared :h/:l + wick-flag entry computation; backfillRepairsExtra replaces prod-dead barsRepairedPayload; warn payload shapes unchanged (QA #2104)
 - [Data Pipeline Maintenance] 1937-2071_BE-CHORE-DATA-PIPELINE: corruption-attribution verify extended — leg 5 pins normalizeBarsWithReport both modes, leg 4 re-anchored to backfillRepairsExtra through the real normalize() path; README row updated
 - [Data Pipeline Maintenance] 1937-2071_DOCS-DATA-PIPELINE: CODE-REVIEW (PASS — 3 axes; 1 major + 2 minors fixed in-gate) + UAT (Complete, QA #2104 — S1–S4 automated green incl. delegation audit, S5 live-log check deferred post-deploy) + changelog
+- [Gallery Order Ticket View] 743-2074-2094_FE-IMPL-GALLERY-VIEW: selection snap-to-all — GalleryUiStore.toggleCardSelected snaps mode→'all' when the comparison set empties (same invariant as clearSelection; kills the stranded "Selected (0)" pill + the wrong empty-state window) (IMPL-FE §§1–2; review remediation)
+- [Gallery Order Ticket View] 743-2074-2094_FE-IMPL-GALLERY-VIEW: select-and-compare UI — per-card checkbox pre-side-badge (+[selected] input + 'select' union member), group selectedKeys passthrough, header Selected(n)/View all/Clear pill panel, page wiring + selection-empty chain lead (IMPL-FE §§3–6)
+- [Gallery Order Ticket View] 743-2074-2094_FE-IMPL-GALLERY-VIEW: selection specs — card checkbox presence/bind/emit, group passthrough, header pill states/emits, page wiring + empty-state precedence, facade snap-to-all repopulation (TEST-FE §Card/Group/Header/Page)
+- [Gallery Order Ticket View] 743-2074-2094_DOCS-GALLERY-VIEW: CODE-REVIEW (PASS — 3 axes; 3 minors + 2 nits remediated in-gate) + UAT (Complete, QA #2103 — S1–S8 + refinement user-verified) + CONTEXT Card Selection glossary + changelog
+
 
 ## [2026-12-25]
 
