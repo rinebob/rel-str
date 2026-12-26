@@ -17,6 +17,15 @@
     [value]="listMenuValue()"
     (valueChange)="listChange.emit($event)">
   </app-rh-select-menu>
+  <!-- #1992 — derived filter (zone-window) intersects the list pick. -->
+  <app-rh-select-menu
+    class="derived-menu"
+    label="Window"
+    [options]="derivedSentinelOptions"
+    [optionGroups]="derivedGroups()"
+    [value]="derivedFilter()"
+    (valueChange)="derivedChange.emit($event)">
+  </app-rh-select-menu>
 
   <!-- Indicator menu — bound to the page-scoped toolbar state. -->
   <app-indicator-menu

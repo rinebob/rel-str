@@ -53,7 +53,7 @@ import {
   OrderTicketStatus,
   type EquityOrderTicket,
 } from '../../services/order-ticket.types';
-import type { SymbolListFilter } from '../../common/constants';
+import type { DerivedListFilter, SymbolListFilter } from '../../common/constants';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import type { RhSelectOption, RhSelectOptionGroup } from '../../components/rh-select-menu/rh-select-menu.component';
 import type { ScanLatestRun } from '@st/scanner';
@@ -70,6 +70,8 @@ class MockToolbarComponent {
   @Input() scanOptions: RhSelectOption<SymbolListFilter>[] = [];
   @Input() newOnly = true;
   @Input() listGroups: RhSelectOptionGroup<SymbolListFilter>[] = [];
+  @Input() derivedGroups: RhSelectOptionGroup<DerivedListFilter>[] = [];
+  @Input() derivedFilter: DerivedListFilter = 'DERIVED_ANY';
   @Input() symbol: string | null = null;
   @Input() companyName: string | null = null;
   @Input() tracked = false;
@@ -78,6 +80,7 @@ class MockToolbarComponent {
   @Input() symbolCount = 0;
   @Input() orderCount = 0;
   @Output() listChange = new EventEmitter<SymbolListFilter>();
+  @Output() derivedChange = new EventEmitter<DerivedListFilter>();
   @Output() scanChange = new EventEmitter<SymbolListFilter>();
   @Output() newOnlyChange = new EventEmitter<boolean>();
   @Output() trade = new EventEmitter<void>();
@@ -140,6 +143,7 @@ describe('ChartViewComponent', () => {
     optionsEnabledSymbols,
     profilesBySymbol,
     filterOptionGroups: signal<RhSelectOptionGroup<SymbolListFilter>[]>([]),
+    derivedFilterOptionGroups: signal<RhSelectOptionGroup<DerivedListFilter>[]>([]),
     loadSymbolLists: jest.fn(),
     loadTrackedSymbols: jest.fn().mockResolvedValue([]),
     loadProfiles: jest.fn().mockResolvedValue([]),

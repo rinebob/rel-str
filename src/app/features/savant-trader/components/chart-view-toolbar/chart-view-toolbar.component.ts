@@ -18,7 +18,8 @@ import { RhSelectMenuComponent, RhSelectOption, RhSelectOptionGroup } from '../r
 import { IndicatorMenuComponent } from '../indicator-menu/indicator-menu.component';
 import { LogScalePillComponent } from '../log-scale-pill/log-scale-pill.component';
 import { SymbolListActionsComponent } from '../symbol-list-actions/symbol-list-actions.component';
-import { isScanSource, type SymbolListFilter } from '../../common/constants';
+import { isScanSource, DERIVED_ANY, type DerivedListFilter, type SymbolListFilter } from '../../common/constants';
+import { DERIVED_FILTER_SENTINEL_OPTIONS } from '../../common/symbol-list-filter-options';
 import type { SymbolListDef } from '../../common/symbol-list-defs';
 import { ZONE_MARKER_VISIBILITIES, type ZoneMarkerVisibility } from '../../utils/chart-indicators';
 import { intervalBadge } from '../../utils/chart-indicators/base-indicators';
@@ -48,6 +49,7 @@ export class ChartViewToolbarComponent {
   readonly BarsInterval = BarsInterval;
   readonly ChartLayout = ChartLayout;
   readonly listSentinelOptions = LIST_SENTINEL;
+  readonly derivedSentinelOptions = DERIVED_FILTER_SENTINEL_OPTIONS;
 
   readonly toolbarState = inject(ChartToolbarStateService);
   readonly uiStateService = inject(UiStateService);
@@ -73,6 +75,10 @@ export class ChartViewToolbarComponent {
   newOnly = input(true);
   /** Grouped catalog options — Triage then My lists, from the store. */
   listGroups = input<RhSelectOptionGroup<SymbolListFilter>[]>([]);
+  /** Grouped derived-filter options — Zone window today (#1992). */
+  derivedGroups = input<RhSelectOptionGroup<DerivedListFilter>[]>([]);
+  /** The active derived pick — DERIVED_ANY = no narrowing. */
+  derivedFilter = input<DerivedListFilter>(DERIVED_ANY);
   /** The displayed symbol (list selection or manual input), null when none. */
   symbol = input<string | null>(null);
   /** Company name resolved from the st-symbols doc (null → ticker only). */
@@ -118,6 +124,8 @@ export class ChartViewToolbarComponent {
 
   /** Emits the selected list filter when the user picks a list source. */
   listChange = output<SymbolListFilter>();
+  /** Emits the picked derived filter — DERIVED_ANY clears narrowing. */
+  derivedChange = output<DerivedListFilter>();
   /** Emits the picked scan source; the `—` option arrives as 'ALL'. */
   scanChange = output<SymbolListFilter>();
   /** Emits the desired New-only state when the pill is clicked. */

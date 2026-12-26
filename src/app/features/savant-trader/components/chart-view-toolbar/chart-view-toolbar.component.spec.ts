@@ -16,7 +16,7 @@ import { ChartViewToolbarComponent } from './chart-view-toolbar.component';
 import { ChartToolbarStateService } from '../../services/chart-toolbar-state.service';
 import { UiStateService, ChartLayout } from '../../../../core/services/ui-state.service';
 import { BarsInterval } from '../../../../core/models/partner.types';
-import { NO_MEMBERSHIP } from '../../common/constants';
+import { DERIVED_ANY, NO_MEMBERSHIP, type DerivedListFilter } from '../../common/constants';
 import { RhSelectMenuComponent } from '../rh-select-menu/rh-select-menu.component';
 import type { RhSelectOption, RhSelectOptionGroup } from '../rh-select-menu/rh-select-menu.component';
 import type { SymbolListFilter } from '../../common/constants';
@@ -39,6 +39,16 @@ const CATALOG: SymbolListDef[] = [
 const SCAN_OPTIONS: RhSelectOption<SymbolListFilter>[] = [
   { value: 'scan:quality-large', label: 'Quality Large · ran 14:03' },
   { value: 'scan:gainers', label: 'Gainers · ran 14:00' },
+];
+
+const DERIVED_GROUPS: RhSelectOptionGroup<DerivedListFilter>[] = [
+  {
+    label: 'Zone window (W)',
+    options: [
+      { value: 'zw:w-long', label: 'Long window open' },
+      { value: 'zw:w-short', label: 'Short window open' },
+    ],
+  },
 ];
 
 describe('ChartViewToolbarComponent', () => {
@@ -76,13 +86,15 @@ describe('ChartViewToolbarComponent', () => {
   const pill = (text: string): HTMLButtonElement | null =>
     Array.from(el().querySelectorAll<HTMLButtonElement>('.pill'))
       .find((b) => b.textContent?.trim() === text) ?? null;
-  const menuByLabel = (label: string): RhSelectMenuComponent<SymbolListFilter> =>
+  const menuByLabel = <T>(label: string): RhSelectMenuComponent<T> =>
     fixture.debugElement
       .queryAll(By.directive(RhSelectMenuComponent))
-      .map((d) => d.componentInstance as RhSelectMenuComponent<SymbolListFilter>)
+      .map((d) => d.componentInstance as RhSelectMenuComponent<T>)
       .find((m) => m.label() === label)!;
   const scanMenu = (): RhSelectMenuComponent<SymbolListFilter> => menuByLabel('Scan');
   const listMenu = (): RhSelectMenuComponent<SymbolListFilter> => menuByLabel('List');
+  const derivedMenu = (): RhSelectMenuComponent<DerivedListFilter> =>
+    menuByLabel<DerivedListFilter>('Window');
 
   it('renders controls in spec order: scan | list | indicators | symbol | chart controls | right group', () => {
     fixture.componentRef.setInput('symbol', 'AAPL');
@@ -97,6 +109,7 @@ describe('ChartViewToolbarComponent', () => {
     for (const [name, sel] of [
       ['scan', 'app-rh-select-menu.scan-menu'],
       ['list', 'app-rh-select-menu.list-menu'],
+      ['window', 'app-rh-select-menu.derived-menu'],
       ['indicators', 'app-indicator-menu'],
       ['symbol', '.symbol-block'],
       ['controls', '.chart-controls'],
@@ -112,7 +125,7 @@ describe('ChartViewToolbarComponent', () => {
       if (wanted.has(node as Element)) landmarks.push(wanted.get(node as Element)!);
       node = walker.nextNode();
     }
-    expect(landmarks).toEqual(['scan', 'list', 'indicators', 'symbol', 'controls', 'chips', 'right']);
+    expect(landmarks).toEqual(['scan', 'list', 'window', 'indicators', 'symbol', 'controls', 'chips', 'right']);
   });
 
   it('renders no review-header elements — back/history/observation/reason are gone', () => {
@@ -223,6 +236,28 @@ describe('ChartViewToolbarComponent', () => {
       .find((i) => i.textContent?.includes('Primary'));
     item?.click();
     expect(picked).toEqual(['PRIMARY']);
+  });
+
+  // #1992 — the second dropdown: derived (zone-window) groups beside the
+  // list picker; the 'Any window' sentinel means no narrowing.
+  it('derived dropdown renders the zone-window groups behind the Any window sentinel, bound to derivedFilter (#1992)', () => {
+    fixture.componentRef.setInput('derivedGroups', DERIVED_GROUPS);
+    fixture.componentRef.setInput('derivedFilter', 'zw:w-long');
+    fixture.detectChanges();
+    const menu = derivedMenu();
+    expect(menu.options()).toEqual([{ value: DERIVED_ANY, label: 'Any window' }]);
+    expect(menu.optionGroups()).toEqual(DERIVED_GROUPS);
+    expect(menu.value()).toBe('zw:w-long');
+    expect(menu.activeLabel()).toBe('Long window open');
+  });
+
+  it('picking a derived filter emits derivedChange — key or the DERIVED_ANY sentinel (#1992)', () => {
+    const picked: DerivedListFilter[] = [];
+    component.derivedChange.subscribe((v) => picked.push(v));
+    const menu = derivedMenu();
+    menu.valueChange.emit('zw:w-short');
+    menu.valueChange.emit(DERIVED_ANY);
+    expect(picked).toEqual(['zw:w-short', DERIVED_ANY]);
   });
 
   it('D/W/M pills write the service; interval state drives active styling', () => {
