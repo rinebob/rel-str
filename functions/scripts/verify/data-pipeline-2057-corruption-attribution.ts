@@ -19,7 +19,10 @@
  *      sds_worker_bars_repaired payload carries runId/sequenceRunId/sequence.
  *   3. fetchDailyBarsRange: injected fetcher serving an implausible-wick bar →
  *      logger.warn('symbol_fetch_bars_repaired') fires with flag entries.
- *   4. barsRepairedPayload: ctx passthrough (runId, triggeredBy default).
+ *   4. backfillRepairsExtra: ctx passthrough (runId, triggeredBy default).
+ *   5. normalizeBarsWithReport (#2071): OhlcBar mode normalizes/drops/warns
+ *      with includeTotalInDropped + repairedExtra; raw mode passes bars
+ *      through, rescues on `ip`, merges `extra`, omits `total` by default.
  *
  * Usage (from functions/):
  *   npx tsx scripts/verify/data-pipeline-2057-corruption-attribution.ts
@@ -29,9 +32,9 @@
 
 import assert from 'node:assert/strict';
 import { logger } from 'firebase-functions/v2';
-import { normalizeBar, wickFlagEntries } from '../../src/symbol-data-sync/symbol-data-bar-helpers';
+import { normalizeBar, wickFlagEntries, normalizeBarsWithReport } from '../../src/symbol-data-sync/symbol-data-bar-helpers';
 import { makeFetchBars } from '../../src/symbol-data-sync/sds-worker';
-import { barsRepairedPayload } from '../../src/symbol-data-sync/symbol-data-backfill';
+import { backfillRepairsExtra } from '../../src/symbol-data-sync/symbol-data-backfill';
 import { fetchDailyBarsRange } from '../../src/webhooks/symbol-fetch';
 
 let failures = 0;
@@ -99,11 +102,53 @@ await leg('3. symbol_fetch_bars_repaired fires on wick + structural bars, carrie
   assert.equal(hit[1].runId, 'RUN-V');
 });
 
-await leg('4. barsRepairedPayload ctx passthrough + default', () => {
-  const p = barsRepairedPayload('T', ['d:h'], { runId: 'R', triggeredBy: 'st_worker' });
+await leg('4. backfillRepairsExtra ctx passthrough + default', () => {
+  const p = backfillRepairsExtra({ runId: 'R', triggeredBy: 'st_worker' });
   assert.equal(p.runId, 'R');
   assert.equal(p.triggeredBy, 'st_worker');
-  assert.equal(barsRepairedPayload('T', []).triggeredBy, 'backfill');
+  assert.equal(backfillRepairsExtra().triggeredBy, 'backfill');
+});
+
+await leg('5. normalizeBarsWithReport — OhlcBar + raw modes (#2071)', () => {
+  const warns: Array<[string, any]> = [];
+  const log = { warn: (t: string, p: any) => { warns.push([t, p]); } };
+  const opts = {
+    symbol: 'T', interval: 'DAILY', log,
+    droppedEvent: 't_dropped', repairedEvent: 't_repaired',
+  };
+
+  // OhlcBar mode — normalize, drop placeholder, repair warn w/ extras.
+  const kept = normalizeBarsWithReport(
+    [
+      { d: '2026-01-05', o: 100, h: 90, l: 100, c: 100 },   // :h structural
+      { d: '2026-01-06', o: 0, h: 0, l: 0, c: 0.0001 },     // placeholder → dropped
+    ],
+    { ...opts, includeTotalInDropped: true, repairedExtra: { runId: 'R' } },
+  );
+  assert.equal(kept.length, 1);
+  const d1 = warns.find(([t]) => t === 't_dropped');
+  assert.equal(d1?.[1].dropped, 1);
+  assert.equal(d1?.[1].total, 2);
+  const r1 = warns.find(([t]) => t === 't_repaired');
+  assert.ok(r1?.[1].entries.includes('2026-01-05:h'));
+  assert.equal(r1?.[1].runId, 'R');
+
+  // Raw mode — passthrough (no materialization), ip rescue, extra merge,
+  // no `total` unless includeTotalInDropped.
+  warns.length = 0;
+  const good = { d: '2026-01-07', o: 100, h: 105, l: 98, c: 102 };
+  const ipRescued = { d: '2026-01-08', c: 0.0001, ac: 0.0001, ip: 42.5 };
+  const rawKept = normalizeBarsWithReport(
+    [good, ipRescued, { d: '2026-01-09', c: 0.0001 }],
+    { ...opts, raw: true, extra: { from: 'F', to: 'T2' } },
+  );
+  assert.equal(rawKept.length, 2);
+  assert.equal(rawKept[0], good, 'raw mode returns the same bar objects');
+  const d2 = warns.find(([t]) => t === 't_dropped');
+  assert.equal(d2?.[1].dropped, 1);
+  assert.equal(d2?.[1].total, undefined);
+  assert.equal(d2?.[1].from, 'F');
+  assert.ok(!warns.some(([t]) => t === 't_repaired'), 'clean raw bars emit no repaired warn');
 });
 
 console.log(failures === 0 ? '\nAll legs PASS' : `\n${failures} leg(s) FAIL`);

@@ -42,7 +42,11 @@ No env needed — all legs are injected-seam offline checks:
 3. `fetchDailyBarsRange` with an injected fetcher serving an implausible-
    wick bar → `logger.warn('symbol_fetch_bars_repaired')` fires with the
    flag entry; a clean bar emits nothing.
-4. `barsRepairedPayload` ctx passthrough + `'backfill'` default.
+4. `backfillRepairsExtra` ctx passthrough + `'backfill'` default — feeds
+   the shared warn path's `repairedExtra` (live input, #2071).
+5. `normalizeBarsWithReport` (#2071) — OhlcBar mode normalizes/drops/warns
+   with `includeTotalInDropped` + `repairedExtra`; raw mode passes bars
+   through, rescues on `ip`, merges `extra`, omits `total` by default.
 
 ### Post-deploy check (manual)
 
@@ -62,7 +66,8 @@ the expected steady state, not a wiring failure.
 PASS  1. wickFlagEntries == normalizeBar flag sink on same inputs
 PASS  2. sds_worker_bars_repaired carries runId/sequenceRunId/sequence
 PASS  3. symbol_fetch_bars_repaired fires on implausible wick
-PASS  4. barsRepairedPayload ctx passthrough + default
+PASS  4. backfillRepairsExtra ctx passthrough + default
+PASS  5. normalizeBarsWithReport — OhlcBar + raw modes (#2071)
 
 All legs PASS
 ```
