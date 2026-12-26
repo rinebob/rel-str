@@ -13,6 +13,10 @@
 - [Signal Analytics] 1900-1979-2058_DOCS-BACKTEST: CODE-REVIEW (PASS) + UAT (Complete, QA #2073 — S1–S7 + refinement user-verified; findings F1–F9 resolved in-gate) + changelog
 
 
+### Changed
+- [Watchlist] 465-2077-2087_FE-IMPL-WATCHLIST: rh-select-menu panel `max-height: 320px → 80vh` — list/derived dropdowns grow with content up to ~80% of viewport before scrolling (shared menu — chart-view, gallery, portfolio-v2) (QA #2100)
+- [Watchlist] 465-2077-2087_DOCS-WATCHLIST: CODE-REVIEW (PASS) + UAT (Complete, QA #2100) + changelog
+
 ## [2026-12-25]
 
 ### Added
