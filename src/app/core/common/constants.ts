@@ -211,6 +211,8 @@ export enum CallableName {
   GET_HISTORICAL_OPTIONS_CHAIN = 'getHistoricalOptionsChain',
   /** Spread viewer: submit a batch of spreads for time series loading */
   SUBMIT_SPREAD_RUN = 'submitSpreadRun',
+  /** Spread time-series batch fetch — SA passthrough (#1891). */
+  GET_SPREAD_TIME_SERIES_BATCH = 'getSpreadTimeSeriesBatch',
   /** Options strategy dashboard: list open/closed positions */
   LIST_STRATEGY_POSITIONS = 'listStrategyPositions',
   /** Paper trading: accept a signal/order ticket as paper trades */
